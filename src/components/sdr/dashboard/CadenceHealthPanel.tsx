@@ -187,7 +187,7 @@ export default function CadenceHealthPanel() {
     insights.push(`🏁 ${finishedCount} lead(s) concluíram TODA a cadência sem desfecho — decida: ganho, perdido ou vincular a uma nova cadência (aba Leads).`);
 
   return (
-    <div className="min-h-screen bg-[#F8F9FA] px-4 md:px-6 py-6">
+    <div className="min-h-screen px-4 md:px-6 py-6">
       <div className="max-w-6xl mx-auto">
         <div className="flex items-center justify-between gap-3 mb-1 flex-wrap">
           <h1 className="text-xl font-extrabold text-gray-900">Saúde da Cadência</h1>

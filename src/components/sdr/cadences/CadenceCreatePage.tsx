@@ -890,7 +890,7 @@ export default function CadenceCreatePage({ cadenceId, onBack }: CadenceCreatePa
   // ── Render principal ────────────────────────────────────────────────────
   if (loading) {
     return (
-      <div className="flex min-h-screen bg-[#F8F9FA] items-center justify-center">
+      <div className="flex min-h-screen items-center justify-center">
         <p className="text-sm text-gray-500">Carregando...</p>
       </div>
     );
@@ -898,7 +898,7 @@ export default function CadenceCreatePage({ cadenceId, onBack }: CadenceCreatePa
 
   if (isEdit && loadError) {
     return (
-      <div className="flex min-h-screen bg-[#F8F9FA] items-center justify-center px-4">
+      <div className="flex min-h-screen items-center justify-center px-4">
         <div className="bg-white border border-gray-100 rounded-xl p-8 max-w-md w-full text-center">
           <h2 className="text-lg font-bold text-gray-900 mb-2">Não foi possível carregar a cadência</h2>
           <p className="text-sm text-gray-500 mb-6">
@@ -916,7 +916,7 @@ export default function CadenceCreatePage({ cadenceId, onBack }: CadenceCreatePa
   const errosPorEtapa = (id: number) => erros.filter((e) => e.etapa === id).length;
 
   return (
-    <div className="flex flex-col md:flex-row min-h-screen bg-[#F8F9FA]">
+    <div className="flex flex-col md:flex-row min-h-screen">
       <div className="w-full md:w-60 shrink-0 border-b md:border-b-0 md:border-r border-gray-100 bg-white md:min-h-screen">
         <div className="p-4 md:p-6">
           <button onClick={onBack} className="flex items-center gap-2 text-sm font-medium text-gray-500 hover:text-gray-900 mb-6">

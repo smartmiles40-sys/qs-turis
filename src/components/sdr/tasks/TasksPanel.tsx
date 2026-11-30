@@ -3884,7 +3884,7 @@ export default function TasksPanel({ onOpenLead, ownerFilter: ownerFilterProp, o
       <div style={{ width: w, height: h, borderRadius: r, background: "var(--line2, #EEF1F5)", animation: "skPulse 1.4s ease-in-out infinite" }} />
     );
     return (
-      <div className="flex flex-col h-full overflow-hidden" style={{ background: "var(--bg)" }}>
+      <div className="flex flex-col h-full overflow-hidden">
         <style>{`@keyframes skPulse { 0%,100% { opacity: 1 } 50% { opacity: .55 } }`}</style>
         <div className="px-4 md:px-6 pt-5 pb-4" style={{ background: "var(--card)", borderBottom: "1px solid var(--line)" }}>
           <div className="flex flex-col gap-4" style={{ maxWidth: "none" }}>
@@ -3906,7 +3906,7 @@ export default function TasksPanel({ onOpenLead, ownerFilter: ownerFilterProp, o
   }
 
   return (
-    <div className="flex flex-col min-h-full" style={{ background: "var(--bg)" }}>
+    <div className="flex flex-col min-h-full">
       {/* CSS Keyframes */}
       <style>{`
         @keyframes pulseRed { 0%,100% { opacity:1 } 50% { opacity:0.5 } }
@@ -4286,7 +4286,7 @@ export default function TasksPanel({ onOpenLead, ownerFilter: ownerFilterProp, o
       {/* ══════════════════════════════════════════════════════════════════════
           HEADER SECTION
           ══════════════════════════════════════════════════════════════════════ */}
-      <div className="shrink-0 px-4 md:px-6 lg:px-8 pt-6 lg:pt-7 pb-3" style={{ background: "var(--bg)" }}>
+      <div className="shrink-0 px-4 md:px-6 lg:px-8 pt-6 lg:pt-7 pb-3">
         <div className="qsx-page flex flex-col gap-4">
           {/* Cabeçalho: saudação pequena + título + ações (um primário só) */}
           <div className="flex flex-wrap items-end justify-between gap-4">
@@ -4596,7 +4596,7 @@ export default function TasksPanel({ onOpenLead, ownerFilter: ownerFilterProp, o
       {/* ══════════════════════════════════════════════════════════════════════
           MAIN CONTENT — TASK LIST + EXECUTION VIEW
           ══════════════════════════════════════════════════════════════════════ */}
-      <div className="flex-1" style={{ background: "var(--bg)" }}>
+      <div className="flex-1">
         <div className="px-4 md:px-6 lg:px-8 pt-3 pb-24">
         <div className="qsx-page">
           {discadorAberto && currentUser?.id && (

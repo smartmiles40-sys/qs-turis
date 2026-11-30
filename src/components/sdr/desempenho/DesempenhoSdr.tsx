@@ -18,7 +18,7 @@ import SlaQuadro from "@/components/sdr/sla/SlaQuadro";
 const CSS = `
 .dsp{--bg:#F6F6F7;--card:#FFFFFF;--card2:#F4F4F5;--text:#0A0A0B;--muted:#5B5B63;--border:#E4E4E7;--track:#ECECEF;--ink:#0A0A0B;--accent:#1D4ED8;--warn:#C2410C;--warnBg:#FFF4EC;--cancel:#A1A1AA;--p1:#0A0A0B;--p2:#1D4ED8;--p3:#71717A;--p4:#C4C4CC}
 .dark .dsp{--bg:#0A0A0B;--card:#141416;--card2:#1C1C1F;--text:#F4F4F5;--muted:#A1A1AA;--border:#2A2A2E;--track:#26262A;--ink:#F4F4F5;--accent:#60A5FA;--warn:#FB923C;--warnBg:#2A1B10;--cancel:#52525B;--p1:#F4F4F5;--p2:#60A5FA;--p3:#A1A1AA;--p4:#52525B}
-.dsp{background:var(--bg);color:var(--text);font-variant-numeric:tabular-nums}
+.dsp{background:transparent;color:var(--text);font-variant-numeric:tabular-nums}
 .dsp-card{background:var(--card);border:1px solid var(--border);border-radius:16px}
 .dsp-lbl{font-size:12px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--muted)}
 .dsp-mut{color:var(--muted)}

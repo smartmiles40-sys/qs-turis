@@ -57,8 +57,9 @@
             document.documentElement.style.colorScheme = "light";
             return;
           }
-          var t = localStorage.getItem("qs_theme");
-          if (!t) t = window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+          // 30/11: "qs_tema" = auto | light | dark (auto = segue o aparelho; ver ThemeContext)
+          var t = localStorage.getItem("qs_tema");
+          if (t !== "light" && t !== "dark") t = window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
           if (t === "dark") document.documentElement.classList.add("dark");
           document.documentElement.style.colorScheme = t;
         } catch (e) {}

@@ -126,7 +126,8 @@ html.dark .qs-agenda {
 }
 
 .qs-agenda {
-  background: var(--ag-bg);
+  /* 30/11: transparente, pra textura de fundo do QS aparecer (igual às outras telas). */
+  background: transparent;
   color: var(--ag-text);
   font-family: Inter, system-ui, -apple-system, "Segoe UI", sans-serif;
   font-size: 14px;

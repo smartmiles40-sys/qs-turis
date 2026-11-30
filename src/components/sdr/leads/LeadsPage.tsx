@@ -723,14 +723,14 @@ export default function LeadsPage({ onOpenLead }: LeadsPageProps) {
   // ── Loading state ──
   if (loading) {
     return (
-      <div className="min-h-screen bg-[#F8F9FA] px-4 md:px-6 py-6 flex items-center justify-center" style={{ fontFamily: "inherit" }}>
+      <div className="min-h-screen px-4 md:px-6 py-6 flex items-center justify-center" style={{ fontFamily: "inherit" }}>
         <p className="text-sm text-gray-500">Carregando...</p>
       </div>
     );
   }
 
   return (
-    <div className="min-h-screen bg-[#F8F9FA] px-4 md:px-6 py-6" style={{ fontFamily: "inherit" }}>
+    <div className="min-h-screen px-4 md:px-6 py-6" style={{ fontFamily: "inherit" }}>
       {/* ── Header ──────────────────────────────────────────────────────── */}
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between mb-6">
         <div>

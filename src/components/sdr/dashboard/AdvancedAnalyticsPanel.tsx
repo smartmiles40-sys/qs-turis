@@ -398,7 +398,7 @@ export default function AdvancedAnalyticsPanel() {
 
   // ── Render ───────────────────────────────────────────────────────────────
   return (
-    <div className="min-h-screen bg-[#F8F9FA] px-4 md:px-6 py-6">
+    <div className="min-h-screen px-4 md:px-6 py-6">
       <div className="max-w-6xl mx-auto">
         {/* Cabeçalho: título + filtro de período + atualizar */}
         <div className="flex items-center justify-between gap-3 mb-1 flex-wrap">

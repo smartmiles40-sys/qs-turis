@@ -18,12 +18,13 @@ const CHAVE_OFF = "qs_natal_off";      // pessoa desligou (localStorage)
 const CHAVE_FORCAR = "qs_natal_forcar"; // teste fora de época (sessionStorage)
 const EVENTO = "qs-natal";
 
-/** Dezembro inteiro + 1 a 6 de janeiro, no fuso de Brasília. */
+/** 30/11 + dezembro inteiro + 1 a 6 de janeiro, no fuso de Brasília. */
 export function ehEpocaDeNatal(agora: Date = new Date()): boolean {
   const partes = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Sao_Paulo", month: "numeric", day: "numeric" }).formatToParts(agora);
   const mes = Number(partes.find((p) => p.type === "month")?.value);
   const dia = Number(partes.find((p) => p.type === "day")?.value);
-  return mes === 12 || (mes === 1 && dia <= 6);
+  // 30/11/2026: o Bruno pediu pra subir já ("pode subir a versão de natal") — começa no dia 30/11.
+  return mes === 12 || (mes === 11 && dia >= 30) || (mes === 1 && dia <= 6);
 }
 
 /** ?natal=1 / ?natal=0 na URL vira preferência da aba. null = segue a data. */

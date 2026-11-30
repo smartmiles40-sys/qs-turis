@@ -117,7 +117,7 @@ export default function AppShell({
   naGestao?: boolean;
 }) {
   const { currentUser, trocarArea, logout } = useQsAuth();
-  const { isDark, toggleTheme } = useTheme();
+  const { isDark, preferencia, toggleTheme } = useTheme();
   const natal = useNatal();
   const [setorAberto, setSetorAberto] = useState(false);
   const [userAberto, setUserAberto] = useState(false);
@@ -229,8 +229,10 @@ export default function AppShell({
             {notifications}<span>Notificações</span>
           </div>
         )}
-        <button type="button" className="qs-nav" onClick={toggleTheme}>
-          {isDark ? Icon.sol : Icon.lua}<span className="qs-nav__label">{isDark ? "Modo claro" : "Modo noite"}</span>
+        {/* 30/11: Automático (segue o aparelho) → Claro → Escuro. */}
+        <button type="button" className="qs-nav" onClick={toggleTheme} title="Trocar: automático (segue o aparelho), claro ou escuro">
+          {isDark ? Icon.lua : Icon.sol}<span className="qs-nav__label">{preferencia === "auto" ? "Tema automático" : isDark ? "Modo escuro" : "Modo claro"}</span>
+          <span className="qs-nav__n">{preferencia === "auto" ? (isDark ? "escuro" : "claro") : "fixo"}</span>
         </button>
         {natal.epoca && (
           <button type="button" className="qs-nav" onClick={natal.alternar} title="Toquinha, pisca-pisca e neve até 6/1">
