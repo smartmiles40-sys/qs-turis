@@ -6,7 +6,7 @@
 // atendimento, assim ali dentro mesmo conseguimos fazer alterações e treinar a
 // nossa ia de atendimento! Não deixando para dar o erro na mão do cliente."
 //
-// Abas: Simulador · Voz dos SDRs · Lições · Conhecimento · Regras.
+// Abas: Pedir ajuste (Claude, 30/11) · Simulador · Voz dos SDRs · Lições · Conhecimento · Regras.
 // Núcleo no servidor: api/_iaAtend.js. Banco: migration 0432.
 // -----------------------------------------------------------------------------
 import { useEffect, useState } from "react";
@@ -17,9 +17,11 @@ import VozDosSdrs from "./VozDosSdrs";
 import Licoes from "./Licoes";
 import Conhecimento from "./Conhecimento";
 import Regras from "./Regras";
+import PedirAjuste from "./PedirAjuste";
 
-type Aba = "simulador" | "voz" | "licoes" | "conhecimento" | "regras";
+type Aba = "ajuste" | "simulador" | "voz" | "licoes" | "conhecimento" | "regras";
 const ABAS: { id: Aba; r: string; d: string }[] = [
+  { id: "ajuste", r: "Pedir ajuste", d: "Diga em português o que mudar" },
   { id: "simulador", r: "Simulador", d: "Converse com a IA como se fosse o cliente" },
   { id: "voz", r: "Voz dos SDRs", d: "Como cada SDR escreve" },
   { id: "licoes", r: "Lições", d: "O que ela aprendeu" },
@@ -77,6 +79,7 @@ export default function IAAtendimentoPage() {
           {aba === "licoes" && <Licoes sdrs={sdrs} sdrId={sdrId} onSdr={trocarSdr} />}
           {aba === "conhecimento" && <Conhecimento />}
           {aba === "regras" && <Regras />}
+          {aba === "ajuste" && <PedirAjuste />}
         </>
       )}
     </div>
