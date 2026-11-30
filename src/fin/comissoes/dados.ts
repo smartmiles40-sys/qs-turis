@@ -114,6 +114,9 @@ export async function carregarMes(mes: string): Promise<DadosDoMes> {
   const erro = v.error || r.error || a.error || f.error;
   if (erro) throw new Error(erro.message);
   const vendas: VendaCard[] = ((v.data ?? []) as Record<string, unknown>[])
+    // 30/11 (0437): venda do Relacionamento sem cartão ainda não tem regra de comissão
+    // (o Bruno define o %); não pode cair como venda de closer.
+    .filter((x) => x.origem !== "venda_relacionamento")
     .map((x) => ({ ...x, total: num(x.total), custo: num(x.custo) })) as unknown as VendaCard[];
   const regras: Regra[] = (r.data ?? []).map((x) => {
     const regra = { ...x } as Record<string, unknown>;
