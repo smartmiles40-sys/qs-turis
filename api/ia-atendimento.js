@@ -1,0 +1,228 @@
+// api/ia-atendimento.js
+// -----------------------------------------------------------------------------
+// Rota da aba "IA de Atendimento" (Bruno, 30/11/2026). Só gestor do comercial.
+// Núcleo em _iaAtend.js. Leitura/edição simples (simulações, lições, perfis,
+// regras, fichas) a tela faz direto no banco pela RLS da 0432; aqui fica só o
+// que precisa da OpenAI ou da service_role.
+//
+//   POST { acao: 'responder', simulacao_id, texto?, regenerar? }
+//        → o cliente (você) fala, a IA responde. `regenerar` apaga a última
+//          resposta da IA e pede outra (sem texto novo).
+//   POST { acao: 'prompt', sdr_id, simulacao_id? }  → o prompt inteiro que ela lê
+//   POST { acao: 'recalcular_perfil', sdr_id, forcar_estilo? }
+//   POST { acao: 'propor_licao', msg_id, correcao, comentario? }
+//   POST { acao: 'revisor', sdr_id, dias? }
+//   GET  ?cron=1  (Bearer CRON_SECRET) → todo dia: revisor de cada SDR e
+//        recálculo da voz de quem tem mais de 7 dias.
+//
+// NADA aqui escreve pra cliente nem marca reunião de verdade (Fases 1–4).
+// -----------------------------------------------------------------------------
+
+import { comSentry } from './_sentry.js';
+import { rest, segredoConfere } from './_supabaseAdmin.js';
+import { getSupabaseUserId } from './_wa.js';
+import {
+  lerConfig, lerSdr, lerPerfil, licoesAprovadas, rodarAgente, montarPrompt,
+  recalcularPerfil, proporLicao, rodarRevisor, nomeDoSdr,
+} from './_iaAtend.js';
+
+const q = encodeURIComponent;
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+async function ehGestor(token) {
+  const url = String(process.env.SUPABASE_URL || '').replace(/\/$/, '');
+  const anon = process.env.SUPABASE_ANON_KEY || process.env.VITE_SUPABASE_ANON_KEY || '';
+  const r = await fetch(`${url}/rest/v1/rpc/qs_is_manager`, {
+    method: 'POST',
+    headers: { apikey: anon, Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+    body: '{}',
+    signal: AbortSignal.timeout(6_000),
+  }).catch(() => null);
+  if (!r?.ok) return false;
+  return (await r.json().catch(() => false)) === true;
+}
+
+/** Junta mensagens seguidas do mesmo lado (cliente manda 3 balões → 1 vez). */
+function historicoDe(msgs) {
+  const out = [];
+  for (const m of msgs) {
+    if (m.papel === 'sistema') continue;
+    const corrigida = m.papel === 'ia' && m.correcao?.trim();
+    const texto = corrigida ? m.correcao.trim() : m.conteudo;
+    const baloes = corrigida ? m.correcao.trim().split(/\n{2,}/) : m.meta?.baloes;
+    const ult = out[out.length - 1];
+    if (ult && ult.papel === m.papel && m.papel === 'cliente') ult.texto += `\n${texto}`;
+    else out.push({ papel: m.papel, texto, baloes });
+  }
+  return out;
+}
+
+async function responder(body, userId) {
+  const simId = String(body?.simulacao_id || '');
+  if (!UUID.test(simId)) return [400, { error: 'Simulação inválida.' }];
+  const sim = (await rest(`ia_atend_simulacoes?select=*&id=eq.${q(simId)}&limit=1`))?.[0];
+  if (!sim) return [404, { error: 'Simulação não encontrada.' }];
+  if (sim.estado !== 'aberta') return [409, { error: 'A IA já saiu dessa conversa (agendou, passou pro SDR ou encerrou). Reabra ou comece outra.' }];
+
+  let msgs = (await rest(`ia_atend_sim_msgs?select=*&simulacao_id=eq.${q(simId)}&order=id.asc&limit=400`)) || [];
+  const texto = String(body?.texto || '').trim().slice(0, 2000);
+
+  if (body?.regenerar) {
+    const ultima = msgs[msgs.length - 1];
+    if (!ultima || ultima.papel !== 'ia') return [400, { error: 'Não há resposta da IA pra refazer.' }];
+    await rest(`ia_atend_sim_msgs?id=eq.${ultima.id}`, { method: 'DELETE', prefer: 'return=minimal' });
+    msgs = msgs.slice(0, -1);
+  } else {
+    if (!texto) return [400, { error: 'Escreva a mensagem do cliente.' }];
+    const nova = await rest('ia_atend_sim_msgs', { method: 'POST', body: { simulacao_id: simId, papel: 'cliente', conteudo: texto }, prefer: 'return=representation' });
+    msgs.push(nova[0]);
+  }
+  if (!msgs.length || msgs[msgs.length - 1].papel !== 'cliente') return [400, { error: 'A última mensagem precisa ser do cliente.' }];
+
+  const [config, sdr, perfil, licoes] = await Promise.all([lerConfig(), lerSdr(sim.sdr_id), lerPerfil(sim.sdr_id), licoesAprovadas(sim.sdr_id)]);
+  const ultimaIa = [...msgs].reverse().find((m) => m.papel === 'ia');
+  const ctx = { modo: 'simulacao', ficha: sim.ficha || {}, estado: 'aberta', desfecho: null, opcoes: ultimaIa?.meta?.opcoes || [] };
+
+  const r = await rodarAgente({ config, sdr, perfil, licoes, historico: historicoDe(msgs), ctx, cenario: sim.cenario });
+
+  const linhaIa = (await rest('ia_atend_sim_msgs', {
+    method: 'POST',
+    prefer: 'return=representation',
+    body: {
+      simulacao_id: simId,
+      papel: 'ia',
+      conteudo: r.baloes.join('\n\n'),
+      meta: {
+        baloes: r.baloes,
+        chamadas: r.chamadas.map((c) => ({ nome: c.nome, args: c.args, resultado: JSON.stringify(c.resultado).slice(0, 1500) })),
+        avisos: r.avisos,
+        uso: r.uso,
+        ms: r.ms,
+        modelo: config.modelo,
+        licoes: licoes.length,
+        opcoes: ctx.opcoes,
+      },
+    },
+  }))[0];
+
+  const titulo = sim.titulo === 'Conversa de treino' && !msgs.some((m) => m.papel === 'ia') && texto ? texto.slice(0, 60) : sim.titulo;
+  const simAtual = (await rest(`ia_atend_simulacoes?id=eq.${q(simId)}`, {
+    method: 'PATCH',
+    prefer: 'return=representation',
+    body: {
+      ficha: ctx.ficha,
+      estado: ctx.estado,
+      ...(ctx.desfecho ? { desfecho: ctx.desfecho } : {}),
+      titulo,
+      atualizada_em: new Date().toISOString(),
+    },
+  }))[0];
+
+  return [200, { mensagem: linhaIa, simulacao: simAtual, por: userId }];
+}
+
+async function handler(req, res) {
+  res.setHeader('Cache-Control', 'no-store');
+
+  // ── Rotina diária (Vercel Cron) ──────────────────────────────────────────
+  if (req.method === 'GET') {
+    const segredo = String(process.env.CRON_SECRET || '').trim();
+    const veio = String(req.headers.authorization || '').replace(/^Bearer\s+/i, '').trim();
+    if (!segredo || !segredoConfere(veio, segredo)) return res.status(401).json({ error: 'não autorizado' });
+    const config = await lerConfig();
+    const sdrs = (await rest(`qs_users?select=id,name&is_active=eq.true&role=eq.sdr`)) || [];
+    const perfis = (await rest('ia_atend_perfis?select=sdr_id,calculado_em')) || [];
+    const umaSemana = Date.now() - 7 * 86_400_000;
+    const resultado = await Promise.all(sdrs.map(async (s) => {
+      const r = { sdr: s.name };
+      try {
+        const p = perfis.find((x) => x.sdr_id === s.id);
+        if (!p?.calculado_em || new Date(p.calculado_em).getTime() < umaSemana) {
+          const pf = await recalcularPerfil(s.id);
+          r.perfil = { mensagens: pf.mensagens_base, estilo_mantido: pf.estilo_mantido };
+        }
+        if (config.revisor_ligado) r.revisor = await rodarRevisor(s.id, { dias: 3 });
+      } catch (e) {
+        r.erro = String(e?.message || e).slice(0, 200);
+        console.error('[ia-atendimento] rotina falhou', s.name, r.erro);
+        await rest('ia_atend_revisoes', { method: 'POST', body: { sdr_id: s.id, tipo: 'revisor', erro: r.erro }, prefer: 'return=minimal' }).catch(() => {});
+      }
+      return r;
+    }));
+    return res.status(200).json({ ok: true, resultado });
+  }
+
+  if (req.method !== 'POST') return res.status(405).json({ error: 'Use POST.' });
+
+  const token = String(req.headers.authorization || '').replace(/^Bearer\s+/i, '').trim();
+  const userId = token ? await getSupabaseUserId(req.headers.authorization) : null;
+  if (!userId) return res.status(401).json({ error: 'Sua sessão expirou. Entre de novo.' });
+  if (!(await ehGestor(token))) return res.status(403).json({ error: 'Só a coordenação do comercial mexe na IA de atendimento.' });
+
+  let body = req.body;
+  if (typeof body === 'string') { try { body = JSON.parse(body); } catch { body = {}; } }
+  const acao = String(body?.acao || '');
+
+  try {
+    if (acao === 'responder') {
+      const [st, j] = await responder(body, userId);
+      return res.status(st).json(j);
+    }
+
+    if (acao === 'prompt') {
+      const sdrId = String(body?.sdr_id || '');
+      if (!UUID.test(sdrId)) return res.status(400).json({ error: 'SDR inválido.' });
+      const sim = UUID.test(String(body?.simulacao_id || ''))
+        ? (await rest(`ia_atend_simulacoes?select=ficha,cenario&id=eq.${q(body.simulacao_id)}&limit=1`))?.[0]
+        : null;
+      const [config, sdr, perfil, licoes] = await Promise.all([lerConfig(), lerSdr(sdrId), lerPerfil(sdrId), licoesAprovadas(sdrId)]);
+      return res.status(200).json({ prompt: montarPrompt({ config, sdr, perfil, licoes, ficha: sim?.ficha || {}, cenario: sim?.cenario || '' }) });
+    }
+
+    if (acao === 'recalcular_perfil') {
+      const sdrId = String(body?.sdr_id || '');
+      if (!UUID.test(sdrId)) return res.status(400).json({ error: 'SDR inválido.' });
+      const r = await recalcularPerfil(sdrId, { forcarEstilo: !!body?.forcar_estilo });
+      return res.status(200).json({ perfil: r });
+    }
+
+    if (acao === 'propor_licao') {
+      const msgId = Number(body?.msg_id);
+      const correcao = String(body?.correcao || '').trim().slice(0, 2000);
+      if (!msgId || !correcao) return res.status(400).json({ error: 'Escreva como a resposta deveria ser.' });
+      const msg = (await rest(`ia_atend_sim_msgs?select=*&id=eq.${msgId}&limit=1`))?.[0];
+      if (!msg || msg.papel !== 'ia') return res.status(404).json({ error: 'Resposta da IA não encontrada.' });
+      const sim = (await rest(`ia_atend_simulacoes?select=sdr_id&id=eq.${q(msg.simulacao_id)}&limit=1`))?.[0];
+      const sdr = await lerSdr(sim?.sdr_id);
+      const nome = nomeDoSdr(sdr?.name);
+      const antes = (await rest(`ia_atend_sim_msgs?select=papel,conteudo&simulacao_id=eq.${q(msg.simulacao_id)}&id=lt.${msgId}&order=id.desc&limit=10`)) || [];
+      const contexto = antes.reverse().map((m) => `${m.papel === 'cliente' ? 'Cliente' : nome}: ${m.conteudo}`).join('\n');
+      // a correção fica gravada na própria mensagem: a conversa segue com ela
+      await rest(`ia_atend_sim_msgs?id=eq.${msgId}`, {
+        method: 'PATCH',
+        prefer: 'return=minimal',
+        body: { correcao, nota: -1, corrigida_por: userId, corrigida_em: new Date().toISOString() },
+      });
+      const licao = await proporLicao({ sdrNome: nome, contexto, respostaIa: msg.conteudo, correcao, comentario: String(body?.comentario || '').slice(0, 600) });
+      return res.status(200).json({ licao, sdr_id: sim?.sdr_id || null });
+    }
+
+    if (acao === 'revisor') {
+      const sdrId = String(body?.sdr_id || '');
+      if (!UUID.test(sdrId)) return res.status(400).json({ error: 'SDR inválido.' });
+      const dias = Math.min(30, Math.max(1, Number(body?.dias) || 7));
+      return res.status(200).json(await rodarRevisor(sdrId, { dias }));
+    }
+
+    return res.status(400).json({ error: 'Ação desconhecida.' });
+  } catch (e) {
+    console.error('[ia-atendimento] falhou:', acao, String(e?.message || e).slice(0, 300));
+    if (e?.publico) return res.status(e.status || 500).json({ error: e.message });
+    const txt = e?.status === 429 ? 'A OpenAI está limitando agora (muitas chamadas ou sem crédito). Tente em um minuto.'
+      : e?.name === 'TimeoutError' || e?.name === 'AbortError' ? 'A IA demorou demais pra responder. Tente de novo.'
+      : `Não deu certo: ${String(e?.message || 'erro').slice(0, 160)}`;
+    return res.status(502).json({ error: txt });
+  }
+}
+
+export default comSentry(handler);

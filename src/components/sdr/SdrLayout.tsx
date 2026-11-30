@@ -88,6 +88,7 @@ const CarteiraPage = lazyPagina(() => import("./carteira/CarteiraPage"));
 const MinhaAgendaPage = lazyPagina(() => import("./agenda/MinhaAgendaPage"));
 const WaPage = lazyPagina(() => import("./wa/WaPage"));
 const PipelineIAPage = lazyPagina(() => import("./gloria/PipelineIAPage"));
+const IAAtendimentoPage = lazyPagina(() => import("./iaAtendimento/IAAtendimentoPage"));
 const SolicitacoesPage = lazyPagina(() => import("@/solicitacoes/SolicitacoesPage"));
 const PropostasPage = lazyPagina(() => import("@/propostas/PropostasPage"));
 const CotacoesPage = lazyPagina(() => import("./produto/CotacoesPage"));
@@ -132,6 +133,7 @@ export type SdrNav =
   | "historicos"
   | "cobertura"
   | "atendimento-ia"
+  | "ia-atendimento"
   | "solicitacoes"
   | "propostas"
   | "cotacoes"
@@ -188,6 +190,8 @@ const MENU: (MenuGroup | MenuItem)[] = [
       { id: "cadencias", label: "Cadências", description: "Fluxos de prospecção" },
       { id: "disparos", label: "Disparo em massa", description: "Modelo aprovado pelo número de cada SDR, como passo 1 de uma cadência" },
       { id: "reunioes", label: "Reuniões", description: "Lista de reuniões e Agenda do mês" },
+      // 30/11 (0432): simulador pra treinar a IA que vai atender no número de cada SDR.
+      { id: "ia-atendimento", label: "IA de Atendimento", description: "Treinar a IA que fala como cada SDR (simulador, lições, voz)" },
     ],
   },
   {
@@ -418,7 +422,7 @@ export default function SdrLayout() {
     return undefined;
   };
   const ICONE_NAV: Partial<Record<SdrNav, ReactNode>> = {
-    painel: Icon.fila, "minha-agenda": Icon.agenda, whatsapp: Icon.chat, "atendimento-ia": Icon.ia,
+    painel: Icon.fila, "minha-agenda": Icon.agenda, whatsapp: Icon.chat, "atendimento-ia": Icon.ia, "ia-atendimento": Icon.ia,
     leads: Icon.pessoas, cobertura: Icon.carteira, cadencias: Icon.cadencia, disparos: Icon.disparo, reunioes: Icon.video,
     solicitacoes: Icon.inbox, propostas: Icon.doc, cotacoes: Icon.aviao, dashboard: Icon.grafico, configuracoes: Icon.config, comissoes: Icon.dinheiro,
   };
@@ -451,7 +455,7 @@ export default function SdrLayout() {
     // 16/11 (Bruno, limpeza): "Disparo em massa" (0 campanhas na história) e
     // "Solicitações" (0 do Comercial na história) saíram do menu do Comercial.
     // As rotas #comercial/disparos e #comercial/solicitacoes seguem abrindo.
-    { label: "Gestão", items: [item("leads", "Leads"), item("cobertura", "Minha carteira"), item("cotacoes", "Cotações"), ...(ehSdr ? [] : [item("cadencias", "Cadências"), ...(reunioesNaExecucao ? [] : [item("reunioes", "Reuniões")])])].filter(Boolean) as ShellItem[] },
+    { label: "Gestão", items: [item("leads", "Leads"), item("cobertura", "Minha carteira"), item("cotacoes", "Cotações"), ...(ehSdr ? [] : [item("cadencias", "Cadências"), ...(reunioesNaExecucao ? [] : [item("reunioes", "Reuniões")]), item("ia-atendimento", "IA de Atendimento")])].filter(Boolean) as ShellItem[] },
     { label: "Com outros setores", items: [item("propostas", "Propostas")].filter(Boolean) as ShellItem[] },
     { label: "Análise", items: [
       ...(desempenhoAbas.length ? [{ id: desempenhoAbas[0], label: "Desempenho", icon: Icon.grafico }] : []),
@@ -591,6 +595,11 @@ export default function SdrLayout() {
         {activeNav === "cobertura" && (
           <PageErrorBoundary pageName="Carteira de Leads">
             <CarteiraPage onOpenLead={openLeadDetail} />
+          </PageErrorBoundary>
+        )}
+        {activeNav === "ia-atendimento" && (
+          <PageErrorBoundary pageName="IA de Atendimento">
+            <IAAtendimentoPage />
           </PageErrorBoundary>
         )}
         {activeNav === "atendimento-ia" && (

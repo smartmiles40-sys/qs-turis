@@ -53,6 +53,9 @@
     "api/qs-alertas.js": {
       "maxDuration": 30
     },
+    "api/ia-atendimento.js": {
+      "maxDuration": 300
+    },
     "api/*.js": {
       "maxDuration": 60
     }
@@ -185,6 +188,10 @@
     {
       "path": "/api/mkt-trafego?cron=1",
       "schedule": "7,37 * * * *"
+    },
+    {
+      "path": "/api/ia-atendimento?cron=1",
+      "schedule": "0 9 * * *"
     }
   ],
   "headers": [

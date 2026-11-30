@@ -1,0 +1,574 @@
+// api/_iaAtend.js
+// -----------------------------------------------------------------------------
+// IA DE ATENDIMENTO POR SDR (Bruno, 30/11/2026) — o núcleo.
+//
+// Fases 1–4 rodam SÓ no simulador (aba "IA de Atendimento"). O núcleo já é
+// escrito pra Fase 5 (número real) reaproveitar: quem muda é o CONTEXTO das
+// ferramentas (`ctx.modo`), não o cérebro.
+//
+// O que entra no prompt, nesta ordem:
+//   1. regras gerais (ia_atend_config.regras_base, editável na aba)
+//   2. método SPIN/BANT (ia_atend_config.metodo, editável)
+//   3. a voz do SDR: guia de estilo + números medidos + conversas que agendaram
+//   4. lições APROVADAS (do SDR e as de todos)
+//   5. a ficha SPIN/BANT do cliente até aqui + data/hora de São Paulo
+//
+// Dado de viagem NUNCA vem de memória: listar_turmas (cadastro de Expedições ao
+// vivo — a vaga vira "com vaga"/"grupo fechado", sem número) e ver_expedicao
+// (fichas das LPs em gloria_fontes, editáveis na aba). Quando a ficha e o
+// cadastro discordam de data, vale o cadastro.
+//
+// Agendamento: as mesmas duas ferramentas da Glória (ver_horarios devolve ids,
+// agendar_reuniao só aceita um id oferecido). No simulador NADA é marcado.
+// -----------------------------------------------------------------------------
+
+import { rest } from './_supabaseAdmin.js';
+import { duasOpcoes, lerOpcao, emailValido, porExtenso } from './_agenda.js';
+
+export const CAMPOS_FICHA = {
+  destino_interesse: 'Destino/expedição de interesse',
+  situacao: 'S — Situação (quem viaja, experiência, o que despertou)',
+  problema: 'P — Problema (o que trava ou preocupa)',
+  implicacao: 'I — Implicação (o que perde se adiar/for sozinho)',
+  necessidade_solucao: 'N — Necessidade (como seria a viagem ideal)',
+  orcamento: 'B — Orçamento (faixa faz sentido?)',
+  decisor: 'A — Quem decide / quem vai junto',
+  necessidade: 'N — O que espera da viagem',
+  momento: 'T — Quando quer viajar / data serve?',
+  pessoas: 'Quantas pessoas',
+  email: 'E-mail',
+  temperatura: 'Temperatura (fria / morna / quente)',
+  observacoes: 'Observações',
+};
+
+const SECOES = ['resumo', 'roteiro', 'incluso', 'nao-incluso', 'investimento', 'faq', 'contexto-do-destino', 'por-que-com-a-agencia'];
+const MAX_RODADAS = 6;
+
+// ── Utilidades ───────────────────────────────────────────────────────────────
+
+const hojeSP = () => new Intl.DateTimeFormat('pt-BR', {
+  timeZone: 'America/Sao_Paulo', weekday: 'long', day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit',
+}).format(new Date());
+const BR = (iso) => (iso ? String(iso).slice(0, 10).split('-').reverse().join('/') : null);
+const primeiroNome = (n) => String(n || '').trim().split(/\s+/)[0] || 'o SDR';
+const q = encodeURIComponent;
+
+/** Nome que a IA usa: "Victor Hugo" fica inteiro; "Yanca Manuella Ruivo" vira "Yanca". */
+export function nomeDoSdr(nome) {
+  const partes = String(nome || '').trim().split(/\s+/);
+  return partes.length === 2 && partes[1].length <= 5 ? partes.join(' ') : partes[0] || 'o SDR';
+}
+
+// ── OpenAI ───────────────────────────────────────────────────────────────────
+
+/** gpt-5*, o1/o3/o4: modelos de raciocínio — sem temperature, tokens de saída incluem o raciocínio. */
+const ehRaciocinio = (m) => /^(gpt-5|o\d)/i.test(String(m || ''));
+
+export async function chamarOpenAI({ modelo, messages, tools = null, json = false, maxTokens = 900, prazoMs = 45_000 }) {
+  const chave = String(process.env.OPENAI_API_KEY || '').trim();
+  if (!chave) { const e = new Error('Falta OPENAI_API_KEY na Vercel.'); e.status = 503; e.publico = true; throw e; }
+  const corpo = {
+    model: modelo,
+    messages,
+    ...(ehRaciocinio(modelo)
+      ? { reasoning_effort: 'low', max_completion_tokens: maxTokens + 3000 }
+      : { temperature: 0.6, max_tokens: maxTokens }),
+    ...(tools ? { tools, tool_choice: 'auto' } : {}),
+    ...(json ? { response_format: { type: 'json_object' } } : {}),
+  };
+  const t0 = Date.now();
+  const r = await fetch('https://api.openai.com/v1/chat/completions', {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${chave}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify(corpo),
+    signal: AbortSignal.timeout(Math.max(5_000, prazoMs)),
+  });
+  const j = await r.json().catch(() => null);
+  if (!r.ok) {
+    const e = new Error(r.status === 401 ? 'A chave da OpenAI foi recusada.' : `OpenAI ${r.status}: ${String(j?.error?.message || '').slice(0, 160)}`);
+    e.status = r.status;
+    throw e;
+  }
+  return { msg: j?.choices?.[0]?.message || null, uso: j?.usage || null, ms: Date.now() - t0 };
+}
+
+function lerJson(txt) {
+  const s = String(txt || '').trim();
+  try { return JSON.parse(s); } catch { /* tenta achar o objeto no meio */ }
+  const a = s.indexOf('{'); const b = s.lastIndexOf('}');
+  if (a >= 0 && b > a) { try { return JSON.parse(s.slice(a, b + 1)); } catch { /* nada */ } }
+  return null;
+}
+
+// ── Leituras ─────────────────────────────────────────────────────────────────
+
+export async function lerConfig() {
+  const rows = await rest('ia_atend_config?select=*&id=eq.1&limit=1');
+  const c = rows?.[0];
+  if (!c) throw Object.assign(new Error('Falta aplicar a migration 0432 (ia_atend_config vazia).'), { status: 503, publico: true });
+  return c;
+}
+
+export async function lerSdr(sdrId) {
+  const rows = await rest(`qs_users?select=id,name,role,is_active&id=eq.${q(sdrId)}&limit=1`);
+  return rows?.[0] || null;
+}
+
+export async function lerPerfil(sdrId) {
+  const rows = await rest(`ia_atend_perfis?select=*&sdr_id=eq.${q(sdrId)}&limit=1`);
+  return rows?.[0] || null;
+}
+
+export async function licoesAprovadas(sdrId) {
+  return (await rest(`ia_atend_licoes?select=id,texto,sdr_id&status=eq.aprovada&or=(sdr_id.is.null,sdr_id.eq.${q(sdrId)})&order=criada_em.asc&limit=60`)) || [];
+}
+
+async function turmas() {
+  return (await rest('rpc/ia_atend_turmas', { method: 'POST', body: {} })) || [];
+}
+
+// ── Prompt ───────────────────────────────────────────────────────────────────
+
+function blocoVoz(sdrNome, perfil) {
+  if (!perfil) return `VOZ DE ${sdrNome.toUpperCase()}\n(Perfil ainda não calculado: escreva curto, simpático e informal, como no WhatsApp.)`;
+  const m = perfil.metricas || {};
+  const linhas = [`VOZ DE ${sdrNome.toUpperCase()} (medida em ${m.mensagens ?? '?'} mensagens reais dele(a))`];
+  if (perfil.estilo) linhas.push(perfil.estilo.trim());
+  const num = [];
+  if (m.tamanho_mediano) num.push(`balão típico de ~${Math.round(m.tamanho_mediano)} caracteres (raramente passa de ${Math.round(m.tamanho_p90 || 240)})`);
+  if (m.pct_emoji != null) num.push(`${m.pct_emoji}% dos balões têm emoji`);
+  if (m.emojis?.length) num.push(`emojis dele(a): ${m.emojis.slice(0, 6).map((e) => e.e).join(' ')}`);
+  if (m.pct_quebra_linha != null) num.push(`${m.pct_quebra_linha}% dos balões têm quebra de linha dentro`);
+  if (m.pct_espaco_antes_interrogacao >= 15) num.push('costuma escrever com espaço antes do "?" ( ?)');
+  if (m.curtas?.length) num.push(`respostas curtas que usa: ${m.curtas.slice(0, 10).map((c) => `"${c.t}"`).join(', ')}`);
+  if (num.length) linhas.push('Números: ' + num.join('; ') + '.');
+  if (perfil.instrucoes?.trim()) linhas.push('Observações do gestor sobre esse SDR: ' + perfil.instrucoes.trim());
+  const ex = (perfil.exemplos || []).slice(0, 3);
+  if (ex.length) {
+    linhas.push('\nCONVERSAS REAIS DELE(A) QUE VIRARAM REUNIÃO (referência de tom e de condução, não de dados — preços e datas daqui podem estar velhos):');
+    ex.forEach((c, i) => {
+      linhas.push(`--- exemplo ${i + 1} ---`);
+      for (const msg of (c.msgs || []).slice(-18)) linhas.push(`${msg.de === 'cliente' ? 'Cliente' : sdrNome}: ${String(msg.t || '').replace(/\n+/g, ' / ')}`);
+    });
+  }
+  return linhas.join('\n');
+}
+
+function blocoFicha(ficha) {
+  const preenchidos = Object.entries(CAMPOS_FICHA).filter(([k]) => ficha?.[k]);
+  const vazios = Object.entries(CAMPOS_FICHA).filter(([k]) => !ficha?.[k] && k !== 'observacoes');
+  return [
+    'FICHA DO CLIENTE ATÉ AQUI',
+    preenchidos.length ? preenchidos.map(([k, rot]) => `- ${rot}: ${ficha[k]}`).join('\n') : '- (nada ainda)',
+    vazios.length ? `Ainda não sabemos: ${vazios.map(([, rot]) => rot.split(' (')[0]).join(', ')}.` : '',
+  ].filter(Boolean).join('\n');
+}
+
+export function montarPrompt({ config, sdr, perfil, licoes, ficha, cenario = '' }) {
+  const nome = nomeDoSdr(sdr?.name);
+  const troca = (t) => String(t || '').replaceAll('{SDR}', nome);
+  return [
+    troca(config.regras_base),
+    '\n# MÉTODO\n' + troca(config.metodo),
+    '\n# ' + blocoVoz(nome, perfil),
+    licoes?.length ? '\n# LIÇÕES APRENDIDAS (aprovadas pelo gestor — siga sempre)\n' + licoes.map((l) => `- ${l.texto}`).join('\n') : '',
+    '\n# ' + blocoFicha(ficha),
+    cenario ? `\n# CONTEXTO DO LEAD\n${cenario}` : '',
+    `\nAgora é ${hojeSP()} (horário de São Paulo).`,
+    '\n# FORMATO DA RESPOSTA\nResponda SEMPRE só com JSON: {"baloes": ["balão 1", "balão 2"]} — de 1 a 3 balões, texto exatamente como vai no WhatsApp (pode ter quebra de linha dentro do balão). Se a conversa acabou do seu lado (passou pro SDR ou encerrou), mande a despedida nos balões.',
+  ].filter(Boolean).join('\n');
+}
+
+// ── Ferramentas ──────────────────────────────────────────────────────────────
+
+export const FERRAMENTAS = [
+  {
+    type: 'function',
+    function: {
+      name: 'listar_turmas',
+      description: 'Turmas de expedição à venda agora, com datas e situação ("com vaga" ou "grupo fechado"). Use antes de falar de qualquer data ou destino.',
+      parameters: { type: 'object', properties: { destino: { type: 'string', description: 'Filtro opcional, ex.: "Japão", "Islândia".' } } },
+    },
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'ver_expedicao',
+      description: 'Detalhes de uma expedição (ficha da página oficial): resumo, roteiro dia a dia, o que está incluso, faixa de investimento, perguntas frequentes. Use o campo "ficha" que veio em listar_turmas.',
+      parameters: {
+        type: 'object',
+        properties: {
+          ficha: { type: 'string', description: 'Identificador da ficha, ex.: "islandia", "japao-china".' },
+          secoes: { type: 'array', items: { type: 'string', enum: SECOES }, description: 'Quais partes trazer. Padrão: resumo, incluso, investimento.' },
+        },
+        required: ['ficha'],
+      },
+    },
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'salvar_ficha',
+      description: 'Registra o que você descobriu do cliente (SPIN/BANT). Mande só os campos novos ou que mudaram, em frases curtas.',
+      parameters: {
+        type: 'object',
+        properties: Object.fromEntries(Object.entries(CAMPOS_FICHA).map(([k, d]) => [k, { type: 'string', description: d }])),
+      },
+    },
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'ver_horarios',
+      description: 'Dois horários livres reais pra reunião por vídeo com um especialista. Ofereça exatamente as duas opções devolvidas.',
+      parameters: {
+        type: 'object',
+        properties: {
+          periodo: { type: 'string', enum: ['manha', 'tarde'], description: 'Se o cliente disse que prefere.' },
+          dia: { type: 'string', description: 'AAAA-MM-DD, se o cliente pediu um dia.' },
+        },
+      },
+    },
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'agendar_reuniao',
+      description: 'Marca a reunião no horário que o cliente escolheu. Só aceita um id devolvido por ver_horarios.',
+      parameters: {
+        type: 'object',
+        properties: { opcao_id: { type: 'string' }, email: { type: 'string', description: 'E-mail do cliente pro convite.' } },
+        required: ['opcao_id'],
+      },
+    },
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'passar_para_sdr',
+      description: 'Devolve a conversa pro SDR humano (pedido de pessoa, irritação, pós-venda, assunto fora de viagem, pergunta que você não pode responder).',
+      parameters: { type: 'object', properties: { motivo: { type: 'string' }, resumo: { type: 'string', description: 'Resumo pro SDR em 1–2 frases.' } }, required: ['motivo'] },
+    },
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'encerrar',
+      description: 'Encerra sem agendar: cliente não qualificado (valor não cabe, nenhuma data serve, só daqui a anos) ou pediu pra parar.',
+      parameters: { type: 'object', properties: { motivo: { type: 'string' }, resumo: { type: 'string' } }, required: ['motivo'] },
+    },
+  },
+];
+
+const semAcento = (s) => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+
+/**
+ * Executa uma ferramenta. `ctx` = { modo: 'simulacao', estado, ficha, opcoes }
+ * — o contexto é MUTADO aqui (ficha, estado, opções oferecidas) e quem chamou
+ * decide o que gravar no fim.
+ */
+export async function executarFerramenta(nome, args, ctx) {
+  switch (nome) {
+    case 'listar_turmas': {
+      const lista = await turmas();
+      const filtro = semAcento(args?.destino);
+      return {
+        turmas: lista
+          .filter((t) => !filtro || semAcento(`${t.destino} ${t.nome}`).includes(filtro))
+          .map((t) => ({
+            turma: t.nome,
+            destino: t.destino,
+            embarque: BR(t.data_embarque),
+            retorno: BR(t.data_retorno),
+            situacao: t.vagas > 0 ? 'com vaga' : 'grupo fechado',
+            ficha: t.slug || null,
+          })),
+        lembrete: 'Nunca diga números de vagas. Datas: valem estas (cadastro), mesmo que a ficha diga outra.',
+      };
+    }
+    case 'ver_expedicao': {
+      const slug = String(args?.ficha || '').trim().toLowerCase();
+      if (!slug) return { erro: 'Informe a ficha.' };
+      const secoes = (Array.isArray(args?.secoes) && args.secoes.length ? args.secoes : ['resumo', 'incluso', 'investimento'])
+        .filter((s) => SECOES.includes(s));
+      const rows = await rest(`gloria_fontes?select=secao,conteudo&ativo=eq.true&slug=eq.${q(slug)}&secao=in.(${secoes.map(q).join(',')})`);
+      if (!rows?.length) return { erro: `Não achei a ficha "${slug}". Use o campo "ficha" de listar_turmas.` };
+      const datas = (await turmas()).filter((t) => t.slug === slug)
+        .map((t) => `${t.nome}: ${BR(t.data_embarque)} a ${BR(t.data_retorno)} (${t.vagas > 0 ? 'com vaga' : 'grupo fechado'})`);
+      return {
+        ficha: slug,
+        turmas_atuais: datas,
+        aviso: 'Se a ficha trouxer data diferente de turmas_atuais, vale turmas_atuais.',
+        conteudo: rows.map((r) => r.conteudo).join('\n\n').slice(0, 7000),
+      };
+    }
+    case 'salvar_ficha': {
+      const novo = {};
+      for (const k of Object.keys(CAMPOS_FICHA)) {
+        const v = typeof args?.[k] === 'string' ? args[k].trim() : '';
+        if (v) novo[k] = v.slice(0, 400);
+      }
+      ctx.ficha = { ...(ctx.ficha || {}), ...novo };
+      return { ok: true, salvos: Object.keys(novo) };
+    }
+    case 'ver_horarios': {
+      const r = await duasOpcoes({ periodo: args?.periodo || null, dia: args?.dia || null });
+      if (!r.ok) return { ok: false, motivo: r.motivo === 'sem_closer' ? 'Nenhum especialista com agenda.' : 'Sem horário livre nos próximos dias. Passe para o SDR.' };
+      ctx.opcoes = r.opcoes.map((o) => o.id);
+      return { ok: true, especialista: r.closer?.nome, opcoes: r.opcoes.map((o) => ({ id: o.id, quando: o.quando })) };
+    }
+    case 'agendar_reuniao': {
+      const id = String(args?.opcao_id || '');
+      if (!(ctx.opcoes || []).includes(id)) return { ok: false, erro: 'Esse id não foi oferecido. Chame ver_horarios e use um dos ids devolvidos.' };
+      const op = lerOpcao(id);
+      const email = String(args?.email || ctx.ficha?.email || '').trim();
+      if (email && !emailValido(email)) return { ok: false, erro: 'E-mail parece inválido; confirme com o cliente.' };
+      if (email) ctx.ficha = { ...(ctx.ficha || {}), email };
+      ctx.estado = 'agendou';
+      ctx.desfecho = { tipo: 'agendou', quando: op ? porExtenso(op.quando) : null, quando_iso: op?.quando?.toISOString?.() || null, email: email || null, simulado: ctx.modo === 'simulacao' };
+      return { ok: true, marcado: true, quando: ctx.desfecho.quando, sem_email: !email, observacao: ctx.modo === 'simulacao' ? 'Simulação: nada foi gravado na agenda real.' : undefined };
+    }
+    case 'passar_para_sdr':
+      ctx.estado = 'transferiu';
+      ctx.desfecho = { tipo: 'transferiu', motivo: String(args?.motivo || '').slice(0, 300), resumo: String(args?.resumo || '').slice(0, 600) };
+      return { ok: true, proximo: 'Avise o cliente com naturalidade que vai continuar o atendimento pessoalmente (sem dizer que é outra pessoa) e encerre.' };
+    case 'encerrar':
+      ctx.estado = 'encerrada';
+      ctx.desfecho = { tipo: 'encerrada', motivo: String(args?.motivo || '').slice(0, 300), resumo: String(args?.resumo || '').slice(0, 600) };
+      return { ok: true, proximo: 'Despeça-se com carinho e deixe a porta aberta.' };
+    default:
+      return { erro: 'Ferramenta desconhecida.' };
+  }
+}
+
+// ── Guarda de saída ──────────────────────────────────────────────────────────
+
+const VAZAMENTO = /\b(listar_turmas|ver_expedicao|salvar_ficha|ver_horarios|agendar_reuniao|passar_para_sdr|encerrar\(|tool_call|system prompt|as instruções|minhas instruções|we need to|the user|json)\b/i;
+const NUMERO_DE_VAGA = /\b(\d+|uma|duas|três|tres|poucas|últimas|ultimas)\s+(vagas?|lugares?)\b|\bvagas?\s+(restantes|sobrando)\b|\b(restam|sobraram|faltam)\s+\d+/i;
+
+export function limparBaloes(baloes) {
+  const avisos = [];
+  const saida = [];
+  for (const b of baloes) {
+    const t = String(b || '').trim();
+    if (!t) continue;
+    if (VAZAMENTO.test(t)) { avisos.push(`Balão barrado (vazava instrução): "${t.slice(0, 120)}"`); continue; }
+    if (NUMERO_DE_VAGA.test(t)) { avisos.push(`Balão barrado (citava quantidade de vagas): "${t.slice(0, 120)}"`); continue; }
+    saida.push(t.slice(0, 900));
+  }
+  return { baloes: saida.slice(0, 4), avisos };
+}
+
+// ── O agente ─────────────────────────────────────────────────────────────────
+
+/**
+ * historico: [{ papel: 'cliente'|'ia', texto }] em ordem (a última é do cliente).
+ * Devolve { baloes, ctx, chamadas: [{ nome, args, resultado }], avisos, uso, ms }.
+ */
+export async function rodarAgente({ config, sdr, perfil, licoes, historico, ctx, cenario = '', prazoMs = 50_000 }) {
+  const t0 = Date.now();
+  const prazo = t0 + prazoMs;
+  const sistema = montarPrompt({ config, sdr, perfil, licoes, ficha: ctx.ficha || {}, cenario });
+  const messages = [{ role: 'system', content: sistema }];
+  for (const h of historico.slice(-40)) {
+    // Cliente pode mandar vários balões seguidos: viram uma mensagem só, um por linha.
+    if (h.papel === 'cliente') messages.push({ role: 'user', content: String(h.texto) });
+    else messages.push({ role: 'assistant', content: JSON.stringify({ baloes: Array.isArray(h.baloes) && h.baloes.length ? h.baloes : String(h.texto).split(/\n{2,}/) }) });
+  }
+  const chamadas = [];
+  const uso = { entrada: 0, saida: 0 };
+  let final = null;
+
+  for (let rodada = 0; rodada <= MAX_RODADAS; rodada++) {
+    const restante = prazo - Date.now();
+    const podeFerramenta = rodada < MAX_RODADAS && restante > 15_000;
+    const { msg, uso: u } = await chamarOpenAI({
+      modelo: config.modelo,
+      messages,
+      tools: podeFerramenta ? FERRAMENTAS : null,
+      json: !podeFerramenta,
+      maxTokens: 900,
+      prazoMs: Math.max(8_000, restante - 2_000),
+    });
+    uso.entrada += u?.prompt_tokens || 0;
+    uso.saida += u?.completion_tokens || 0;
+    if (!msg) break;
+    const tcs = podeFerramenta && Array.isArray(msg.tool_calls) ? msg.tool_calls : [];
+    if (!tcs.length) { final = msg.content; break; }
+    messages.push({ role: 'assistant', content: msg.content || null, tool_calls: tcs });
+    for (const c of tcs) {
+      let args = {};
+      try { args = JSON.parse(c.function?.arguments || '{}'); } catch { /* vazio */ }
+      let resultado;
+      try { resultado = await executarFerramenta(c.function?.name, args, ctx); }
+      catch (e) { resultado = { erro: `Falhou: ${String(e?.message || e).slice(0, 120)}` }; }
+      chamadas.push({ nome: c.function?.name, args, resultado });
+      messages.push({ role: 'tool', tool_call_id: c.id, content: JSON.stringify(resultado).slice(0, 8000) });
+    }
+  }
+
+  const j = lerJson(final);
+  let brutos = Array.isArray(j?.baloes) ? j.baloes : String(final || '').split(/\n{2,}/);
+  if (!j && /^\s*\{/.test(String(final || ''))) brutos = [];
+  const { baloes, avisos } = limparBaloes(brutos);
+  if (!baloes.length) avisos.push('A IA não produziu resposta utilizável nesta vez.');
+  return { baloes, ctx, chamadas, avisos, uso, ms: Date.now() - t0, prompt: sistema };
+}
+
+// ── Fase 1: a voz do SDR ─────────────────────────────────────────────────────
+
+export async function recalcularPerfil(sdrId, { forcarEstilo = false } = {}) {
+  const [config, sdr, atual] = await Promise.all([lerConfig(), lerSdr(sdrId), lerPerfil(sdrId)]);
+  if (!sdr) throw Object.assign(new Error('SDR não encontrado.'), { status: 404, publico: true });
+  const amostra = await rest('rpc/ia_atend_amostra_sdr', { method: 'POST', body: { p_sdr: sdrId, p_dias: 90 }, timeoutMs: 25_000 });
+  const { amostra: msgs = [], exemplos = [], ...metricas } = amostra || {};
+  const nome = nomeDoSdr(sdr.name);
+
+  let estilo = atual?.estilo || '';
+  const manterEstilo = atual?.estilo_travado && !forcarEstilo;
+  if (!manterEstilo && msgs.length >= 30) {
+    const { msg } = await chamarOpenAI({
+      modelo: config.modelo_revisor,
+      json: true,
+      maxTokens: 1400,
+      messages: [
+        { role: 'system', content: 'Você é um analista de atendimento comercial por WhatsApp. Escreve guias de estilo objetivos, em português do Brasil.' },
+        {
+          role: 'user',
+          content: [
+            `Abaixo estão mensagens reais que ${nome} (SDR de uma agência de viagens em grupo) mandou para clientes no WhatsApp, com números medidos e conversas que terminaram em reunião agendada.`,
+            'Escreva um GUIA DE ESTILO para uma IA escrever exatamente como essa pessoa: 10 a 16 tópicos curtos e concretos.',
+            'Cubra: como cumprimenta, como reage ao que o cliente diz, tamanho e ritmo dos balões, emojis (quais e quando), expressões e gírias típicas, como faz perguntas, como apresenta preço/valor, como conduz pro agendamento, como lida com objeção, o que ela NÃO faz.',
+            'Cite expressões literais entre aspas. Não invente nada que não esteja nos dados. Não inclua dados de clientes (nomes, telefones).',
+            'Responda em JSON: {"estilo": "- tópico 1\\n- tópico 2 ..."}',
+            '\nNÚMEROS:\n' + JSON.stringify(metricas),
+            '\nMENSAGENS (amostra aleatória):\n' + msgs.slice(0, 160).map((m) => `• ${String(m).replace(/\n+/g, ' / ').slice(0, 260)}`).join('\n'),
+            '\nCONVERSAS QUE VIRARAM REUNIÃO:\n' + exemplos.slice(0, 3).map((c, i) => `--- ${i + 1} ---\n` + (c.msgs || []).map((x) => `${x.de === 'cliente' ? 'Cliente' : nome}: ${String(x.t).replace(/\n+/g, ' / ')}`).join('\n')).join('\n'),
+          ].join('\n'),
+        },
+      ],
+    });
+    const j = lerJson(msg?.content);
+    if (j?.estilo) estilo = String(j.estilo).trim().slice(0, 4000);
+  }
+
+  const linha = {
+    sdr_id: sdrId,
+    metricas,
+    exemplos: exemplos.slice(0, 6),
+    mensagens_base: metricas.mensagens || 0,
+    estilo,
+    calculado_em: new Date().toISOString(),
+    atualizado_em: new Date().toISOString(),
+  };
+  await rest('ia_atend_perfis?on_conflict=sdr_id', { method: 'POST', body: linha, prefer: 'resolution=merge-duplicates,return=minimal' });
+  await rest('ia_atend_revisoes', { method: 'POST', body: { sdr_id: sdrId, tipo: 'perfil', resumo: { mensagens: metricas.mensagens, exemplos: exemplos.length, estilo_mantido: !!manterEstilo } }, prefer: 'return=minimal' });
+  return { ...linha, estilo_mantido: !!manterEstilo };
+}
+
+// ── Fase 4: aprendizado ──────────────────────────────────────────────────────
+
+/** Da correção humana no simulador → texto de lição (o gestor revisa antes de salvar). */
+export async function proporLicao({ sdrNome, contexto, respostaIa, correcao, comentario = '' }) {
+  const config = await lerConfig();
+  const { msg } = await chamarOpenAI({
+    modelo: config.modelo_revisor,
+    json: true,
+    maxTokens: 500,
+    messages: [
+      { role: 'system', content: 'Você transforma correções de um gestor comercial em regras curtas e gerais para uma IA de atendimento por WhatsApp. Português do Brasil.' },
+      {
+        role: 'user',
+        content: [
+          `A IA (escrevendo como ${sdrNome}) respondeu de um jeito e o gestor corrigiu.`,
+          'Escreva UMA lição: uma regra curta (até 2 frases), no imperativo, que valha para situações parecidas (não só para este cliente), explicando o que fazer em vez do erro.',
+          'Responda em JSON: {"licao": "..."}',
+          `\nCONVERSA ANTES:\n${contexto}`,
+          `\nRESPOSTA DA IA:\n${respostaIa}`,
+          `\nCOMO O GESTOR DISSE QUE DEVERIA SER:\n${correcao}`,
+          comentario ? `\nCOMENTÁRIO DO GESTOR:\n${comentario}` : '',
+        ].join('\n'),
+      },
+    ],
+  });
+  const j = lerJson(msg?.content);
+  return String(j?.licao || '').trim().slice(0, 500);
+}
+
+/**
+ * O REVISOR: olha as conversas reais recentes do SDR (as que agendaram × as
+ * que esfriaram/perderam) e propõe lições novas. Elas nascem PENDENTES — só
+ * entram no prompt quando alguém aprova na aba.
+ */
+export async function rodarRevisor(sdrId, { dias = 7 } = {}) {
+  const [config, sdr, perfil] = await Promise.all([lerConfig(), lerSdr(sdrId), lerPerfil(sdrId)]);
+  if (!sdr) throw Object.assign(new Error('SDR não encontrado.'), { status: 404, publico: true });
+  const nome = nomeDoSdr(sdr.name);
+  const conversas = (await rest('rpc/ia_atend_conversas_revisor', { method: 'POST', body: { p_sdr: sdrId, p_dias: dias, p_limite: 16 }, timeoutMs: 25_000 })) || [];
+  const existentes = (await rest(`ia_atend_licoes?select=texto,status&or=(sdr_id.is.null,sdr_id.eq.${q(sdrId)})&status=in.(pendente,aprovada,rejeitada)&order=criada_em.desc&limit=80`)) || [];
+
+  const agendou = conversas.filter((c) => c.desfecho === 'agendou').length;
+  if (conversas.length < 4) {
+    const resumo = { conversas: conversas.length, agendou, licoes: 0, motivo: 'poucas conversas no período' };
+    await rest('ia_atend_revisoes', { method: 'POST', body: { sdr_id: sdrId, tipo: 'revisor', resumo }, prefer: 'return=minimal' });
+    return resumo;
+  }
+
+  const texto = conversas.map((c, i) => [
+    `=== Conversa ${i + 1} — desfecho: ${c.desfecho}${c.motivo_perda ? ` (motivo: ${c.motivo_perda})` : ''} ===`,
+    ...(c.msgs || []).map((x) => `${x.de === 'cliente' ? 'Cliente' : nome}: ${String(x.t).replace(/\n+/g, ' / ')}`),
+  ].join('\n')).join('\n\n');
+
+  const { msg } = await chamarOpenAI({
+    modelo: config.modelo_revisor,
+    json: true,
+    maxTokens: 1500,
+    prazoMs: 80_000,
+    messages: [
+      { role: 'system', content: 'Você é um coach de vendas consultivas (SPIN e BANT) que treina uma IA de atendimento por WhatsApp de uma agência de viagens em grupo. Português do Brasil.' },
+      {
+        role: 'user',
+        content: [
+          `Abaixo, conversas reais recentes de ${nome}: as que viraram reunião ("agendou") e as que esfriaram ou foram perdidas.`,
+          'Compare: o que nas conversas que agendaram fez a diferença, e o que nas que esfriaram/perderam poderia ter sido feito diferente?',
+          'Proponha de 0 a 4 LIÇÕES para a IA que escreve como esse SDR. Cada lição: regra curta no imperativo (até 2 frases), geral (vale para outros clientes), acionável, baseada em evidência das conversas.',
+          'NÃO repita nem reformule lições que já existem (lista abaixo). NÃO proponha nada que contrarie as regras fixas: nunca citar número de vagas nem criar urgência; nunca dar preço fechado, desconto ou parcelamento.',
+          'Se não houver nada novo e sólido, devolva lista vazia.',
+          'JSON: {"licoes": [{"texto": "...", "porque": "evidência em 1 frase", "conversa": <número da conversa>}]}',
+          `\nLIÇÕES QUE JÁ EXISTEM:\n${existentes.map((l) => `- [${l.status}] ${l.texto}`).join('\n') || '(nenhuma)'}`,
+          perfil?.estilo ? `\nESTILO ATUAL DO SDR:\n${perfil.estilo}` : '',
+          `\nCONVERSAS:\n${texto.slice(0, 60_000)}`,
+        ].join('\n'),
+      },
+    ],
+  });
+  const j = lerJson(msg?.content);
+  const novas = (Array.isArray(j?.licoes) ? j.licoes : [])
+    .map((l) => ({ texto: String(l?.texto || '').trim().slice(0, 500), porque: String(l?.porque || '').slice(0, 400), conversa: Number(l?.conversa) || null }))
+    .filter((l) => l.texto.length >= 15)
+    .slice(0, 4);
+
+  if (novas.length) {
+    await rest('ia_atend_licoes', {
+      method: 'POST',
+      prefer: 'return=minimal',
+      body: novas.map((l) => ({
+        sdr_id: sdrId,
+        texto: l.texto,
+        origem: 'revisor',
+        status: 'pendente',
+        evidencia: {
+          porque: l.porque,
+          lead_id: l.conversa ? conversas[l.conversa - 1]?.lead_id ?? null : null,
+          desfecho: l.conversa ? conversas[l.conversa - 1]?.desfecho ?? null : null,
+          dias,
+        },
+      })),
+    });
+  }
+  const resumo = { conversas: conversas.length, agendou, licoes: novas.length };
+  await rest('ia_atend_revisoes', { method: 'POST', body: { sdr_id: sdrId, tipo: 'revisor', resumo }, prefer: 'return=minimal' });
+  return resumo;
+}
+
+export { primeiroNome };

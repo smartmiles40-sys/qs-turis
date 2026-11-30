@@ -29,7 +29,7 @@ const ROTULO_TELA: Record<string, string> = {
   painel: "Painel (fila do dia)", "minha-agenda": "Minha agenda", whatsapp: "WhatsApp", leads: "Lista de leads",
   "lead-detail": "Ficha de um lead", cadencias: "Cadências", "cadencia-criar": "Cadências", "cadencia-editar": "Cadências",
   dashboard: "Desempenho", analises: "Análises e metas", "monitor-leads": "Distribuição de leads", reunioes: "Reuniões",
-  declaracao: "Declaração", historicos: "Históricos", cobertura: "Cobertura", "atendimento-ia": "Atendimento IA",
+  declaracao: "Declaração", historicos: "Históricos", cobertura: "Cobertura", "atendimento-ia": "Atendimento IA", "ia-atendimento": "IA de Atendimento",
   solicitacoes: "Solicitações", propostas: "Propostas", configuracoes: "Configurações",
   "closer:pipeline": "Pipeline (closer)", "closer:inicio": "Pipeline (closer)", "closer:reunioes": "Reuniões (closer)",
   "closer:agenda": "Agenda (closer)", "closer:painel": "Atividades (closer)", "closer:whatsapp": "WhatsApp (closer)",
