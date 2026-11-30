@@ -36,6 +36,8 @@ const EquipePage = lazy(() => import("@/rel/equipe/EquipePage"));
 const PagamentosPage = lazy(() => import("./pagamentos/PagamentosPage"));
 const ComissoesPage = lazy(() => import("./comissoes/ComissoesPage"));
 const CancelamentosPage = lazy(() => import("@/cancelamento/CancelamentosPage"));
+const CartoesPage = lazy(() => import("./cartoes/CartoesPage"));
+const GastosPage = lazy(() => import("./cartoes/GastosPage"));
 
 const PREFIXO = "fin";
 /** As telas do Financeiro. */
@@ -46,7 +48,8 @@ const PREFIXO = "fin";
 // 22/10: receber (Contas a receber — parcelas da venda consolidada pelo closer, 0175).
 // 22/10: pagamentos (pedidos de Pix, link, cartão e provisão dos outros setores, 0201).
 // 06/11: comissoes (SDRs e closers card a card, fechamento do mês, 0327).
-const TELAS = ["inicio", "atendimentos", "conversas", "solicitacoes", "receber", "pagamentos", "comissoes", "cancelamentos", "modelos", "equipe"] as const;
+// 30/11: cartoes (cartões da empresa e limite, 0330) e gastos (compras nos cartões, 0331).
+const TELAS = ["inicio", "atendimentos", "conversas", "solicitacoes", "receber", "pagamentos", "comissoes", "cartoes", "gastos", "cancelamentos", "modelos", "equipe"] as const;
 type Tela = (typeof TELAS)[number];
 interface Rota { tela: Tela; id?: string }
 
@@ -158,6 +161,8 @@ export default function FinApp() {
       { id: "receber", rotulo: "Contas a receber", badge: cont.atrasadas || undefined, alerta: true },
       { id: "pagamentos", rotulo: "Pedidos de pagamento", badge: cont.pagamentos || undefined },
       { id: "comissoes", rotulo: "Comissões" },
+      { id: "cartoes", rotulo: "Cartões da empresa" },
+      { id: "gastos", rotulo: "Gastos nos cartões" },
       { id: "cancelamentos", rotulo: "Cancelamentos", badge: cancAdecidir || undefined, alerta: true },
     ] },
     { id: "gestao", rotulo: "Gestão", icone: ICONES_AREA.pedidos, itens: [
@@ -192,6 +197,8 @@ export default function FinApp() {
           onAbrirId={(id) => ir(id ? { tela: "pagamentos", id } : { tela: "pagamentos" })} />
       )}
       {rota.tela === "comissoes" && <ComissoesPage />}
+      {rota.tela === "cartoes" && <CartoesPage onVerGastos={(id) => ir({ tela: "gastos", id })} />}
+      {rota.tela === "gastos" && <GastosPage cartaoInicial={rota.id ?? null} />}
       {rota.tela === "cancelamentos" && <CancelamentosPage area="financeiro" podeDecidir filtroInicial={cancAdecidir ? "a_decidir" : "todos"} onMudou={contarCanc} />}
       {rota.tela === "solicitacoes" && (
         <SolicitacoesPage setor="financeiro" abrirId={rota.id ?? null} onMudou={recontarCentral}
