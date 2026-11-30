@@ -470,6 +470,15 @@ export async function rodarAgente({ config, sdr, perfil, licoes, historico, ctx,
   let brutos = Array.isArray(j?.baloes) ? j.baloes : String(final || '').split(/\n{2,}/);
   if (!j && /^\s*\{/.test(String(final || ''))) brutos = [];
   const { baloes, avisos } = limparBaloes(brutos, { jaFalou: historico.some((h) => h.papel !== 'cliente') });
+  // Passou pro SDR: o último recado não pode puxar assunto nem dizer "vou seguir
+  // aqui com você" (teste de 30/11, cliente bravo). Corta frases com pergunta ou
+  // promessa de continuar; se não sobrar nada, recado padrão.
+  if (ctx.estado === 'transferiu' && baloes.length) {
+    const frases = baloes.join('\n\n').split(/(?<=[.!?…])\s+/);
+    const fica = frases.filter((f) => !/\?|continuar|seguir|me conta|posso te ajudar/i.test(f)).join(' ').trim();
+    const novo = `${fica ? fica + '\n\n' : ''}Já já te respondo com calma por aqui 💚`;
+    if (novo !== baloes.join('\n\n')) { avisos.push('Ajustei o recado de passagem pro SDR (sem pergunta nem "vou continuar").'); baloes.splice(0, baloes.length, ...novo.split(/\n{2,}/)); }
+  }
   if (!baloes.length) avisos.push('A IA não produziu resposta utilizável nesta vez.');
   return { baloes, ctx, chamadas, avisos, uso, ms: Date.now() - t0, prompt: sistema };
 }
