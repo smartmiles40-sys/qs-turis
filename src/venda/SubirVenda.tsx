@@ -39,6 +39,7 @@
 //
 // Análise pós-venda (0230): ver src/venda/analise.ts e docs/ANALISE-POS-VENDA.md.
 // -----------------------------------------------------------------------------
+import { espelharVendaLigadaNoBitrix } from "@/venda/apiExtra";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Stepper } from "@/components/ui";
 import { Aviso, Botao, Campo, Entrada, Etiqueta, Modal } from "@/rel/ui";
@@ -49,20 +50,22 @@ import {
   salvarItensDaVenda, somaDosItens, type ItemVenda, type ResultadoPreVenda,
 } from "@/closer/vendaItens";
 import {
-  consolidarVenda, fichaDoComprador, itemDoVoucher, lerValor, lerVoucher, listarExpedicoesParaVenda, montarPayload, mostrarValor,
-  passageirosDosItens, pessoaVazia, salvarRascunhoNoBanco, subirVenda, temModeloNovo, vendaDoContrato, vendaDoNegocio, viajanteNovo,
-  type ExpedicaoVaga, type OrigemVenda, type PessoaVenda, type ResultadoVenda, type Viajante,
+  cartoesParaLigar, consolidarVenda, datasDaViagem, fichaDoComprador, itemDoVoucher, itensDaVenda, lerValor, lerVoucher, listarExpedicoesParaVenda,
+  montarPayload, mostrarValor, passageirosDosItens, pessoaVazia, salvarRascunhoNoBanco, subirVenda, temModeloNovo, usuariosAtivos,
+  vendaDoContrato, vendaDoNegocio, vendaPorId, viajanteNovo,
+  type CartaoParaLigar, type ExpedicaoVaga, type OrigemVenda, type PessoaVenda, type ResultadoVenda, type Viajante,
 } from "./api";
-import { completarPessoa, restaurarViajantes, viajantesParaJson, type AcompFicha, type PaxJson } from "./vendaRegras";
+import { completarPessoa, normNome, restaurarViajantes, viajantesParaJson, type AcompFicha, type PaxJson } from "./vendaRegras";
 import {
-  ESTADOS_VENDA, PASSO, VERSAO_RASCUNHO, chaveRascunho, escolherRascunho, estadoDaVenda, faltasParaConsolidar, juntarPessoas,
-  lerRascunho, linhaVazia, linhasDoBanco, linhasDoLegado, linhasParaPayload, pagamentoLegadoDasLinhas, primeiroPassoDasFaltas,
-  problemaDaLinha, quemSaiu, tirarPessoas, vagasParaEstaVenda,
-  type EstadoVenda, type LinhaPagamento, type RascunhoTela,
+  ESTADOS_VENDA, PASSO, VERSAO_RASCUNHO, chaveRascunho, escolherRascunho, estadoDaVenda, faltasDePassaporteNaTela, faltasParaConsolidar, juntarPessoas,
+  lerRascunho, linhaVazia, linhasDoBanco, linhasDoLegado, linhasParaPayload, pagamentoLegadoDasLinhas, pessoasQueOcupamVaga, primeiroPassoDasFaltas,
+  problemaDaLinha, problemaParaSalvar, quemSaiu, tirarPessoas, vagasParaEstaVenda, vendaInternacional,
+  type EstadoVenda, type LinhaPagamento, type PaxAtivo, type RascunhoTela,
 } from "./vendaFinal";
 import QuemViaja from "./QuemViaja";
 import { familiaDoNegocio } from "./familia";
-import { destinoNacional, faltasDePassaporte } from "./familiaRegras";
+import type { FamiliaDaVenda as Familia } from "./familiaRegras";
+import { useQsAuth } from "@/contexts/QsAuthContext";
 import DadosDaPessoaNaVenda from "./DadosDaPessoaNaVenda";
 import BlocoExpedicao from "./BlocoExpedicao";
 import CampoDoTipo from "./CampoDoTipo";
@@ -99,6 +102,11 @@ export interface SubirVendaProps {
   cliente?: Partial<PessoaVenda> & { id?: string | null; nome: string };
   /** Rel: venda lançada de dentro de uma viagem. */
   viagemId?: string | null;
+  /**
+   * 30/11: abre/corrige uma venda EXISTENTE de qualquer origem (itens, pessoas, pagamentos,
+   * estado) e re-salva a MESMA (venda_subir com venda_id). No closer vale a venda do cartão.
+   */
+  vendaId?: string | null;
 }
 
 type Acao = "salvar" | "reservar" | "consolidar";
@@ -115,7 +123,8 @@ function periodoDaViagem(itens: ItemVenda[]): { inicio: string; fim: string | nu
   return { inicio: ini[0] as string, fim: (fim[fim.length - 1] as string) ?? null };
 }
 
-export default function SubirVenda({ origem, aberto, onFechar, onSalvo, negocio, cliente, viagemId }: SubirVendaProps) {
+export default function SubirVenda({ origem, aberto, onFechar, onSalvo, negocio, cliente, viagemId, vendaId: vendaIdProp = null }: SubirVendaProps) {
+  const { currentUser } = useQsAuth();
   const [passo, setPasso] = useState(0);
   const [pessoa, setPessoa] = useState<PessoaVenda>(pessoaVazia);
   const [itens, setItens] = useState<ItemVenda[]>([]);
@@ -163,12 +172,41 @@ export default function SubirVenda({ origem, aberto, onFechar, onSalvo, negocio,
   const [propostasNovas, setPropostasNovas] = useState<File[]>([]);
   // Campos de quem comprou que vieram da ficha única (só pra avisar "já veio preenchido").
   const [daFicha, setDaFicha] = useState<string[]>([]);
+  // 30/11: Ops/Rel — quem vendeu e, opcional, o cartão do closer a que a venda se liga.
+  const [vendedorId, setVendedorId] = useState("");
+  const [usuarios, setUsuarios] = useState<{ id: string; name: string }[] | null>(null);
+  const [cartaoLigado, setCartaoLigado] = useState<CartaoParaLigar | null>(null);
+  const [buscaCartao, setBuscaCartao] = useState("");
+  const [cartoesAchados, setCartoesAchados] = useState<CartaoParaLigar[] | null>(null);
+  // 30/11: datas da viagem do Rel (venda de dentro dela) — período inicial dos itens que herdam datas.
+  const [periodoViagemRel, setPeriodoViagemRel] = useState<{ inicio: string; fim: string | null } | null>(null);
+  // 30/11: quem já está ativo em cada expedição (exp_passageiros_ativos) — não conta contra a vaga.
+  const [ativosPorExp, setAtivosPorExp] = useState<Record<string, PaxAtivo[]>>({});
+  // 30/11: a pasta do cartão (closer) — passaporte de quem foi editado no cartão também vale na conferência.
+  const [pasta, setPasta] = useState<Familia | null>(null);
 
   const ehCloser = origem === "closer" && !!negocio;
+  /** 30/11: Rel/Ops abrindo uma venda existente pelo id. */
+  const abrirPorId = !ehCloser && !!vendaIdProp;
   const jaPreVenda = negocio ? emPreVenda(negocio) : false;
   const consolidada = estado === "consolidada";
+  const cancelada = estado === "cancelada";
   const pessoaTravada = !ehCloser && !!cliente?.id;
-  const chaveLocal = chaveRascunho({ origem, negocioId: ehCloser ? negocio!.id : null, clienteId: cliente?.id ?? null, viagemId });
+  const chaveLocal = chaveRascunho({ origem, negocioId: ehCloser ? negocio!.id : null, clienteId: cliente?.id ?? null, viagemId, vendaId: abrirPorId ? vendaIdProp : null });
+  /** O cartão do closer que acompanha no Bitrix: o do closer, ou o ligado pelo Ops/Rel. */
+  const negocioBitrix = ehCloser ? negocio!.id : cartaoLigado?.id ?? null;
+  useEffect(() => {
+    if (!aberto || ehCloser || usuarios !== null) return;
+    usuariosAtivos().then(setUsuarios).catch(() => setUsuarios([]));
+  }, [aberto]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    if (ehCloser) return;
+    const q = buscaCartao.trim();
+    if (q.length < 3) { setCartoesAchados(null); return; }
+    let vivo = true;
+    const t = window.setTimeout(() => { void cartoesParaLigar(q).then((l) => vivo && setCartoesAchados(l)); }, 400);
+    return () => { vivo = false; window.clearTimeout(t); };
+  }, [buscaCartao]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // ── Abrir: traz TUDO o que já foi digitado (Bruno 09/11: "digitar uma vez só") ──
   //   • closer: itens salvos (ou a proposta aprovada) + a venda gravada (qs_vendas:
@@ -183,7 +221,9 @@ export default function SubirVenda({ origem, aberto, onFechar, onSalvo, negocio,
     setLinhas([linhaVazia()]); setObsFin(""); setEspecial(false); setEspecialObs(""); setObs(""); setRelResp("");
     setAnalise(null); setErroAnalise(null); setRestaurado(null);
     setPropostasJa([]); setPropostasNovas([]); setDaFicha([]); setOutros([]); setVendaId(null); setAcompsFicha([]);
+    setVendedorId(""); setCartaoLigado(null); setBuscaCartao(""); setPeriodoViagemRel(null); setAtivosPorExp({}); setPasta(null);
     if (ehCloser) listarPropostasDaVenda({ negocioId: negocio!.id }).then((l) => vivo && setPropostasJa(l)).catch(() => undefined);
+    else if (abrirPorId) listarPropostasDaVenda({ negocioId: null, vendaId: vendaIdProp }).then((l) => vivo && setPropostasJa(l)).catch(() => undefined);
     const base = pessoaVazia();
     if (negocio?.lead) Object.assign(base, { nome: nomeDoLead(negocio.lead), telefone: negocio.lead.phone ?? "", email: negocio.lead.email ?? "" });
     if (cliente) Object.assign(base, Object.fromEntries(Object.entries(cliente).map(([k, v]) => [k, v ?? ""])), { id: cliente.id ?? null });
@@ -191,18 +231,27 @@ export default function SubirVenda({ origem, aberto, onFechar, onSalvo, negocio,
     (async () => {
       let lista: ItemVenda[] = [];
       const avisos: string[] = [];
+      // 30/11: Rel/Ops abrem QUALQUER venda pelo id (vendaPorId) — antes só o closer recarregava a venda salva.
       const [venda, novo, contrato] = await Promise.all([
-        ehCloser ? vendaDoNegocio(negocio!.id).catch(() => null) : Promise.resolve(null),
+        ehCloser ? vendaDoNegocio(negocio!.id).catch(() => null) : abrirPorId ? vendaPorId(vendaIdProp!) : Promise.resolve(null),
         temModeloNovo(),
         ehCloser ? vendaDoContrato(negocio!.id).catch(() => null) : Promise.resolve(null),
       ]);
+      if (abrirPorId && !venda) throw new Error("Venda não encontrada (ou você não tem acesso a ela).");
+      /** O cartão da venda: o do closer, ou o que a venda aberta pelo id já tem. */
+      const negocioDaVenda = ehCloser ? negocio!.id : venda?.negocio_id ?? null;
       if (ehCloser) {
         lista = await listarItensDaVenda(negocio!.id);
         if (!lista.length) {
           const p = await itensDaPropostaAprovada(negocio!.lead_id).catch(() => null);
           if (p) { lista = p.itens; avisos.push(`Já trouxe os itens da ${p.origem}. Confira e ajuste o que mudou.`); }
         }
+      } else if (venda) {
+        lista = negocioDaVenda ? await listarItensDaVenda(negocioDaVenda) : await itensDaVenda(venda.id);
       }
+      // 30/11 (Rel dentro de uma viagem): o período da viagem vira o inicial dos itens que herdam datas.
+      const idViagem = viagemId ?? venda?.viagem_id ?? null;
+      const datasRel = idViagem ? await datasDaViagem(idViagem).catch(() => null) : null;
       // Ficha única de quem comprou: a da venda gravada → a ligada ao lead → a do cliente aberto.
       const ficha = await fichaDoComprador({ clienteId: venda?.cliente_id ?? cliente?.id ?? null, leadId: negocio?.lead_id ?? null });
       let pessoaFinal = completarPessoa(base, ficha);
@@ -210,7 +259,9 @@ export default function SubirVenda({ origem, aberto, onFechar, onSalvo, negocio,
       const doContrato = contrato?.pessoas ?? [];
       const compContrato = doContrato.find((x) => x.comprador);
       if (compContrato) pessoaFinal = completarPessoa(pessoaFinal, compContrato);
-      const veio = (["telefone", "email", "cpf", "nascimento"] as const)
+      // Venda aberta pelo id: a ficha de quem comprou é a da venda (re-salvar não cria outra).
+      if (abrirPorId && !pessoaFinal.id && venda?.cliente_id) pessoaFinal = { ...pessoaFinal, id: venda.cliente_id };
+      const veio = (["telefone", "email", "cpf", "nascimento", "passaporte", "passaporte_validade"] as const)
         .filter((k) => !String(base[k] ?? "").trim() && String(pessoaFinal[k] ?? "").trim());
       // Viajantes: o mais completo que der pra ler.
       const exps = lista.filter((i) => i.tipo === "expedicao");
@@ -231,7 +282,7 @@ export default function SubirVenda({ origem, aberto, onFechar, onSalvo, negocio,
         ? restaurarViajantes({ item: { ...comLista, valor: null }, compradorClienteId: venda?.cliente_id ?? ficha?.id ?? null, nomeComprador: pessoaFinal.nome, acompanhantes: acomps }).viajantes
         : [];
       // A pasta do cartão (venda_familia): quem o closer cadastrou em "Quem vai" + quem assina pelo menor.
-      const fam = ehCloser ? await familiaDoNegocio(negocio!.id).catch(() => null) : null;
+      const fam = negocioDaVenda ? await familiaDoNegocio(negocioDaVenda).catch(() => null) : null;
       if (fam) {
         const resp = new Map(fam.pessoas.filter((x) => x.responsavel_cliente_id && !x.comprador).map((x) => [x.cliente_id, x.responsavel_cliente_id as string]));
         const porFicha = (vs: Viajante[]) => vs.map((v) => {
@@ -249,7 +300,11 @@ export default function SubirVenda({ origem, aberto, onFechar, onSalvo, negocio,
       const daPasta: Viajante[] = (fam?.pessoas ?? []).filter((x) => !x.comprador && !x.removida_em && x.nome).map((x) => ({
         ...viajanteNovo(false, x.nome ?? ""), cliente_id: x.cliente_id, cpf: x.cpf ?? "", nascimento: (x.nascimento ?? "").slice(0, 10),
         email: x.email ?? "", telefone: x.telefone ?? "", vinculo: (x.vinculo ?? "") as Viajante["vinculo"],
+        passaporte: x.passaporte ?? "", passaporte_validade: (x.passaporte_validade ?? "").slice(0, 10),
       }));
+      // O titular da pasta: passaporte editado no cartão completa quem comprou (só o vazio).
+      const titularPasta = fam?.pessoas.find((x) => x.comprador && !x.removida_em);
+      if (titularPasta) pessoaFinal = completarPessoa(pessoaFinal, { passaporte: titularPasta.passaporte, passaporte_validade: titularPasta.passaporte_validade });
       let quemVai = juntarPessoas(daPasta, doContratoVs, true);
       quemVai = juntarPessoas(vOutros, quemVai, true);
       const exp1 = exps[0] ? vjs[exps[0].k] ?? [] : [];
@@ -275,7 +330,8 @@ export default function SubirVenda({ origem, aberto, onFechar, onSalvo, negocio,
         : venda ? linhasDoLegado(venda.pagamento, totalGravado) : [linhaVazia()];
       const est = estadoDaVenda(venda?.estado, { consolidada: !!negocio?.consolidada_em, preVenda: jaPreVenda });
 
-      if (venda) avisos.push(`Esta venda já está gravada (${ESTADOS_VENDA[est].rotulo.toLowerCase()}): tudo veio como estava. Mude só o que precisar.`);
+      if (venda && est === "cancelada") avisos.push("Esta venda está CANCELADA. Pra vender de novo, use \"Reabrir a venda\": ela volta pra negociação com tudo o que estava.");
+      else if (venda) avisos.push(`Esta venda já está gravada (${ESTADOS_VENDA[est].rotulo.toLowerCase()}): tudo veio como estava. Mude só o que precisar.`);
       if (dividiu) avisos.push("O valor de cada viajante não estava guardado: dividi o total da expedição igualmente. Confira o valor de cada um.");
       if (!vivo) return;
 
@@ -283,6 +339,13 @@ export default function SubirVenda({ origem, aberto, onFechar, onSalvo, negocio,
       setAcompsFicha(acomps);
       setEstado(est);
       setVendaId(venda?.id ?? null);
+      setPasta(fam);
+      setPeriodoViagemRel(datasRel);
+      if (!ehCloser) {
+        // Quem vendeu: o gravado; venda nova = quem está lançando (dá pra trocar).
+        setVendedorId(venda ? venda.vendedor_id ?? "" : currentUser?.id ?? "");
+        if (venda?.negocio_id) setCartaoLigado({ id: venda.negocio_id, nome: "cartão do closer já ligado a esta venda", closer: null, etapa: null });
+      }
       // 0368: com a venda gravada, a lista de vagas diz quantos ocupados já são dela (inclusive na fila do espelho).
       if (venda?.id) void listarExpedicoesParaVenda(venda.id).then((l) => vivo && setExpedicoes(l)).catch(() => undefined);
       setPessoa(pessoaFinal);
@@ -291,6 +354,9 @@ export default function SubirVenda({ origem, aberto, onFechar, onSalvo, negocio,
         setEspecial(venda.condicao_especial); setEspecialObs(venda.condicao_obs); setObs(venda.observacoes);
         setObsFin(venda.obs_financeiro || venda.pagamento.obs || "");
         setRelResp(venda.rel_responsavel_id ?? "");
+      } else if (origem === "rel" && currentUser?.id && (await responsaveisDoRel().catch(() => [])).some((u) => u.id === currentUser.id)) {
+        // 30/11: venda nova lançada pelo Relacionamento — "Quem vai cuidar" já vem com quem está lançando.
+        setRelResp(currentUser.id);
       }
       setLinhas(linhasIni);
       setItens(lista);
@@ -318,7 +384,7 @@ export default function SubirVenda({ origem, aberto, onFechar, onSalvo, negocio,
     })().catch((e) => vivo && setErro((e as Error).message)).finally(() => vivo && setCarregando(false));
     listarExpedicoesParaVenda().then((l) => vivo && setExpedicoes(l)).catch((e) => vivo && (setExpedicoes([]), setErro((e as Error).message)));
     return () => { vivo = false; };
-  }, [aberto, negocio?.id, recarga]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [aberto, negocio?.id, vendaIdProp, recarga]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const tiposMarcados = useMemo(() => new Set(itens.map((i) => i.tipo)), [itens]);
   // Valor final de cada item: expedição = soma de quem viaja; o resto = o que foi digitado.
@@ -341,6 +407,16 @@ export default function SubirVenda({ origem, aberto, onFechar, onSalvo, negocio,
   const pivo = temExpedicao ? null : itens.find((i) => i.tipo !== "expedicao") ?? null;
   const acompOutros = outros.filter((v) => !v.comprador);
   const dataViagem = itens.map((i) => i.data_inicio).filter(Boolean).sort()[0] ?? null;
+  // 30/11: internacional = expedição fora do Brasil OU aéreo com aeroporto fora do Brasil (ou a pasta do cartão diz que é).
+  const internacional = !!pasta?.internacional || vendaInternacional({
+    destinosExpedicao: itens.filter((i) => i.tipo === "expedicao").map((i) => {
+      const e = expedicoes?.find((x) => x.id === i.dados.expedicao_id);
+      return e ? e.destino || e.nome : null;
+    }),
+    aeroportos: itens.filter((i) => precisaDeTrechos(i)).flatMap((i) => lerTrechos(i.dados).flatMap((t) => [t.origem_codigo, t.destino_codigo])),
+  });
+  const temExpedicaoNaVenda = itens.some((i) => i.tipo === "expedicao");
+  const rotuloReservar = temExpedicaoNaVenda ? "Reservar vaga" : "Reservar / marcar como venda";
 
   // ── Rascunho: guarda a tela inteira 1,5 s depois da última mudança ──
   function montarRascunho(): RascunhoTela {
@@ -367,7 +443,7 @@ export default function SubirVenda({ origem, aberto, onFechar, onSalvo, negocio,
       if (ehCloser && modeloNovo && negocio?.id) void salvarRascunhoNoBanco(negocio.id, r).catch(() => undefined);
     }, 1500);
     return () => window.clearTimeout(t);
-  }, [aberto, carregando, pronto, passo, pessoa, itens, valores, viajantes, outros, linhas, especial, especialObs, obs, obsFin]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [aberto, carregando, pronto, passo, pessoa, itens, valores, viajantes, outros, linhas, especial, especialObs, obs, obsFin, relResp]); // eslint-disable-line react-hooks/exhaustive-deps
 
   function descartarRascunho() {
     if (!window.confirm("Descartar o que estava preenchido e voltar pro que está gravado?")) return;
@@ -378,7 +454,8 @@ export default function SubirVenda({ origem, aberto, onFechar, onSalvo, negocio,
 
   // Item que nasceu antes da viagem ter data (ex.: marcou Seguro e depois escolheu a
   // expedição) completa sozinho quando a data aparece. Só preenche o vazio.
-  const periodo = periodoDaViagem(itens);
+  // 30/11: venda de dentro de uma viagem do Rel — sem item com data ainda, vale o período da viagem.
+  const periodo = periodoDaViagem(itens) ?? periodoViagemRel;
   useEffect(() => {
     if (!periodo) return;
     if (!itens.some((i) => HERDA_DATAS.has(i.tipo) && !i.data_inicio)) return;
@@ -406,7 +483,7 @@ export default function SubirVenda({ origem, aberto, onFechar, onSalvo, negocio,
     const novo = itemVendaVazio(t);
     // 26/11: seguro, hotel, aéreo, carro e transfer já nascem com as datas da viagem
     // (as dos itens que já têm data — expedição, pacote…). O vendedor só ajusta.
-    const p = periodoDaViagem(itens);
+    const p = periodoDaViagem(itens) ?? periodoViagemRel;
     if (HERDA_DATAS.has(t) && p) { novo.data_inicio = p.inicio; if (t !== "transfer") novo.data_fim = p.fim ?? ""; }
     setItens((l) => [...l, novo]);
     // Expedição nova já nasce com quem vai (passo 1): ninguém digita de novo.
@@ -469,7 +546,9 @@ export default function SubirVenda({ origem, aberto, onFechar, onSalvo, negocio,
         const vs = viajantes[i.k] ?? [];
         // Vagas livres pra ESTA venda = vagas da expedição + quem já é desta venda (reabrir não trava).
         const livres = vagasParaEstaVenda(exp.vagas, vs, exp.desta_venda);
-        if (vs.length > livres) return `${exp.nome}: só ${livres} vaga(s) pra esta venda. Peça pro Operacional abrir vaga.`;
+        // 30/11: quem já é passageiro ativo desta expedição (mesma ficha) não precisa de vaga nova.
+        const precisam = pessoasQueOcupamVaga(vs, ativosPorExp[exp.id] ?? [], pessoa.id || null, vendaId);
+        if (precisam > livres) return `${exp.nome}: só ${livres} vaga(s) pra esta venda. Peça pro Operacional abrir vaga.`;
         if (vs.some((v) => !v.comprador && v.nome.trim().length < 3)) return "Escreva o nome de quem viaja junto.";
         if (vs.some((v) => !lerValor(v.valor_contratado))) return "Coloque o valor que cada pessoa paga na expedição.";
         if (vs.some((v) => v.valor_pago.trim() && lerValor(v.valor_pago) == null)) return "Valor pago que não entendi. Use só números, ex.: 2.500,00";
@@ -607,12 +686,15 @@ export default function SubirVenda({ origem, aberto, onFechar, onSalvo, negocio,
     let r: ResultadoVenda;
     try {
       r = await subirVenda(montarPayload({
-        origem, negocio_id: ehCloser ? negocio!.id : null, viagem_id: viagemId ?? null,
+        // 30/11: Ops/Rel podem ligar a venda a um cartão do closer (0437: vira venda do cartão, inclusive no Bitrix).
+        origem, negocio_id: negocioBitrix, viagem_id: viagemId ?? null,
         cliente: pessoa, itens: final, viajantes: viajantesFinais(),
         pagamento: pagamentoLegadoDasLinhas(linhas, obsFin), pagamentos: linhasParaPayload(linhas), obs_financeiro: obsFin,
         condicao_especial: especial, condicao_obs: especialObs, observacoes: obs,
         acao, rascunho: montarRascunho(), venda_id: vendaId,
         rel_responsavel_id: relResp || null,
+        // 0437: quem vendeu (o closer é o dono do cartão; Ops/Rel escolhem).
+        ...(ehCloser ? {} : { vendedor_id: vendedorId || null }),
       }, nomeSugerido));
     } catch (e) {
       await desfazerAnexos(novosIds).catch(() => undefined); // venda não gravou: não deixa a proposta solta
@@ -626,6 +708,8 @@ export default function SubirVenda({ origem, aberto, onFechar, onSalvo, negocio,
     }
     setPropostasNovas([]);
     void listarPropostasDaVenda({ negocioId: ehCloser ? negocio!.id : null, vendaId: r.venda_id }).then(setPropostasJa).catch(() => undefined);
+    // 0368: agora que a venda existe, a lista de vagas conta quem já é dela.
+    if (r.venda_id && r.venda_id !== vendaId) void listarExpedicoesParaVenda(r.venda_id).then(setExpedicoes).catch(() => undefined);
     if (r.estado) setEstado(estadoDaVenda(r.estado));
     lsApagar(chaveLocal); // está no banco (com o rascunho junto)
     const pax = (r.passageiros ? ` ${r.passageiros} passageiro(s) na expedição (o Operacional confirma).` : "")
@@ -634,10 +718,70 @@ export default function SubirVenda({ origem, aberto, onFechar, onSalvo, negocio,
     return { r, aviso: pax + aviso };
   }
 
+  /** 30/11: o MÍNIMO que o banco exige pra "Salvar" (a conferência completa é do Reservar/Consolidar). */
+  function problemaMinimo(): string | null {
+    const acomps = [...acompOutros, ...itens.filter((i) => i.tipo === "expedicao").flatMap((i) => (viajantes[i.k] ?? []).filter((v) => !v.comprador))];
+    return problemaParaSalvar({
+      nomeComprador: pessoa.nome, acompanhantes: acomps, total, linhas,
+      itens: itens.map((i) => ({
+        tipo: i.tipo, rotulo: rotuloDoItem(i), expedicaoEscolhida: i.tipo === "expedicao" ? !!i.dados.expedicao_id : undefined,
+        data_inicio: i.data_inicio, data_fim: i.data_fim,
+      })),
+    });
+  }
+
+  /**
+   * 30/11: passaporte de TODOS, conferido nas pessoas DA TELA (todas as origens), antes de
+   * gravar: senão o "Consolidar" reservava a vaga e só o banco barrava. Completa com a pasta
+   * do cartão (passaporte editado em "Quem vai") e, com a ficha travada, relê a ficha do comprador.
+   */
+  async function faltasDePassaporteAgora(): Promise<string[]> {
+    if (!internacional) return [];
+    const daPasta = (cid: string | null | undefined, nome: string) => pasta?.pessoas.find((p) => !p.removida_em
+      && ((!!cid && p.cliente_id === cid) || (!!nome.trim() && normNome(p.nome) === normNome(nome))));
+    let comp = { nome: pessoa.nome, passaporte: pessoa.passaporte, passaporte_validade: pessoa.passaporte_validade };
+    if (pessoaTravada && pessoa.id) {
+      const f = await fichaDoComprador({ clienteId: pessoa.id }).catch(() => null);
+      if (f) comp = { nome: pessoa.nome, passaporte: f.passaporte ?? "", passaporte_validade: (f.passaporte_validade ?? "").slice(0, 10) };
+    }
+    const tit = pasta?.pessoas.find((p) => p.comprador && !p.removida_em);
+    comp = { ...comp, passaporte: comp.passaporte.trim() || tit?.passaporte || "", passaporte_validade: comp.passaporte_validade || tit?.passaporte_validade || "" };
+    const acomps = todosAcompanhantes().map((v) => {
+      const p = daPasta(v.cliente_id, v.nome);
+      return { nome: v.nome, passaporte: (v.passaporte ?? "").trim() || p?.passaporte || "", passaporte_validade: v.passaporte_validade || p?.passaporte_validade || "" };
+    });
+    return faltasDePassaporteNaTela([comp, ...acomps], true);
+  }
+
+  /**
+   * Bitrix de um cartão ligado pelo Ops/Rel. O api/closer.js (espelhar) recusa Rel/Ops (403),
+   * então AQUI não chama: o banco (0437) marca o cartão como "pendente" e o cron/endpoint leva
+   * pro Bitrix. TODO(junção): quando o endpoint aceitar Rel/Ops, chamar espelharNoBitrix(cartaoLigado.id) aqui.
+   */
+  async function espelharLigado(id: string): Promise<string> {
+    if (ehCloser || !cartaoLigado) return "";
+    const b = await espelharVendaLigadaNoBitrix(id).catch(() => null);
+    return b?.ok ? " O cartão do closer ligado foi atualizado no Bitrix." : ` Bitrix não atualizou agora${b?.mensagem ? ` (${b.mensagem})` : ""}; ele tenta de novo sozinho.`;
+  }
+
   async function executar(acao: Acao) {
-    const e = conferir(3);
-    if (e) { setErro(e); return; }
+    // 30/11: Salvar só confere o mínimo do banco; Reservar/Consolidar, tudo (e leva ao passo que falta).
+    if (acao === "salvar") {
+      const e = problemaMinimo();
+      if (e) { setErro(e); return; }
+    } else {
+      const e = conferir(3);
+      if (e) {
+        setErro(e);
+        const ondeFalta = [0, 1, 2, 3].find((s) => conferir(s) !== null);
+        if (ondeFalta != null && ondeFalta !== passo) irPara(ondeFalta);
+        return;
+      }
+    }
+    const reconsolidar = acao === "consolidar" && consolidada;
     setErro(null); setFaltas(null); setSalvando(acao);
+    let idFinal: string | undefined = vendaId ?? undefined;
+    const fim = (x: ResultadoPreVenda) => onSalvo({ ...x, acao, vendaId: idFinal });
     try {
       // ── Consolidar: confere tudo ANTES de gravar qualquer coisa ──
       if (acao === "consolidar") {
@@ -649,17 +793,8 @@ export default function SubirVenda({ origem, aberto, onFechar, onSalvo, negocio,
             trechos: precisaDeTrechos(i) ? lerTrechos(i.dados) : null,
           })),
         });
-        // 0362 (12/11): viagem internacional → passaporte + validade de todos (editados no cartão, em "Quem vai").
-        // Conferido AQUI, antes de gravar: senão o "Consolidar" reservava a vaga e só o banco barrava.
-        if (ehCloser && negocio) {
-          const fam = await familiaDoNegocio(negocio.id).catch(() => null);
-          const expDeFora = itens.some((i) => {
-            if (i.tipo !== "expedicao" || !i.dados.expedicao_id) return false;
-            const e = expedicoes?.find((x) => x.id === i.dados.expedicao_id);
-            return e ? !destinoNacional(e.destino || e.nome) : false;
-          });
-          if (fam) f.push(...faltasDePassaporte(fam, !!fam.internacional || expDeFora));
-        }
+        // 0362 → 30/11: viagem internacional (expedição fora ou aéreo pra fora) → passaporte + validade de todos.
+        f.push(...await faltasDePassaporteAgora());
         if (f.length) { setFaltas(f); irPara(primeiroPassoDasFaltas(f)); return; }
         // 26/11 (Bruno): "tem que subir com a maior parte emitida". O que só abre depois
         // (regra de emissão, ex. trem-bala) não conta contra; o resto que ficou pra
@@ -667,7 +802,7 @@ export default function SubirVenda({ origem, aberto, onFechar, onSalvo, negocio,
         const emitiveis = itens.filter((i) => !["expedicao", "concierge", "visto"].includes(i.tipo));
         const depois = emitiveis.filter((i) => i.dados.emite_depois === "sim");
         const semRegra = depois.filter((i) => regraPara(regrasEmissao, i.tipo, textoDoItem(i.nome, i.dados))?.abre_dias == null);
-        if (emitiveis.length && semRegra.length * 2 > emitiveis.length) {
+        if (!reconsolidar && emitiveis.length && semRegra.length * 2 > emitiveis.length) {
           const ok = window.confirm(`A maior parte desta venda ainda não foi emitida (${depois.length} de ${emitiveis.length}: ${depois.map(rotuloDoItem).join(", ")}).
 
 A regra é subir a venda com a maior parte já emitida. Consolidar mesmo assim? Cada pendência aparece na rotina do Relacionamento como "Emissão" até ser feita.`);
@@ -683,12 +818,13 @@ A regra é subir a venda com a maior parte já emitida. Consolidar mesmo assim? 
       if (acao === "salvar" && ehCloser && !modeloNovo && estado === "negociacao" && !jaPreVenda) {
         await salvarItensDaVenda(negocio!.id, itensFinais());
         lsApagar(chaveLocal);
-        onSalvo({ tom: problemasIata.length ? "aviso" : "ok", mensagem: `Venda salva (${brl(total)}), ainda em negociação: não ocupa vaga nem conta no Dashboard. Quando fechar, use "Reservar vaga" ou "Consolidar venda".${problemasIata.length ? ` Atenção: ${problemasIata.length} pendência(s) no aéreo (código IATA dos aeroportos).` : ""}` });
+        fim({ tom: problemasIata.length ? "aviso" : "ok", mensagem: `Venda salva (${brl(total)}), ainda em negociação: não ocupa vaga nem conta no Dashboard. Quando fechar, use "Reservar vaga" ou "Consolidar venda".${problemasIata.length ? ` Atenção: ${problemasIata.length} pendência(s) no aéreo (código IATA dos aeroportos).` : ""}` });
         return;
       }
 
       const eraNegociacao = estado === "negociacao";
       const { r, aviso } = await gravarVenda(acao === "salvar" ? "salvar" : eraNegociacao ? "reservar" : "salvar");
+      idFinal = r.venda_id || idFinal;
 
       // ── Pré-venda (Dashboard + Bitrix "Em emissão"): ao reservar; NUNCA em venda consolidada ──
       let pv: ResultadoPreVenda | null = null;
@@ -703,10 +839,11 @@ A regra é subir a venda com a maior parte já emitida. Consolidar mesmo assim? 
       if (acao !== "salvar" && eraNegociacao) setEstado("reservada");
 
       if (acao === "consolidar") {
+        // Idempotente: em venda já consolidada refaz Financeiro/Rel com o que mudou (e quem entrou/saiu).
         const c = await consolidarVenda(r.venda_id);
         if (!c.ok) {
           setFaltas(c.faltas);
-          setInfo({ tom: "aviso", t: `A venda foi salva${eraNegociacao ? " e a vaga ficou reservada" : ""}, mas ainda não dá pra consolidar. Complete o que falta e tente de novo.` });
+          setInfo({ tom: "aviso", t: `A venda foi salva${eraNegociacao ? " e a vaga ficou reservada" : ""}, mas ainda não dá pra ${reconsolidar ? "atualizar o Financeiro e o Relacionamento" : "consolidar"}. Complete o que falta e tente de novo.` });
           irPara(primeiroPassoDasFaltas(c.faltas));
           return;
         }
@@ -716,24 +853,46 @@ A regra é subir a venda com a maior parte já emitida. Consolidar mesmo assim? 
         if (ehCloser) {
           const b = await espelharNoBitrix(negocio!.id).catch((err: Error) => ({ ok: false, status: "erro", mensagem: err.message }));
           if (b && !b.ok && b.status === "erro") bx = ` Gravado no QS, mas o Bitrix recusou: ${b.mensagem ?? "sem motivo"}. Use "Tentar agora" no cartão (o QS também tenta sozinho).`;
-        }
+        } else bx = await espelharLigado(r.venda_id);
         const an = await guardarAnalise(r.venda_id);
-        celebrarNatal(); // Clima de Natal: chuva de estrelinhas (no-op fora de dezembro)
+        if (!reconsolidar) celebrarNatal(); // Clima de Natal: chuva de estrelinhas (no-op fora de dezembro)
         // 0425: avisos que não barram (ex.: item sem valor entrou como incluso R$ 0).
         const avc = c.avisos.length ? ` Confira: ${c.avisos.join(" ")}` : "";
         const dono = relResp ? responsaveisRel?.find((u) => u.id === relResp)?.name : null;
         const rel = dono ? ` Quem cuida no Relacionamento: ${dono}.` : " A viagem entra na fila sem dono do Relacionamento.";
-        onSalvo({ tom: bx || avc || pv?.tom === "aviso" ? "aviso" : "ok", mensagem: `Venda consolidada! ${brl(r.total)} — a viagem nasce no Relacionamento e as contas a receber no Financeiro.${rel}${aviso}${an}${avc}${pv && pv.tom === "aviso" ? ` ${pv.mensagem}` : ""}${bx}` });
+        const cabeca = reconsolidar
+          ? `Alterações salvas e Financeiro/Relacionamento atualizados. ${brl(r.total)}.`
+          : `Venda consolidada! ${brl(r.total)} — a viagem nasce no Relacionamento e as contas a receber no Financeiro.${rel}`;
+        fim({ tom: bx || avc || pv?.tom === "aviso" ? "aviso" : "ok", mensagem: `${cabeca}${aviso}${an}${avc}${pv && pv.tom === "aviso" ? ` ${pv.mensagem}` : ""}${bx}` });
         return;
       }
 
       const an = acao === "reservar" || consolidada ? await guardarAnalise(r.venda_id) : "";
+      const bxl = acao === "reservar" ? await espelharLigado(r.venda_id) : "";
       if (acao === "reservar") celebrarNatal(); // reservou a vaga = virou venda
       // Salvar/Reservar NÃO bloqueiam por IATA: só avisam (o Consolidar bloqueia).
       const semIata = problemasIata.length ? ` Atenção: ${problemasIata.length} pendência(s) no aéreo (código IATA dos aeroportos) — corrija antes de consolidar.` : "";
-      if (pv) { onSalvo({ tom: semIata ? "aviso" : pv.tom, mensagem: `${acao === "reservar" ? "Vaga reservada. " : ""}${pv.mensagem}${aviso}${an}${semIata}` }); return; }
-      const qual = acao === "reservar" ? "Vaga reservada: a venda já conta como venda." : consolidada ? "Alterações salvas na venda consolidada." : `Venda salva (${ESTADOS_VENDA[estado].rotulo.toLowerCase()}).`;
-      onSalvo({ tom: semIata ? "aviso" : "ok", mensagem: `${qual} ${r.itens} item(ns), ${brl(r.total)}.${aviso}${an}${semIata}` });
+      const reservouTxt = temExpedicaoNaVenda ? "Vaga reservada" : "Marcada como venda";
+      if (pv) { fim({ tom: semIata || bxl ? "aviso" : pv.tom, mensagem: `${acao === "reservar" ? `${reservouTxt}. ` : ""}${pv.mensagem}${aviso}${an}${semIata}${bxl}` }); return; }
+      const qual = acao === "reservar" ? `${reservouTxt}: a venda já conta como venda.` : consolidada ? "Alterações salvas na venda consolidada." : `Venda salva (${ESTADOS_VENDA[estado].rotulo.toLowerCase()}).`;
+      fim({ tom: semIata || bxl ? "aviso" : "ok", mensagem: `${qual} ${r.itens} item(ns), ${brl(r.total)}.${aviso}${an}${semIata}${bxl}` });
+    } catch (err) {
+      setErro((err as Error).message);
+    } finally {
+      setSalvando(null);
+    }
+  }
+
+  /** 30/11: venda cancelada aberta na tela → "Reabrir a venda": salva (volta pra negociação) e recarrega. */
+  async function reabrir() {
+    const e = problemaMinimo();
+    if (e) { setErro(e); return; }
+    if (!window.confirm("Reabrir esta venda? Ela volta pra \"Em negociação\" com tudo o que estava (não ocupa vaga até reservar de novo).")) return;
+    setErro(null); setSalvando("salvar");
+    try {
+      await gravarVenda("salvar");
+      ignorarRascunho.current = true;
+      setRecarga((n) => n + 1);
     } catch (err) {
       setErro((err as Error).message);
     } finally {
@@ -749,26 +908,39 @@ A regra é subir a venda com a maior parte já emitida. Consolidar mesmo assim? 
       rodape={<>
         {passo > 0 ? <Botao variante="fantasma" onClick={() => { setErro(null); irPara(passo - 1); }} disabled={ocupado}>← Voltar</Botao>
           : <Botao variante="fantasma" onClick={onFechar} disabled={ocupado} title="Nada se perde: o que você preencheu fica guardado">Fechar</Botao>}
-        {!ultimo && <Botao variante="primario" onClick={avancar} disabled={carregando}>Continuar →</Botao>}
-        {ultimo && (
+        {!ultimo && <Botao variante="secundario" onClick={avancar} disabled={carregando}>Continuar →</Botao>}
+        {ultimo && !cancelada && (
           <Botao variante="fantasma" onClick={() => void rodarAnalise()} disabled={analisando || ocupado} title="Roda a conferência de novo">Reanalisar</Botao>
         )}
-        {ultimo && (
-          <Botao variante={estado === "negociacao" ? "fantasma" : consolidada ? "primario" : "secundario"} onClick={() => void executar("salvar")} disabled={ocupado}
-            title={estado === "negociacao" ? "Guarda tudo; ainda não ocupa vaga nem conta como venda" : "Grava as mudanças"}>
-            {salvando === "salvar" ? "Salvando…" : consolidada ? "Salvar alterações" : "Salvar"}
+        {/* 30/11: venda cancelada → só "Reabrir a venda" (volta pra negociação e recarrega). */}
+        {cancelada && !carregando && (
+          <Botao variante="primario" onClick={() => void reabrir()} disabled={ocupado}
+            title="Volta a venda pra Em negociação com tudo o que estava">{salvando ? "Reabrindo…" : "Reabrir a venda"}</Botao>
+        )}
+        {/* 30/11: Salvar / Reservar / Consolidar à vista em TODOS os passos. */}
+        {!cancelada && !consolidada && (
+          <Botao variante={estado === "negociacao" ? "fantasma" : "secundario"} onClick={() => void executar("salvar")} disabled={ocupado || carregando}
+            title={estado === "negociacao" ? "Guarda tudo; ainda não ocupa vaga nem conta como venda. Confere só o mínimo." : "Grava as mudanças"}>
+            {salvando === "salvar" ? "Salvando…" : "Salvar"}
           </Botao>
         )}
-        {ultimo && estado === "negociacao" && (
-          <Botao variante="secundario" onClick={() => void executar("reservar")} disabled={ocupado || analisando}
-            title={ehCloser ? "Ocupa a vaga, conta como venda no Dashboard e o Bitrix vai pra Em emissão" : "Ocupa a vaga e grava a venda"}>
-            {salvando === "reservar" ? "Reservando…" : "Reservar vaga"}
+        {!cancelada && estado === "negociacao" && (
+          <Botao variante="secundario" onClick={() => void executar("reservar")} disabled={ocupado || analisando || carregando}
+            title={ehCloser ? `${temExpedicaoNaVenda ? "Ocupa a vaga, c" : "C"}onta como venda no Dashboard e o Bitrix vai pra Em emissão` : temExpedicaoNaVenda ? "Ocupa a vaga e grava a venda" : "Grava como venda (ainda não consolidada)"}>
+            {salvando === "reservar" ? "Reservando…" : rotuloReservar}
           </Botao>
         )}
-        {ultimo && !consolidada && (
-          <Botao variante="primario" onClick={() => void executar("consolidar")} disabled={ocupado || analisando}
+        {!cancelada && !consolidada && (
+          <Botao variante="primario" onClick={() => void executar("consolidar")} disabled={ocupado || analisando || carregando}
             title="Só com tudo preenchido: pessoas com vínculo, itens, detalhes e pagamento que fecha com o total. Gera a viagem no Relacionamento e as contas no Financeiro.">
             {salvando === "consolidar" ? "Consolidando…" : analise && analise.status !== "tudo_emitido" ? "Consolidar com pendência" : "Consolidar venda"}
+          </Botao>
+        )}
+        {/* 30/11: venda consolidada — mudar (inclusive gente que entra/sai) SEMPRE reconsolida (idempotente). */}
+        {consolidada && (
+          <Botao variante="primario" onClick={() => void executar("consolidar")} disabled={ocupado || analisando || carregando}
+            title="Grava as mudanças e refaz o que a venda gera: viagem no Relacionamento e contas no Financeiro (parcela já paga não é refeita).">
+            {salvando === "consolidar" ? "Salvando…" : "Salvar e atualizar Financeiro/Rel"}
           </Botao>
         )}
       </>}>
@@ -780,7 +952,8 @@ A regra é subir a venda com a maior parte já emitida. Consolidar mesmo assim? 
           <div className="mb-2 flex flex-wrap items-center gap-2 text-[12.5px]" style={{ color: "var(--ink3)" }}>
             <Etiqueta tom={ESTADOS_VENDA[estado].tom}>{ESTADOS_VENDA[estado].rotulo}</Etiqueta>
             {estado === "negociacao" && <span>Ainda não ocupa vaga nem conta como venda.</span>}
-            {estado === "reservada" && <span>A vaga está ocupada e já conta como venda. Falta consolidar.</span>}
+            {estado === "reservada" && <span>{temExpedicaoNaVenda ? "A vaga está ocupada e já conta como venda." : "Já conta como venda."} Falta consolidar.</span>}
+            {cancelada && <span>Venda cancelada: pra vender de novo, "Reabrir a venda".</span>}
           </div>
         )}
         {restaurado && (
@@ -813,8 +986,12 @@ A regra é subir a venda com a maior parte já emitida. Consolidar mesmo assim? 
         {/* ── 1. Quem comprou + quem vai junto ── */}
         {passo === 0 && (
           <div className="space-y-4">
-            <DadosDaPessoaNaVenda pessoa={pessoa} onMudar={setPessoa} travada={pessoaTravada} daFicha={daFicha} />
-            <QuemViaja modo="pessoas" daFicha={acompsFicha} viajantes={outros} nomeComprador={pessoa.nome} dataViagem={dataViagem} totalVenda={total} onViajantes={mudarOutros} />
+            {internacional && (
+              <Aviso>Viagem <b>internacional</b>: pra consolidar, todos precisam de passaporte e validade (o que falta fica em vermelho).</Aviso>
+            )}
+            <DadosDaPessoaNaVenda pessoa={pessoa} onMudar={setPessoa} travada={pessoaTravada} daFicha={daFicha} internacional={internacional} />
+            <QuemViaja modo="pessoas" daFicha={acompsFicha} viajantes={outros} nomeComprador={pessoa.nome} dataViagem={dataViagem} totalVenda={total} onViajantes={mudarOutros}
+              internacional={internacional} />
           </div>
         )}
 
@@ -869,11 +1046,19 @@ A regra é subir a venda com a maior parte já emitida. Consolidar mesmo assim? 
                       {tinfo.rotulo}{mesmos.length > 1 ? ` ${mesmos.indexOf(i) + 1}` : ""}
                     </h3>
                     {emitido && <Etiqueta tom="rel">{i.status}</Etiqueta>}
-                    {!emitido && <Botao variante="fantasma" onClick={() => setItens((l) => l.filter((x) => x.k !== i.k))}>Tirar</Botao>}
+                    {!emitido && <Botao variante="fantasma" onClick={() => {
+                      // 30/11: item com dados pede confirmação (o que foi preenchido se perde).
+                      const temDados = !!i.nome.trim() || Object.values(i.dados).some(Boolean) || !!(valores[i.k] ?? "").trim()
+                        || (i.tipo === "expedicao" && (viajantes[i.k] ?? []).some((v) => !v.comprador || !!v.valor_contratado.trim()));
+                      if (temDados && !window.confirm(`Tirar ${rotuloDoItem(i)} da venda? O que você preencheu nele se perde.`)) return;
+                      setItens((l) => l.filter((x) => x.k !== i.k));
+                    }}>Tirar</Botao>}
                   </div>
                   {i.tipo === "expedicao" ? (
                     <BlocoExpedicao item={i} viajantes={viajantes[i.k] ?? []} expedicoes={expedicoes} carregandoExp={expedicoes === null}
                       nomeComprador={pessoa.nome} podeAbrirVaga={origem === "ops"}
+                      vendaId={vendaId} compradorClienteId={pessoa.id || null} internacional={internacional}
+                      onAtivos={(id, l) => setAtivosPorExp((m) => ({ ...m, [id]: l }))}
                       onItem={(p) => mudarItem(i.k, p)} onViajantes={(v) => mudarViajantesExp(i.k, v)} />
                   ) : (
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -989,6 +1174,50 @@ A regra é subir a venda com a maior parte já emitida. Consolidar mesmo assim? 
                   {(responsaveisRel ?? []).map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}
                 </select>
               </Campo>
+              {/* 30/11: Ops/Rel — quem vendeu (comissão) e, opcional, o cartão do closer desta venda. */}
+              {!ehCloser && (
+                <Campo rotulo="Quem vendeu" dica="Quem fechou com o cliente. Vale pra comissão e pro Dashboard.">
+                  <select className="rel-input" value={vendedorId} disabled={usuarios === null} onChange={(e) => setVendedorId(e.target.value)}>
+                    <option value="">{usuarios === null ? "Carregando…" : "Escolha quem vendeu…"}</option>
+                    {vendedorId && usuarios && !usuarios.some((u) => u.id === vendedorId) && <option value={vendedorId}>Vendedor já escolhido</option>}
+                    {(usuarios ?? []).map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}
+                  </select>
+                </Campo>
+              )}
+              {!ehCloser && (
+                <Campo rotulo="Ligar a um cartão do closer (opcional)"
+                  dica="Se este cliente tem um cartão aberto com um closer, ligue: a venda passa a contar nele (e no Bitrix dele) e não fica duplicada.">
+                  {cartaoLigado ? (
+                    <div className="flex flex-wrap items-center gap-2 text-[13px]" style={{ color: "var(--ink)" }}>
+                      <Etiqueta tom="rel">Ligada</Etiqueta>
+                      <span className="flex-1 min-w-0">{cartaoLigado.nome}{cartaoLigado.closer ? ` — closer ${cartaoLigado.closer}` : ""}</span>
+                      {/* Venda já gravada com cartão: não desliga por aqui (o banco recusaria). */}
+                      {!(vendaId && cartaoLigado.closer === null) && (
+                        <Botao variante="fantasma" onClick={() => setCartaoLigado(null)}>Desligar</Botao>
+                      )}
+                    </div>
+                  ) : (
+                    <div className="space-y-1.5">
+                      <Entrada value={buscaCartao} placeholder="Nome do cliente no cartão (mín. 3 letras)" onChange={(e) => setBuscaCartao(e.target.value)} />
+                      {cartoesAchados && cartoesAchados.length === 0 && (
+                        <p className="text-[12px]" style={{ color: "var(--ink3)" }}>Nenhum cartão aberto com esse nome (ou você não tem acesso aos cartões).</p>
+                      )}
+                      {cartoesAchados && cartoesAchados.length > 0 && (
+                        <ul className="rounded-lg divide-y" style={{ border: "1px solid var(--line)", borderColor: "var(--line)" }}>
+                          {cartoesAchados.map((c) => (
+                            <li key={c.id}>
+                              <button type="button" className="w-full text-left px-3 py-1.5 text-[13px] rel-linha" style={{ color: "var(--ink)" }}
+                                onClick={() => { setCartaoLigado(c); setBuscaCartao(""); setCartoesAchados(null); }}>
+                                {c.nome}{c.closer ? ` — ${c.closer}` : ""}{c.etapa ? ` · ${c.etapa.replace(/_/g, " ")}` : ""}
+                              </button>
+                            </li>
+                          ))}
+                        </ul>
+                      )}
+                    </div>
+                  )}
+                </Campo>
+              )}
               <Campo rotulo="Observações pra quem vem depois" dica="Relacionamento e Operacional leem.">
                 <textarea className="rel-input" rows={2} value={obs} onChange={(e) => setObs(e.target.value)} />
               </Campo>
@@ -1030,8 +1259,9 @@ A regra é subir a venda com a maior parte já emitida. Consolidar mesmo assim? 
             <BlocosDaVenda vendaId={vendaId} />
             <div className="rel-card p-3 text-[12.5px] space-y-1" style={{ color: "var(--ink2)" }}>
               <p><b>Salvar</b>: guarda tudo{estado === "negociacao" ? " — ainda não ocupa vaga nem conta como venda" : ""}.</p>
-              {estado === "negociacao" && <p><b>Reservar vaga</b>: ocupa a vaga{ehCloser ? ", conta como venda no Dashboard e o Bitrix vai pra Em emissão" : ""}. Não expira.</p>}
+              {estado === "negociacao" && <p><b>{rotuloReservar}</b>: {temExpedicaoNaVenda ? "ocupa a vaga" : "grava como venda"}{ehCloser ? ", conta como venda no Dashboard e o Bitrix vai pra Em emissão" : ""}. Não expira.</p>}
               {!consolidada && <p><b>Consolidar venda</b>: só com tudo preenchido (pessoas com vínculo, itens, detalhes e pagamento que fecha com o total). Gera a viagem no Relacionamento e as contas no Financeiro.</p>}
+              {consolidada && <p><b>Salvar e atualizar Financeiro/Rel</b>: grava o que mudou (inclusive quem entrou ou saiu) e refaz a viagem e as contas a receber.</p>}
             </div>
           </div>
         )}
@@ -1042,10 +1272,12 @@ A regra é subir a venda com a maior parte já emitida. Consolidar mesmo assim? 
 }
 
 /** Botão + modal, pra pendurar em qualquer tela (ficha do cliente, viagem, Ops). */
-export function BotaoSubirVenda({ origem, cliente, viagemId, rotulo = "Subir venda", variante = "secundario", onSalvo }: {
+export function BotaoSubirVenda({ origem, cliente, viagemId, vendaId, rotulo = "Subir venda", variante = "secundario", onSalvo }: {
   origem: OrigemVenda;
   cliente?: SubirVendaProps["cliente"];
   viagemId?: string | null;
+  /** 30/11: abre/corrige uma venda existente (qualquer origem). */
+  vendaId?: string | null;
   rotulo?: string;
   variante?: "primario" | "secundario";
   onSalvo?: (r: ResultadoPreVenda) => void;
@@ -1056,7 +1288,7 @@ export function BotaoSubirVenda({ origem, cliente, viagemId, rotulo = "Subir ven
     <>
       <Botao variante={variante} onClick={() => { setAviso(null); setAberto(true); }}>💼 {rotulo}</Botao>
       {aberto && (
-        <SubirVenda origem={origem} aberto={aberto} cliente={cliente} viagemId={viagemId} onFechar={() => setAberto(false)}
+        <SubirVenda origem={origem} aberto={aberto} cliente={cliente} viagemId={viagemId} vendaId={vendaId} onFechar={() => setAberto(false)}
           onSalvo={(r) => { setAberto(false); setAviso(r); onSalvo?.(r); }} />
       )}
       {aviso && !onSalvo && (

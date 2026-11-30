@@ -16,18 +16,31 @@ import { Campo, Entrada } from "@/rel/ui";
 import type { PessoaVenda } from "./api";
 import CadastroPessoa from "@/clientes/cadastro/CadastroPessoa";
 
-const ROTULO: Record<string, string> = { telefone: "WhatsApp", email: "e-mail", cpf: "CPF", nascimento: "nascimento" };
+const ROTULO: Record<string, string> = {
+  telefone: "WhatsApp", email: "e-mail", cpf: "CPF", nascimento: "nascimento", passaporte: "passaporte", passaporte_validade: "validade do passaporte",
+};
+/** 30/11: o que falta fica com a borda vermelha (o que já veio da ficha/pasta não se pede de novo). */
+const VERMELHO = { borderColor: "var(--err-ink)" } as const;
 
-export default function DadosDaPessoaNaVenda({ pessoa, onMudar, travada, daFicha = [] }: {
+export default function DadosDaPessoaNaVenda({ pessoa, onMudar, travada, daFicha = [], internacional = false }: {
   pessoa: PessoaVenda;
   onMudar: (p: PessoaVenda) => void;
   /** A ficha já existe (veio da ficha/viagem): só mostra. */
   travada?: boolean;
   /** Campos que vieram preenchidos da ficha única do cliente. */
   daFicha?: string[];
+  /** 30/11: viagem internacional → passaporte + validade obrigatórios pra consolidar. */
+  internacional?: boolean;
 }) {
   const set = (k: keyof PessoaVenda) => (e: React.ChangeEvent<HTMLInputElement>) => onMudar({ ...pessoa, [k]: e.target.value });
-  const falta = (["telefone", "email", "cpf", "nascimento"] as const).filter((k) => !String(pessoa[k] ?? "").trim());
+  const vazio = (k: keyof PessoaVenda) => !String(pessoa[k] ?? "").trim();
+  const semContato = vazio("telefone") && vazio("email");
+  const falta = [
+    ...(semContato ? ["telefone"] : []),
+    ...(["cpf", "nascimento"] as const).filter(vazio),
+    ...(internacional ? (["passaporte", "passaporte_validade"] as const).filter(vazio) : []),
+  ];
+  const marca = (k: keyof PessoaVenda) => (falta.includes(k) || (k === "email" && semContato) ? VERMELHO : undefined);
   const dica = (k: keyof PessoaVenda, normal: string) => (daFicha.includes(k) ? "Veio da ficha do cliente. Confira." : normal);
   if (travada && pessoa.id) return <CadastroPessoa clienteId={pessoa.id} />;
   if (travada) {
@@ -45,7 +58,7 @@ export default function DadosDaPessoaNaVenda({ pessoa, onMudar, travada, daFicha
       {daFicha.length > 0 && (
         <p className="sm:col-span-2 text-[12.5px] rounded-lg px-3 py-2" style={{ background: "var(--rel-soft)", color: "var(--ink2)" }}>
           Já trouxe da ficha do cliente: <b>{daFicha.map((k) => ROTULO[k] ?? k).join(", ")}</b>.
-          {falta.length ? <> Falta só: {falta.map((k) => ROTULO[k]).join(", ")} (opcional agora).</> : " Está tudo aqui — só conferir."}
+          {falta.length ? <> Falta só: {falta.map((k) => ROTULO[k]).join(", ")} (em vermelho; dá pra salvar sem, consolidar não).</> : " Está tudo aqui — só conferir."}
         </p>
       )}
       <div className="sm:col-span-2">
@@ -54,16 +67,23 @@ export default function DadosDaPessoaNaVenda({ pessoa, onMudar, travada, daFicha
         </Campo>
       </div>
       <Campo rotulo="WhatsApp" dica={dica("telefone", "Com DDD. Ajuda a achar a ficha que já existe.")}>
-        <Entrada inputMode="tel" value={pessoa.telefone} onChange={set("telefone")} placeholder="(11) 99999-9999" />
+        <Entrada inputMode="tel" value={pessoa.telefone} onChange={set("telefone")} placeholder="(11) 99999-9999" style={marca("telefone")} />
       </Campo>
       <Campo rotulo="E-mail" dica={daFicha.includes("email") ? "Veio da ficha do cliente. Confira." : undefined}>
-        <Entrada type="email" value={pessoa.email} onChange={set("email")} />
+        <Entrada type="email" value={pessoa.email} onChange={set("email")} style={marca("email")} />
       </Campo>
       <Campo rotulo="CPF" dica={dica("cpf", "Pode subir sem, mas a venda só fecha (consolida) com CPF.")}>
-        <Entrada inputMode="numeric" value={pessoa.cpf} onChange={set("cpf")} placeholder="000.000.000-00" />
+        <Entrada inputMode="numeric" value={pessoa.cpf} onChange={set("cpf")} placeholder="000.000.000-00" style={marca("cpf")} />
       </Campo>
       <Campo rotulo="Nascimento" dica={dica("nascimento", "Pode subir sem, mas a venda só fecha (consolida) com nascimento.")}>
-        <Entrada type="date" value={pessoa.nascimento} onChange={set("nascimento")} />
+        <Entrada type="date" value={pessoa.nascimento} onChange={set("nascimento")} style={marca("nascimento")} />
+      </Campo>
+      <Campo rotulo={`Passaporte${internacional ? " *" : ""}`}
+        dica={dica("passaporte", internacional ? "Viagem internacional: a venda só fecha com passaporte." : "Só pra viagem internacional.")}>
+        <Entrada value={pessoa.passaporte} onChange={set("passaporte")} autoComplete="off" style={marca("passaporte")} />
+      </Campo>
+      <Campo rotulo={`Validade do passaporte${internacional ? " *" : ""}`} dica={dica("passaporte_validade", "Como está no passaporte.")}>
+        <Entrada type="date" value={pessoa.passaporte_validade} onChange={set("passaporte_validade")} style={marca("passaporte_validade")} />
       </Campo>
     </div>
   );

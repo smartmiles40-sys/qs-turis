@@ -16,13 +16,13 @@
 import { supabase } from "@/lib/supabase";
 import { erroAmigavel } from "@/closer/lib";
 import { novaChave, type TipoItem } from "@/propostas/lib";
-import type { ItemVenda } from "@/closer/vendaItens";
+import { itemDoBanco, type ItemVenda } from "@/closer/vendaItens";
 import { lerPessoa, pessoaDoLead, type Pessoa } from "@/clientes/cadastro/api";
 import {
   lerValor, pagamentoDaVenda, viajanteVazio,
   type PagamentoVenda, type PaxLinha, type PessoaVenda, type Viajante,
 } from "./vendaRegras";
-import { familiaParaPayload, lerCancelamento, lerVendaDoContrato, linhasParaPayload, type ResultadoCancelamento, type VendaDoContrato } from "./vendaFinal";
+import { familiaParaPayload, lerCancelamento, lerVendaDoContrato, linhasParaPayload, type PaxAtivo, type ResultadoCancelamento, type VendaDoContrato } from "./vendaFinal";
 import { comTrechos, dadosParaBanco, lerTrechos } from "./iata";
 
 export type OrigemVenda = "closer" | "rel" | "ops";
@@ -117,6 +117,12 @@ export interface VendaGravada {
   pagamentos: unknown[] | null;
   /** 0423: quem cuida no Relacionamento (null = fila sem dono). undefined = banco sem a coluna. */
   rel_responsavel_id?: string | null;
+  /** 30/11 (vendaPorId): de onde veio, o cartão do closer ligado e a viagem. */
+  origem?: string | null;
+  negocio_id?: string | null;
+  viagem_id?: string | null;
+  /** 0437: quem vendeu (Ops/Rel escolhem). undefined = banco sem a coluna. */
+  vendedor_id?: string | null;
 }
 
 /** O banco já tem o modelo da sprint final (qs_vendas.estado)? Uma consulta por sessão. */
@@ -130,7 +136,7 @@ export function temModeloNovo(): Promise<boolean> {
   return modeloNovo;
 }
 
-type Extras = Pick<VendaGravada, "estado" | "obs_financeiro" | "rascunho" | "pagamentos" | "rel_responsavel_id">;
+type Extras = Pick<VendaGravada, "estado" | "obs_financeiro" | "rascunho" | "pagamentos" | "rel_responsavel_id" | "vendedor_id">;
 /** Colunas/tabelas novas da sprint final, lidas à parte: banco sem a migration devolve o "jeito antigo". */
 async function extrasDaVenda(vendaId: string): Promise<Extras> {
   const out: Extras = { estado: null, obs_financeiro: "", rascunho: null, pagamentos: null };
@@ -146,20 +152,14 @@ async function extrasDaVenda(vendaId: string): Promise<Extras> {
   // 0423: à parte — banco sem a coluna só não traz o dono.
   const { data: rr, error: e3 } = await supabase.from("qs_vendas").select("rel_responsavel_id").eq("id", vendaId).maybeSingle();
   if (!e3 && rr) out.rel_responsavel_id = ((rr as { rel_responsavel_id: string | null }).rel_responsavel_id) ?? null;
+  // 0437: quem vendeu — à parte (banco sem a coluna só não traz).
+  const { data: vd, error: e4 } = await supabase.from("qs_vendas").select("vendedor_id").eq("id", vendaId).maybeSingle();
+  if (!e4 && vd) out.vendedor_id = ((vd as { vendedor_id: string | null }).vendedor_id) ?? null;
   return out;
 }
 
-/** A venda (qs_vendas) já confirmada deste cartão do closer — pra reabrir sem zerar pagamento/condição/observações. */
-export async function vendaDoNegocio(negocioId: string): Promise<VendaGravada | null> {
-  const { data, error } = await supabase.from("qs_vendas")
-    .select("id, cliente_id, pagamento, condicao_especial, condicao_obs, observacoes, atualizado_em")
-    .eq("negocio_id", negocioId).order("criado_em", { ascending: false }).limit(1).maybeSingle();
-  if (error) {
-    if (/qs_vendas/.test(error.message)) return null; // banco sem a 0214
-    throw new Error(error.message);
-  }
-  if (!data) return null;
-  const r = data as Record<string, unknown>;
+const COLS_VENDA = "id, cliente_id, pagamento, condicao_especial, condicao_obs, observacoes, atualizado_em, origem, negocio_id, viagem_id";
+function vendaDaLinha(r: Record<string, unknown>): Omit<VendaGravada, keyof Extras> {
   return {
     id: r.id as string, cliente_id: (r.cliente_id as string | null) ?? null,
     pagamento: pagamentoDaVenda(r.pagamento),
@@ -167,8 +167,39 @@ export async function vendaDoNegocio(negocioId: string): Promise<VendaGravada | 
     condicao_obs: (r.condicao_obs as string | null) ?? "",
     observacoes: (r.observacoes as string | null) ?? "",
     atualizado_em: (r.atualizado_em as string | null) ?? null,
-    ...(await extrasDaVenda(r.id as string)),
+    origem: (r.origem as string | null) ?? null,
+    negocio_id: (r.negocio_id as string | null) ?? null,
+    viagem_id: (r.viagem_id as string | null) ?? null,
   };
+}
+
+/** A venda (qs_vendas) já confirmada deste cartão do closer — pra reabrir sem zerar pagamento/condição/observações. */
+export async function vendaDoNegocio(negocioId: string): Promise<VendaGravada | null> {
+  const { data, error } = await supabase.from("qs_vendas")
+    .select(COLS_VENDA)
+    .eq("negocio_id", negocioId).order("criado_em", { ascending: false }).limit(1).maybeSingle();
+  if (error) {
+    if (/qs_vendas/.test(error.message)) return null; // banco sem a 0214
+    throw new Error(error.message);
+  }
+  if (!data) return null;
+  const r = data as Record<string, unknown>;
+  return { ...vendaDaLinha(r), ...(await extrasDaVenda(r.id as string)) } as VendaGravada;
+}
+
+/** 30/11: QUALQUER venda pelo id (Rel/Ops corrigindo; o RLS de qs_vendas deixa Rel/Ops/Fin/gestão lerem). */
+export async function vendaPorId(vendaId: string): Promise<VendaGravada | null> {
+  const { data, error } = await supabase.from("qs_vendas").select(COLS_VENDA).eq("id", vendaId).maybeSingle();
+  if (error) throw new Error(error.message);
+  if (!data) return null;
+  return { ...vendaDaLinha(data as Record<string, unknown>), ...(await extrasDaVenda(vendaId)) } as VendaGravada;
+}
+
+/** Itens de uma venda pelo id (venda sem cartão; com cartão, use listarItensDaVenda(negocio)). */
+export async function itensDaVenda(vendaId: string): Promise<ItemVenda[]> {
+  const { data, error } = await supabase.from("qs_venda_itens").select("*").eq("venda_id", vendaId).order("ordem");
+  if (error) throw new Error(error.message);
+  return ((data ?? []) as Record<string, unknown>[]).map(itemDoBanco);
 }
 
 /**
@@ -201,6 +232,83 @@ export async function passageirosParaQuarto(expedicaoId: string): Promise<PaxPar
   return (data ?? []) as PaxParaQuarto[];
 }
 
+/** 30/11 (0437): quem já está ATIVO na expedição — pra não contar contra a vaga e pra escolher da lista. [] = sem acesso/banco antigo. */
+export async function passageirosAtivos(expedicaoId: string): Promise<PaxAtivo[]> {
+  const { data, error } = await supabase.rpc("exp_passageiros_ativos", { p_expedicao: expedicaoId });
+  if (error) return [];
+  return ((data ?? []) as PaxAtivo[]).map((p) => ({ ...p, valor_contratado_brl: p.valor_contratado_brl != null ? Number(p.valor_contratado_brl) : null }));
+}
+
+export interface ResumoVendaLead {
+  venda_id: string; estado: string; total: number; consolidada_em: string | null;
+  itens: { tipo: string; descricao: string; valor: number | null }[];
+}
+/** 30/11 (0437): a venda ativa do cartão do closer ligado ao lead (pro SDR ver). null = nenhuma ou banco antigo. */
+export async function vendaResumoDoLead(leadId: string): Promise<ResumoVendaLead | null> {
+  const { data, error } = await supabase.rpc("venda_resumo_do_lead", { p_lead_id: leadId });
+  if (error || !data || typeof data !== "object") return null;
+  const o = data as Partial<ResumoVendaLead>;
+  if (!o.venda_id) return null;
+  return {
+    venda_id: o.venda_id, estado: String(o.estado ?? ""), total: Number(o.total) || 0, consolidada_em: o.consolidada_em ?? null,
+    itens: Array.isArray(o.itens)
+      ? o.itens.map((i) => ({ tipo: String(i?.tipo ?? ""), descricao: String(i?.descricao ?? ""), valor: i?.valor != null ? Number(i.valor) : null }))
+      : [],
+  };
+}
+
+export interface VendaReservadaFin {
+  venda_id: string; cliente_nome: string | null; origem: string | null; total: number; reservada_em: string | null;
+  obs_financeiro: string | null; pagamentos: unknown[]; expedicao: string | null;
+}
+/** 30/11 (0437): vendas reservadas que ainda não têm plano no Financeiro. */
+export async function vendasReservadasFin(): Promise<VendaReservadaFin[]> {
+  const { data, error } = await supabase.rpc("fin_vendas_reservadas");
+  if (error) {
+    if (semFuncao(error.message, "fin_vendas_reservadas")) throw new Error("A lista de vendas reservadas ainda não está ligada no banco (falta aplicar a 0437).");
+    throw new Error(error.message);
+  }
+  return ((data ?? []) as VendaReservadaFin[]).map((v) => ({ ...v, total: Number(v.total) || 0, pagamentos: Array.isArray(v.pagamentos) ? v.pagamentos : [] }));
+}
+
+/** 30/11: quem pode ser "Quem vendeu" (usuários ativos). */
+export async function usuariosAtivos(): Promise<{ id: string; name: string; role: string }[]> {
+  const { data, error } = await supabase.from("qs_users").select("id, name, role").eq("is_active", true).order("name");
+  if (error) throw new Error(error.message);
+  return (data ?? []) as { id: string; name: string; role: string }[];
+}
+
+export interface CartaoParaLigar { id: string; nome: string; closer: string | null; etapa: string | null }
+/**
+ * 30/11: cartões ABERTOS do closer pra ligar a venda do Ops/Rel (busca pelo nome do cliente).
+ * Tenta a RPC `venda_cartoes_abertos(p_busca)` (Rel/Ops não leem qs_closer_negocios pelo RLS);
+ * sem ela, lê direto (só a gestão enxerga).
+ */
+export async function cartoesParaLigar(busca: string): Promise<CartaoParaLigar[]> {
+  const q = busca.trim();
+  if (q.length < 3) return [];
+  const r = await supabase.rpc("venda_cartoes_abertos", { p_busca: q });
+  if (!r.error) return ((r.data ?? []) as CartaoParaLigar[]).slice(0, 20);
+  const { data, error } = await supabase.from("qs_closer_negocios")
+    .select("id, etapa, lead:qs_leads!inner(full_name, first_name, last_name), closer:qs_users!qs_closer_negocios_closer_id_fkey(name)")
+    .is("arquivado_em", null).not("etapa", "in", "(perdido,venda_cancelada)")
+    .ilike("lead.full_name", `%${q}%`).limit(20);
+  if (error) return [];
+  type Linha = { id: string; etapa: string | null; lead: { full_name: string | null; first_name: string | null; last_name: string | null } | null; closer: { name: string | null } | null };
+  return ((data ?? []) as unknown as Linha[]).map((n) => ({
+    id: n.id, etapa: n.etapa, closer: n.closer?.name ?? null,
+    nome: n.lead?.full_name || [n.lead?.first_name, n.lead?.last_name].filter(Boolean).join(" ") || "Sem nome",
+  }));
+}
+
+/** 30/11: datas da viagem do Rel (venda lançada de dentro dela). null = sem acesso/sem datas. */
+export async function datasDaViagem(viagemId: string): Promise<{ inicio: string; fim: string | null } | null> {
+  const { data, error } = await supabase.from("rel_viagens").select("data_embarque, data_retorno").eq("id", viagemId).maybeSingle();
+  if (error || !data) return null;
+  const r = data as { data_embarque: string | null; data_retorno: string | null };
+  return r.data_embarque ? { inicio: r.data_embarque.slice(0, 10), fim: r.data_retorno ? r.data_retorno.slice(0, 10) : null } : null;
+}
+
 // ── Ops: abrir vaga ────────────────────────────────────────────────────────
 export async function ajustarVagas(expedicaoId: string, novo: number, motivo: string): Promise<{ vagas: number }> {
   const { data, error } = await supabase.rpc("exp_vagas_ajustar", { p_exp: expedicaoId, p_novo: novo, p_motivo: motivo });
@@ -230,6 +338,8 @@ export interface PayloadVenda {
   venda_id?: string | null;
   /** 0423: quem cuida no Relacionamento. undefined = não mexe; null/"" = fila sem dono. */
   rel_responsavel_id?: string | null;
+  /** 0437: quem vendeu (Ops/Rel). undefined = não manda. */
+  vendedor_id?: string | null;
 }
 
 export interface ResultadoVenda {
@@ -257,6 +367,9 @@ export function montarPayload(p: PayloadVenda, nomeDoItem: (i: ItemVenda) => str
     // email/cpf: a venda_subir já completa a ficha (só o vazio). nascimento/vinculo: a 0214
     // ainda ignora (SQL proposto em 09/11); vão no json do item enquanto isso.
     email: v.comprador ? null : v.email.trim() || null, nascimento: v.comprador ? null : v.nascimento || null,
+    // 30/11: passaporte de quem vai junto (o do comprador vai em `cliente`). A venda_subir repassa pra ficha (0437).
+    passaporte: v.comprador ? null : (v.passaporte ?? "").trim() || null,
+    passaporte_validade: v.comprador ? null : v.passaporte_validade || null,
     vinculo: v.comprador ? null : v.vinculo || null, cliente_id: v.comprador ? null : v.cliente_id || null,
     valor_contratado: lerValor(v.valor_contratado), valor_pago: lerValor(v.valor_pago) ?? 0,
     aereo_incluso: i.tipo === "expedicao" ? v.aereo_incluso : null, quarto_desejado: v.quarto_desejado || null,
@@ -270,7 +383,7 @@ export function montarPayload(p: PayloadVenda, nomeDoItem: (i: ItemVenda) => str
   const pg = p.pagamento;
   return {
     origem: p.origem, negocio_id: p.negocio_id ?? null, viagem_id: p.viagem_id ?? null,
-    cliente: { ...p.cliente, id: p.cliente.id || null },
+    cliente: { ...p.cliente, id: p.cliente.id || null, passaporte_validade: p.cliente.passaporte_validade || null },
     itens, viajantes,
     pagamento: {
       forma: pg.forma, condicao: pg.condicao,
@@ -290,6 +403,7 @@ export function montarPayload(p: PayloadVenda, nomeDoItem: (i: ItemVenda) => str
     ...(p.rascunho !== undefined ? { rascunho: p.rascunho } : {}),
     ...(p.venda_id ? { venda_id: p.venda_id } : {}),
     ...(p.rel_responsavel_id !== undefined ? { rel_responsavel_id: p.rel_responsavel_id || null } : {}),
+    ...(p.vendedor_id !== undefined ? { vendedor_id: p.vendedor_id || null } : {}),
   };
 }
 
@@ -380,9 +494,15 @@ export function erroDaVenda(e: unknown): string {
   if (sv) return `A expedição ${sv[1]} não tem vaga pra todos (${sv[2]} livre${sv[2] === "1" ? "" : "s"}). Peça pro Operacional abrir vaga.`;
   const ab = m.match(/abaixo-dos-ocupados:(\d+)/);
   if (ab) return `Não dá pra deixar menos que os ${ab[1]} lugares já vendidos.`;
+  const psv = m.match(/pagamento-sem-valor:(\d+)/);
+  if (psv) return `Pagamento ${psv[1]}: coloque o valor (maior que zero) ou apague a linha.`;
+  const pfi = m.match(/pagamento-forma-invalida:(\d+)/);
+  if (pfi) return `Pagamento ${pfi[1]}: escolha a forma (Pix, cartão, boleto…).`;
+  const ppi = m.match(/pagamento-parcelas-invalidas:(\d+)/);
+  if (ppi) return `Pagamento ${ppi[1]}: nº de parcelas de 1 a 48.`;
   const mapa: Record<string, string> = {
     "venda_subir": "A tela de venda ainda não está ligada no banco (falta aplicar a 0214).",
-    "venda-cancelada": "Esta venda foi cancelada. Pra vender de novo, fale com a gestão.",
+    "venda-cancelada": "Esta venda está cancelada: só quem pode reabrir (o closer do cartão ou a gestão) consegue mexer nela.",
     "venda-nao-encontrada": "Venda não encontrada (atualize a tela).",
     "exp_vagas_ajustar": "Abrir vaga ainda não está ligado no banco (falta aplicar a 0214).",
     "pessoa-sem-nome": "Escreva o nome de quem comprou (e de quem viaja junto).",
@@ -396,6 +516,17 @@ export function erroDaVenda(e: unknown): string {
     "motivo-obrigatorio": "Escreva o motivo (fica registrado).",
     "grupo-invalido": "A turma escolhida não é dessa expedição. Escolha a turma de novo (atualize a tela se a expedição mudou).",
     "responsavel-invalido": "Quem vai cuidar no Relacionamento precisa ser alguém ativo do Relacionamento. Escolha outra pessoa.",
+    "sem-permissao": "Você não tem permissão pra mexer nesta venda. Venda de cartão do closer ainda em negociação só o closer dono (ou a gestão) altera.",
+    "item-ja-emitido": "Um item que você tirou já foi emitido — ele não sai por aqui. Fale com o Relacionamento.",
+    "valor-total-obrigatorio": "Coloque o valor de pelo menos um item (o total não pode ficar zerado).",
+    "venda-de-outro-cartao": "Esta venda está ligada a outro cartão do closer. Feche e abra pela venda certa.",
+    "vendedor-invalido": "\"Quem vendeu\" precisa ser um usuário ativo do QS. Escolha outra pessoa.",
+    "cartao-ja-tem-venda": "Esse cartão do closer já tem outra venda. Abra a venda dele (ou ligue a outro cartão).",
+    "rateio-maior-que-total":"A soma dos valores de cada pessoa passa do total da venda. Confira o valor de cada um.",
+    "item-sem-nome": "Um item ficou sem nome. Confira os itens da venda.",
+    "volta-antes-da-ida": "Num dos itens a data de volta está antes da ida.",
+    "itens-invalidos": "Toque em pelo menos um cartão: o que o cliente comprou?",
+    "pagamentos-demais": "Linhas de pagamento demais (até 30).",
   };
   for (const [k, v] of Object.entries(mapa)) if (m.includes(k)) return v;
   return erroAmigavel(e);

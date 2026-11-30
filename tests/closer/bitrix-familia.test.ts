@@ -238,6 +238,9 @@ test("espelharFamilia: cria os filhos uma vez só, grava o id, avisa no pai; rod
     const avisos = fake.chamadas.filter((c) => c.url.endsWith("crm.timeline.comment.add.json"));
     assert.deepEqual(avisos.map((c) => c.body.fields.ENTITY_ID).sort(), [9001, Number(idJoao)].sort());
     assert.ok(fake.chamadas.some((c) => c.body?.bitrix_status === "removida_avisada"));
+    // 30/11: o card dele vai a valor 0 e pra Cancelamento/Desistência (Dashboard não conta em dobro).
+    assert.equal(Number(fake.deals.get(idJoao).OPPORTUNITY), 0);
+    assert.equal(fake.deals.get(idJoao).STAGE_ID, "UC_NV92A7");
     assert.match(F.resumoDaFamilia(r1), /2 card\(s\) filho\(s\) criado\(s\)/);
   } finally {
     globalThis.fetch = orig;
@@ -262,4 +265,21 @@ test("espelharFamilia: erro numa pessoa fica na linha dela e não derruba as out
   assert.equal(r.criados.length, 1);
   assert.equal(r.erros.length, 1);
   assert.deepEqual(marcas.map((m) => m.bitrix_status).sort(), ["erro", "ok"]);
+});
+
+test("encerrarRemovida (30/11): quem saiu → valor 0 + Cancelamento/Desistência no mesmo funil; outro funil só zera", () => {
+  const card = filho({ ID: "8000" });
+  assert.deepEqual(F.encerrarRemovida({ achado: card, para: PARA, lista: C1 }), { OPPORTUNITY: 0, CURRENCY_ID: "BRL", STAGE_ID: "UC_NV92A7" });
+  // outro funil: não mexe na coluna
+  assert.deepEqual(F.encerrarRemovida({ achado: { ...card, CATEGORY_ID: "3", STAGE_ID: "C3:NEW" }, para: PARA, lista: C1 }), { OPPORTUNITY: 0, CURRENCY_ID: "BRL" });
+  // já zerado e já na coluna: nada a fazer
+  assert.deepEqual(F.encerrarRemovida({ achado: { ...card, OPPORTUNITY: "0", STAGE_ID: "UC_NV92A7" }, para: PARA, lista: C1 }), {});
+  // card não lido: só zera o valor, sem arriscar coluna
+  assert.deepEqual(F.encerrarRemovida({ achado: null, para: PARA, lista: C1 }), { OPPORTUNITY: 0, CURRENCY_ID: "BRL" });
+  // no plano, a ação de quem saiu já leva os campos
+  const saiu = pessoa({ removida_em: "2026-11-30T10:00:00Z", bitrix_deal_id: "8000", bitrix_status: "ok" });
+  const a = plano([titular(), saiu], [card]);
+  assert.equal(a[0].tipo, "avisar_removida");
+  assert.equal(a[0].fields.STAGE_ID, "UC_NV92A7");
+  assert.equal(a[0].fields.OPPORTUNITY, 0);
 });

@@ -19,7 +19,10 @@
 // (contato → CPF → nome normalizado; título só desempata — o time faz card à
 // mão com qualquer título). Dois cards casando = erro pra conferir, não escolhe.
 // Pessoa que SAIU da venda: o card NÃO é apagado — o QS escreve na timeline do
-// filho e do pai e marca 'removida_avisada'.
+// filho e do pai e marca 'removida_avisada'. 30/11: na mesma hora o card filho
+// dela vai a VALOR 0 e pra coluna de cancelamento ("Cancelamento/Desistência",
+// a mesma do mapa venda_cancelada) — senão o Dashboard conta em dobro (o pai já
+// voltou a levar o valor dela). Card em outro funil: só zera o valor.
 //
 // Duas camadas, como o _closerBitrixPlano.js:
 //   • funções PURAS (montar payload, decidir o que fazer) — testadas sem rede;
@@ -29,7 +32,7 @@
 // o cron só roda com CLOSER_CRON_BITRIX_LIGADO=1 — trava de lá, não daqui).
 // -----------------------------------------------------------------------------
 
-import { CAMPO_TIPO_VENDA, ETAPAS_ENCERRADAS, etapaParaColuna } from './_closerBitrixPlano.js';
+import { CAMPO_TIPO_VENDA, ETAPAS_ENCERRADAS, colunaParaEtapa, etapaParaColuna } from './_closerBitrixPlano.js';
 
 export const CAMPO_ID_PAI = 'UF_CRM_1790891281841';      // "Número do ID pai" (texto) — negócio
 export const CAMPO_DEAL_CPF = 'UF_CRM_1762288761917';    // CPF — negócio (api/rel-viagens.js)
@@ -62,6 +65,22 @@ export function tituloFilho(titularNome, pessoa) {
   const fam = sobrenome(titularNome);
   const rot = ROTULO_VINCULO[pessoa?.vinculo] || 'acompanhante';
   return `${fam ? `Família ${fam}` : 'Família'} — ${primeiroNome(pessoa?.nome) || 'Acompanhante'} (${rot})`;
+}
+
+/**
+ * 30/11: o que mudar no card filho de quem SAIU da venda: valor 0 e a coluna de
+ * cancelamento do funil (colunaParaEtapa 'venda_cancelada'). Só move de coluna
+ * quando o card está no MESMO funil da lista (outro funil = só zera o valor) e
+ * quando o card foi lido (sem o card, não arrisca a coluna).
+ */
+export function encerrarRemovida({ achado, para, lista }) {
+  const f = {};
+  if (!achado || Number(achado.OPPORTUNITY || 0) !== 0) { f.OPPORTUNITY = 0; f.CURRENCY_ID = 'BRL'; }
+  if (!achado) return f;
+  const col = colunaParaEtapa(lista, 'venda_cancelada');
+  const mesmoFunil = String(achado.CATEGORY_ID ?? '0') === String(para?.funil ?? '0');
+  if (col && mesmoFunil && String(achado.STAGE_ID) !== col) f.STAGE_ID = col;
+  return f;
 }
 
 export const filhosAtivos = (pessoas) => (pessoas || []).filter((p) => !p.comprador && !p.removida_em);
@@ -251,7 +270,10 @@ export function planejarFamilia({ pessoas, titularNome, dealPai, para, lista, ex
     if (achado) ocupados.add(String(achado.ID));
     if (p.removida_em) {
       const dealId = p.bitrix_deal_id || achado?.ID || null;
-      if (dealId && p.bitrix_status !== 'removida_avisada') acoes.push({ tipo: 'avisar_removida', pessoa: p, dealId: String(dealId) });
+      if (dealId && p.bitrix_status !== 'removida_avisada') {
+        const card = achado || (existentes || []).find((d) => String(d.ID) === String(dealId)) || null;
+        acoes.push({ tipo: 'avisar_removida', pessoa: p, dealId: String(dealId), fields: encerrarRemovida({ achado: card, para, lista }) });
+      }
       else acoes.push({ tipo: 'nada', pessoa: p, motivo: dealId ? 'já avisado' : 'saiu antes de ter card' });
       continue;
     }
@@ -425,10 +447,14 @@ export async function espelharFamilia({ familia, titularNome, dealPai, para, lis
       if (a.tipo === 'erro') throw new Error(a.motivo); // ambíguo: não cria nem escolhe
       if (a.tipo === 'avisar_removida') {
         const quando = String(p.removida_em || agora()).slice(0, 10).split('-').reverse().join('/');
+        // 30/11: primeiro zera/encerra o card (se falhar, nada foi comentado e a próxima rodada tenta de novo).
+        const f = a.fields || {};
+        if (Object.keys(f).length) await atualizarFilho(a.dealId, f, { bx });
+        const feito = f.STAGE_ID ? 'O valor foi zerado e o card foi para Cancelamento/Desistência' : 'O valor deste card foi zerado';
         await bx('crm.timeline.comment.add', { fields: { ENTITY_ID: Number(a.dealId), ENTITY_TYPE: 'deal',
-          COMMENT: `⚠️ ${nome} SAIU da venda no QS em ${quando}. Este card NÃO foi apagado: confira com o closer e encerre/cancele à mão se for o caso.` } });
+          COMMENT: `⚠️ ${nome} SAIU da venda no QS em ${quando}. ${feito} (o card não foi apagado), para o Dashboard não contar em dobro.` } });
         await bx('crm.timeline.comment.add', { fields: { ENTITY_ID: Number(dealPai.ID), ENTITY_TYPE: 'deal',
-          COMMENT: `⚠️ Família: ${nome} saiu da venda no QS em ${quando}. O card filho ${a.dealId} continua no Bitrix — confira.` } });
+          COMMENT: `⚠️ Família: ${nome} saiu da venda no QS em ${quando}. O card filho ${a.dealId} ficou com valor 0${f.STAGE_ID ? ' em Cancelamento/Desistência' : ''}.` } });
         await marcar(p, { bitrix_status: 'removida_avisada', bitrix_deal_id: a.dealId, bitrix_erro: null });
         out.avisados++;
         continue;

@@ -106,11 +106,14 @@ export async function cancelarVendaUnico(o: {
 
 export function mensagemCancelamento(r: ResultadoCancelamentoUnico): string {
   const p: string[] = [];
-  p.push(r.passageiros_cancelados === 1 ? "1 passageiro cancelado (a vaga voltou)" : `${r.passageiros_cancelados} passageiros cancelados (as vagas voltaram)`);
+  // 30/11: venda sem passageiro de expedição (aéreo, seguro…) não fala de vaga.
+  if (r.passageiros_cancelados > 0) {
+    p.push(r.passageiros_cancelados === 1 ? "1 passageiro cancelado (a vaga voltou)" : `${r.passageiros_cancelados} passageiros cancelados (as vagas voltaram)`);
+  }
   if (r.viagens_canceladas) p.push(r.viagens_canceladas === 1 ? "viagem do Rel cancelada" : `${r.viagens_canceladas} viagens do Rel canceladas`);
   if (r.parcelas_canceladas) p.push(`${r.parcelas_canceladas} parcela(s) a receber cancelada(s)`);
   if (r.valor_pago > 0) p.push(`${brl(r.valor_pago)} já pagos: o Financeiro decide o reembolso`);
-  return "Venda cancelada: " + p.join("; ") + ".";
+  return p.length ? "Venda cancelada: " + p.join("; ") + "." : "Venda cancelada.";
 }
 
 export async function listarCancelamentos(o: { soAdecidir?: boolean; limite?: number } = {}): Promise<Cancelamento[]> {

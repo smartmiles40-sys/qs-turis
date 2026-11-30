@@ -103,6 +103,9 @@ import type { PassaporteAntigo } from "./ficha/regras";
 import ContextoDoComercial from "@/clientes/ContextoDoComercial";
 import { linhaDoTempoDaPessoa } from "@/clientes/visaoCruzada";
 import { eventosDaPessoa, type LinhaPessoa } from "@/clientes/visaoCruzadaRegras";
+import { useQsAuth } from "@/contexts/QsAuthContext";
+import AbrirVenda from "@/venda/AbrirVenda";
+import { ROTULO_ESTADO, ROTULO_ORIGEM, TOM_ESTADO, podeSubirVendaRelOps, vendasDoCliente, type VendaDoCliente } from "@/venda/apiExtra";
 import "./ficha/ficha.css";
 
 // 23/10 (cadastro único): a ficha é O lugar da pessoa — tudo que estava espalhado
@@ -181,6 +184,10 @@ export default function ClienteFicha({ id, onAbrir, onVoltar, onAbrirConversa, o
   onAbrirExpedicao?: AbrirExpedicao;
 }) {
   const [c, setC] = useState<Cliente | null>(null);
+  const { currentUser } = useQsAuth();
+  // 30/11: o banco (venda_subir) recusa quem não é do Rel/Ops/gestão — nem mostra o botão.
+  const podeVender = podeSubirVendaRelOps(currentUser);
+  const [abrindoVenda, setAbrindoVenda] = useState<string | null>(null);
   const [aba, setAbaEstado] = useState<Aba>(abaDaUrl);
   const ehRel = setor === "relacionamento";
   const [titular, setTitular] = useState<Cliente | null>(null);
@@ -435,7 +442,7 @@ export default function ClienteFicha({ id, onAbrir, onVoltar, onAbrirConversa, o
   const menu: MenuGrupo[] = [
     { titulo: "Vendas", itens: [
       ...(ehRel ? [{ rotulo: "Nova oportunidade de venda", onClick: () => setOportunidade(true) }] : []),
-      { rotulo: "Subir venda", onClick: () => { setAvisoVenda(null); setSubirVenda(true); } },
+      ...(podeVender ? [{ rotulo: "Subir venda", onClick: () => { setAvisoVenda(null); setSubirVenda(true); } }] : []),
     ] },
     { titulo: "Financeiro", itens: [
       { rotulo: "Pedir pagamento", onClick: () => setPedirSetor("pagamento") },
@@ -620,6 +627,10 @@ export default function ClienteFicha({ id, onAbrir, onVoltar, onAbrirConversa, o
             </>}
 
             {aba === "compras" && <>
+              {/* 30/11: as vendas do QS desta pessoa (titular ou viajante) — "Abrir" leva pra tela única de venda */}
+              <Secao titulo="Vendas deste cliente">
+                <VendasDoClienteLista clienteId={c.id} versao={versaoAnexos} podeAbrir={podeVender} onAbrir={(id) => { setAvisoVenda(null); setAbrindoVenda(id); }} />
+              </Secao>
               <ComprasDoCliente cliente={c} />
               {/* 0295: a proposta enviada ao cliente, anexada ao registrar cada venda */}
               <Secao titulo="Propostas anexadas nas vendas"><ListaPropostasAnexadas clienteId={c.id} mostrarVazio versao={versaoAnexos} /></Secao>
@@ -803,10 +814,49 @@ export default function ClienteFicha({ id, onAbrir, onVoltar, onAbrirConversa, o
           cliente={{ id: c.id, nome: c.nome, telefone: c.telefone ?? "", email: c.email ?? "" }}
           onFechar={() => setSubirVenda(false)} onSalvo={(r) => { setSubirVenda(false); setAvisoVenda(r); setVersaoAnexos((v) => v + 1); }} />
       )}
+      {abrindoVenda && (
+        <AbrirVenda vendaId={abrindoVenda} origem={ehRel ? "rel" : "ops"} onFechar={() => setAbrindoVenda(null)}
+          onSalvo={(r) => { setAbrindoVenda(null); setAvisoVenda(r); setVersaoAnexos((v) => v + 1); }} />
+      )}
       {/* "Quem viaja junto" (cad_acompanhantes, 0213) — o mesmo cadastro que SDR, Closer e Ops preenchem */}
       <Modal aberto={viajaJunto} titulo={`Quem viaja junto com ${nome.split(" ")[0]}`} onFechar={() => { setViajaJunto(false); void carregar(); }} largura={640}>
         {viajaJunto && <CadastroPessoa clienteId={c.id} secoes={["acompanhantes"]} embutido onMudou={(p) => setPessoa(p)} />}
       </Modal>
     </div>
+  );
+}
+
+/** 30/11: as vendas do QS da pessoa (qs_vendas como titular + qs_venda_pessoas como viajante). */
+function VendasDoClienteLista({ clienteId, versao, podeAbrir, onAbrir }: {
+  clienteId: string; versao: number; podeAbrir: boolean; onAbrir: (vendaId: string) => void;
+}) {
+  const [lista, setLista] = useState<VendaDoCliente[] | null>(null);
+  const [erro, setErro] = useState<string | null>(null);
+  useEffect(() => {
+    let vivo = true;
+    vendasDoCliente(clienteId)
+      .then((l) => { if (vivo) { setLista(l); setErro(null); } })
+      .catch((e) => { if (vivo) { setLista([]); setErro(e instanceof Error ? e.message : "Não carregou."); } });
+    return () => { vivo = false; };
+  }, [clienteId, versao]);
+  if (lista === null) return <p className="text-[13px]" style={{ color: "var(--ink3)" }}>Carregando…</p>;
+  if (erro) return <Aviso tom="erro">As vendas não carregaram ({erro}).</Aviso>;
+  if (!lista.length) return <p className="text-[13px]" style={{ color: "var(--ink3)" }}>Nenhuma venda registrada no QS para esta pessoa.</p>;
+  return (
+    <ul className="divide-y" style={{ borderColor: "var(--line)" }}>
+      {lista.map((v) => {
+        const quando = v.consolidada_em ?? v.reservada_em ?? v.criado_em;
+        return (
+          <li key={v.id} className="py-2 flex flex-wrap items-center gap-x-3 gap-y-1">
+            <span className="flex-1 min-w-[180px] text-[13px]" style={{ color: "var(--ink)" }}>
+              <b>{moeda(Number(v.valor_total) || 0)}</b>
+              <span style={{ color: "var(--ink3)" }}> · {ROTULO_ORIGEM[v.origem] ?? v.origem} · {dataBR(quando)}{v.comoViajante ? " · viaja nesta venda (outro titular)" : ""}</span>
+            </span>
+            <Etiqueta tom={TOM_ESTADO[v.estado ?? ""] ?? "neutro"}>{ROTULO_ESTADO[v.estado ?? ""] ?? v.estado ?? "—"}</Etiqueta>
+            {podeAbrir && v.estado !== "cancelada" && <Botao variante="fantasma" onClick={() => onAbrir(v.id)}>Abrir</Botao>}
+          </li>
+        );
+      })}
+    </ul>
   );
 }
