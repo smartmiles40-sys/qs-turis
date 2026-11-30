@@ -1078,6 +1078,11 @@ export default function WaConversation({ leadId, leadName, phone, initialText }:
                         {transcrevendo.size ? "Transcrever (entra na fila)" : "Transcrever áudio"}
                       </button>
                     )}
+                    {/* 0436: mensagem que a IA de atendimento mandou. Só o time vê
+                        "Mariana - IA"; o cliente recebe a assinatura normal. */}
+                    {meu && m.sender_name?.endsWith(" - IA") && (
+                      <p className="text-[11px] font-bold mb-0.5" style={{ color: "var(--wa-ink)", opacity: .8 }}>🤖 {m.sender_name}</p>
+                    )}
                     {m.content && (
                       <p className="whitespace-pre-wrap break-words"
                          style={emojiPx

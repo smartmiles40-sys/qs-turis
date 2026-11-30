@@ -31,6 +31,7 @@ import { guardarMidia, rotuloDaMidia, leadDoTelefone } from './_waMidia.js';
 import { avisarGloria } from './_gloria.js';
 import { processarRelacionamento } from './_relEntrada.js';
 import { motivoDaFalha, ehMidiaDoClienteQueNaoChegou } from './_waFalhas.js';
+import { avisarIaAtendimento, sdrRespondeuPeloCelular } from './_iaAtendVivo.js';
 
 const GRAPH = 'https://graph.facebook.com/v23.0';
 
@@ -280,6 +281,8 @@ async function gravarUma({ numero, m, direcao, telefoneCliente, nomeCliente, aoV
   if (direcao === 'out') {
     await completeWhatsAppTask(lead.id, lead.owner_id ?? null)
       .catch((e) => console.warn('[meta-entrada] atividade não concluída:', e?.message));
+    // IA de atendimento (0436): o SDR respondeu pelo celular → ele assume a conversa.
+    if (donoDoNumero) await sdrRespondeuPeloCelular(lead.id);
   }
   let transcrito = null;
   if (direcao === 'in' && lida.midia?.tipo === 'audio' && !lida.texto && anexos[0]?.url && transcricaoConfigurada()) {
@@ -305,6 +308,12 @@ async function gravarUma({ numero, m, direcao, telefoneCliente, nomeCliente, aoV
       telefone: telefoneCliente,
       message: { id: lida.id, content: lida.texto || transcrito, created_at: lida.enviadaEm },
     }).catch((e) => console.warn('[meta-entrada] Glória não avisada:', e?.message));
+  }
+  // ── IA DE ATENDIMENTO NO NÚMERO DO SDR (0436, 30/11) ─────────────────────
+  // Só avisa; quem decide se responde (chaves, horário, quem está com a
+  // conversa) é a própria rota, depois de esperar o cliente terminar de digitar.
+  if (direcao === 'in' && donoDoNumero) {
+    await avisarIaAtendimento({ leadId: lead.id, sdrId: donoDoNumero, phoneId: numero?.phone_number_id || null, wamid: lida.id });
   }
   return { leadId: lead.id, novo: true };
 }

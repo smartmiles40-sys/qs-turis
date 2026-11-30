@@ -29,6 +29,7 @@ import {
   recalcularPerfil, proporLicao, rodarRevisor, nomeDoSdr,
 } from './_iaAtend.js';
 import { sincronizarSite } from './_iaSite.js';
+import { responderAoVivo } from './_iaAtendVivo.js';
 
 const q = encodeURIComponent;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -164,6 +165,20 @@ async function handler(req, res) {
 
   if (req.method !== 'POST') return res.status(405).json({ error: 'Use POST.' });
 
+  // ── Fase 5: cliente escreveu no número de um SDR (aviso da _metaEntrada) ──
+  const segredoIa = String(req.headers['x-ia-segredo'] || '').trim();
+  if (segredoIa) {
+    const esperado = String(process.env.CRON_SECRET || '').trim();
+    if (!esperado || !segredoConfere(segredoIa, esperado)) return res.status(401).json({ error: 'não autorizado' });
+    let b = req.body;
+    if (typeof b === 'string') { try { b = JSON.parse(b); } catch { b = {}; } }
+    if (b?.acao !== 'vivo' || !UUID.test(String(b?.lead_id || '')) || !UUID.test(String(b?.sdr_id || ''))) return res.status(400).json({ error: 'pedido inválido' });
+    const r = await responderAoVivo({ leadId: b.lead_id, sdrId: b.sdr_id, phoneId: b.phone_id || null, wamid: String(b.wamid || '') || null })
+      .catch((e) => ({ respondeu: false, motivo: 'erro', erro: String(e?.message || e).slice(0, 300) }));
+    if (r.motivo && r.motivo !== 'desligada') console.log(`[ia-vivo] lead ${b.lead_id}: ${r.respondeu ? `respondeu (${r.enviados})` : `calada (${r.motivo})`}`);
+    return res.status(200).json(r);
+  }
+
   const token = String(req.headers.authorization || '').replace(/^Bearer\s+/i, '').trim();
   const userId = token ? await getSupabaseUserId(req.headers.authorization) : null;
   if (!userId) return res.status(401).json({ error: 'Sua sessão expirou. Entre de novo.' });
@@ -177,6 +192,12 @@ async function handler(req, res) {
     if (acao === 'responder') {
       const [st, j] = await responder(body, userId);
       return res.status(st).json(j);
+    }
+
+    // Tela de Início (0436): quais SDRs têm número próprio conectado na Meta.
+    if (acao === 'numeros_sdr') {
+      const rows = (await rest('qs_wa_numeros_meta?select=user_id,status,numero,setor&user_id=not.is.null')) || [];
+      return res.status(200).json({ numeros: rows.filter((r) => (r.setor || 'comercial') === 'comercial').map((r) => ({ sdr_id: r.user_id, conectado: r.status === 'conectado', numero: r.numero || null })) });
     }
 
     if (acao === 'prompt') {

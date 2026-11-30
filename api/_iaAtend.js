@@ -23,7 +23,15 @@
 // -----------------------------------------------------------------------------
 
 import { rest } from './_supabaseAdmin.js';
-import { duasOpcoes, lerOpcao, emailValido, porExtenso } from './_agenda.js';
+import { duasOpcoes, lerOpcao, emailValido, porExtenso, marcarReuniao } from './_agenda.js';
+
+/** Quem marcou, quando a IA marca de verdade (Fase 5, 30/11): vai pro qs_meetings.origem e pra nota. */
+export const ORIGEM_IA_ATEND = {
+  rotulo: 'IA de atendimento',
+  frase: 'Agendada pela IA de atendimento no WhatsApp do SDR',
+  quemAgendou: 'A IA de atendimento agendou esta reunião',
+  tag: 'ia_atendimento',
+};
 import { sincronizarSite } from './_iaSite.js';
 
 export const CAMPOS_FICHA = {
@@ -363,6 +371,31 @@ export async function executarFerramenta(nome, args, ctx) {
       const email = String(args?.email || ctx.ficha?.email || '').trim();
       if (email && !emailValido(email)) return { ok: false, erro: 'E-mail parece inválido; confirme com o cliente.' };
       if (email) ctx.ficha = { ...(ctx.ficha || {}), email };
+      // Fase 5: no número de verdade, marca na agenda dos closers (a mesma função do autoagendamento).
+      if (ctx.modo === 'real') {
+        if (!op || !ctx.lead) return { ok: false, erro: 'Opção inválida. Chame ver_horarios de novo.' };
+        const f = ctx.ficha || {};
+        const resumo = [
+          f.destino_interesse && `Interesse: ${f.destino_interesse}`,
+          f.pessoas && `Pessoas: ${f.pessoas}`,
+          f.momento && `Quando: ${f.momento}`,
+          f.orcamento && `Orçamento: ${f.orcamento}`,
+        ].filter(Boolean).join(' · ') || null;
+        const m = await marcarReuniao({
+          lead: ctx.lead, opcao: op, email: email || null,
+          titulo: f.destino_interesse ? `Expedição ${String(f.destino_interesse).slice(0, 60)}` : null,
+          resumo, origem: ORIGEM_IA_ATEND,
+        });
+        if (!m.ok) {
+          ctx.opcoes = [];
+          const recado = {
+            horario_ocupado: 'Esse horário acabou de ser preenchido. Chame ver_horarios de novo e ofereça as novas opções.',
+            cedo_demais: 'Esse horário ficou perto demais. Chame ver_horarios de novo.',
+          }[m.motivo] || 'Não consegui marcar agora. Passe para o SDR (passar_para_sdr) dizendo que ele confirma o horário.';
+          return { ok: false, motivo: m.motivo, recado };
+        }
+        ctx.reuniao = { id: m.meeting_id || m.meeting?.id || null, link: m.link || null, avisos: m.avisos || [] };
+      }
       ctx.estado = 'agendou';
       ctx.desfecho = { tipo: 'agendou', quando: op ? porExtenso(op.quando) : null, quando_iso: op?.quando?.toISOString?.() || null, email: email || null, simulado: ctx.modo === 'simulacao' };
       return { ok: true, marcado: true, quando: ctx.desfecho.quando, sem_email: !email, observacao: ctx.modo === 'simulacao' ? 'Simulação: nada foi gravado na agenda real.' : undefined };

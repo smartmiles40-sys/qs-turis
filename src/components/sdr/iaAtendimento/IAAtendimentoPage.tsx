@@ -1,12 +1,14 @@
 // src/components/sdr/iaAtendimento/IAAtendimentoPage.tsx
 // -----------------------------------------------------------------------------
-// IA DE ATENDIMENTO (Bruno, 30/11/2026) — Fases 1 a 4, só no simulador.
+// IA DE ATENDIMENTO (Bruno, 30/11/2026). Fases 1 a 4 no simulador; Fase 5 (número
+// de verdade) liga e desliga na aba Início (0436), que também tem o horário, todos
+// os atendimentos e o Pedir ajuste embaixo.
 //
 // "Não vamos colocar para nenhuma SDR ainda, vamos implementar uma ABA de IA de
 // atendimento, assim ali dentro mesmo conseguimos fazer alterações e treinar a
 // nossa ia de atendimento! Não deixando para dar o erro na mão do cliente."
 //
-// Abas: Pedir ajuste (Claude, 30/11) · Simulador · Voz dos SDRs · Lições · Conhecimento · Regras.
+// Abas: Início (liga/desliga, horário, atendimentos, pedir ajuste) · Simulador · Voz dos SDRs · Lições · Conhecimento · Regras.
 // Núcleo no servidor: api/_iaAtend.js. Banco: migration 0432.
 // -----------------------------------------------------------------------------
 import { useEffect, useState } from "react";
@@ -17,11 +19,11 @@ import VozDosSdrs from "./VozDosSdrs";
 import Licoes from "./Licoes";
 import Conhecimento from "./Conhecimento";
 import Regras from "./Regras";
-import PedirAjuste from "./PedirAjuste";
+import Inicio from "./Inicio";
 
-type Aba = "ajuste" | "simulador" | "voz" | "licoes" | "conhecimento" | "regras";
+type Aba = "inicio" | "simulador" | "voz" | "licoes" | "conhecimento" | "regras";
 const ABAS: { id: Aba; r: string; d: string }[] = [
-  { id: "ajuste", r: "Pedir ajuste", d: "Diga em português o que mudar" },
+  { id: "inicio", r: "Início", d: "Ligar e desligar, horário, atendimentos e pedir ajuste" },
   { id: "simulador", r: "Simulador", d: "Converse com a IA como se fosse o cliente" },
   { id: "voz", r: "Voz dos SDRs", d: "Como cada SDR escreve" },
   { id: "licoes", r: "Lições", d: "O que ela aprendeu" },
@@ -35,7 +37,7 @@ const ler = (k: string) => { try { return localStorage.getItem(k); } catch { ret
 const gravar = (k: string, v: string) => { try { localStorage.setItem(k, v); } catch { /* sem storage */ } };
 
 export default function IAAtendimentoPage() {
-  const [aba, setAba] = useState<Aba>(() => (ABAS.some((a) => a.id === ler(CHAVE_ABA)) ? (ler(CHAVE_ABA) as Aba) : "simulador"));
+  const [aba, setAba] = useState<Aba>(() => (ABAS.some((a) => a.id === ler(CHAVE_ABA)) ? (ler(CHAVE_ABA) as Aba) : "inicio"));
   const [sdrs, setSdrs] = useState<Sdr[]>([]);
   const [sdrId, setSdrId] = useState<string>(() => ler(CHAVE_SDR) ?? "");
 
@@ -55,7 +57,7 @@ export default function IAAtendimentoPage() {
         <div>
           <h1 className="text-lg font-semibold" style={{ color: "var(--ink, #111)" }}>IA de Atendimento</h1>
           <p className="text-xs" style={ESTILO.fraco}>
-            Treino da IA que vai atender no número de cada SDR, falando do jeito dele. <b>Ainda não está ligada em nenhum número</b>: tudo aqui é simulação.
+            A IA que atende no número de cada SDR, falando do jeito dele. Liga, desliga e horário ficam no <b>Início</b>; o Simulador é só treino.
           </p>
         </div>
       </div>
@@ -79,7 +81,7 @@ export default function IAAtendimentoPage() {
           {aba === "licoes" && <Licoes sdrs={sdrs} sdrId={sdrId} onSdr={trocarSdr} />}
           {aba === "conhecimento" && <Conhecimento />}
           {aba === "regras" && <Regras />}
-          {aba === "ajuste" && <PedirAjuste />}
+          {aba === "inicio" && <Inicio sdrs={sdrs} />}
         </>
       )}
     </div>

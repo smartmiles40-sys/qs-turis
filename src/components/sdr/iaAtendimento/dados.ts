@@ -145,3 +145,9 @@ export const ESTILO = {
   fraco: { color: "var(--ink3, #6b7280)" } as CSSProperties,
   medio: { color: "var(--ink2, #374151)" } as CSSProperties,
 };
+
+/** Mesmo nome que a IA usa (api/_iaAtend.js nomeDoSdr): "Victor Hugo" inteiro, "Yanca Manuella Ruivo" → "Yanca". */
+export function nomeCurtoSdr(nome: string | null | undefined): string {
+  const partes = String(nome || "").trim().split(/\s+/).filter(Boolean);
+  return partes.length === 2 && partes[1].length <= 5 ? partes.join(" ") : partes[0] || "SDR";
+}
