@@ -25,6 +25,7 @@ import { Bloco, LiberarExpedAmigo, MudarExpedicao, PassaporteAnexo, PasseiosEExt
 import { Ponto, SeloFidelidade } from "./pecas";
 import BlocoFichaCliente from "@/clientes/BlocoFichaCliente";
 import { BlocoValoresPax } from "../valores/PainelValores";
+import CancelarVendaModal from "@/cancelamento/CancelarVendaModal";
 
 const CAMPOS_TEXTO = [
   "nome_completo", "cpf", "telefone", "passaporte", "validade_passaporte", "data_nascimento", "email", "observacoes",
@@ -52,6 +53,7 @@ export default function EditarPassageiro({ exp, pax, dados, resultado, posicao, 
   const inicial = useMemo(() => formDe(pax), [pax]);
   const [f, setF] = useState<Form>(inicial);
   const [salvando, setSalvando] = useState(false);
+  const [cancelando, setCancelando] = useState(false);
   const [erros, setErros] = useState<Partial<Record<CampoTexto, string>>>({});
   const sujo = JSON.stringify(f) !== JSON.stringify(inicial);
   const set = (c: CampoTexto, v: string) => setF((x) => ({ ...x, [c]: v }));
@@ -66,9 +68,19 @@ export default function EditarPassageiro({ exp, pax, dados, resultado, posicao, 
     const patch: Record<string, unknown> = {};
     for (const c of CAMPOS_TEXTO) if (f[c] !== inicial[c]) patch[c] = f[c].trim() || null;
     if (f.tipo !== inicial.tipo) patch.tipo = f.tipo;
-    if (f.status_reserva !== inicial.status_reserva) patch.status_reserva = f.status_reserva;
+    // Cancelar é UM processo só (0433): "Cancelado" não grava direto — salva o resto e abre a janela de cancelamento.
+    const vaiCancelar = f.status_reserva === "Cancelado" && inicial.status_reserva !== "Cancelado";
+    if (f.status_reserva !== inicial.status_reserva && !vaiCancelar) patch.status_reserva = f.status_reserva;
     if (JSON.stringify(f.saude) !== JSON.stringify(inicial.saude)) {
       patch.saude = Object.fromEntries(Object.entries(f.saude).filter(([, v]) => v != null && String(v).trim() !== ""));
+    }
+    if (vaiCancelar) {
+      if (Object.keys(patch).length) {
+        try { await atualizarPassageiro(pax.id, patch as Partial<PassageiroRow>); }
+        catch (er) { avisar(er instanceof Error ? er.message : "Erro ao salvar", "erro"); return; }
+      }
+      setCancelando(true);
+      return;
     }
     setSalvando(true);
     try {
@@ -90,6 +102,7 @@ export default function EditarPassageiro({ exp, pax, dados, resultado, posicao, 
   );
 
   return (
+    <>
     <Gaveta aberta largura={640} onFechar={onFechar}
       titulo={pax.nome_completo}
       subtitulo={<span className="flex flex-wrap items-center gap-2">
@@ -177,6 +190,9 @@ export default function EditarPassageiro({ exp, pax, dados, resultado, posicao, 
             {!somenteLeitura && (
               <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t" style={{ borderColor: "var(--line)" }}>
                 <MudarExpedicao exp={exp} pax={pax} onMovido={onMovido} />
+                {pax.status_reserva !== "Cancelado" && pax.status_reserva !== "Lead" && (
+                  <Botao variante="perigo" onClick={() => setCancelando(true)}>Cancelar venda</Botao>
+                )}
                 <span className="inline-flex items-center gap-1 text-[12.5px]" style={{ color: "var(--err-ink)" }}>
                   <BotaoExcluir icone={false} rotulo="Remover desta expedição" titulo={`Remover "${pax.nome_completo}" desta expedição?`}
                     descricao="Remove o passageiro apenas desta expedição. A pessoa continua no sistema (na base global e em outras expedições, se houver) e os arquivos dela ficam guardados. Para apagá-la de vez, use o perfil em Passageiros."
@@ -208,5 +224,9 @@ export default function EditarPassageiro({ exp, pax, dados, resultado, posicao, 
         )}
       </div>
     </Gaveta>
+    <CancelarVendaModal aberto={cancelando} area="operacional" passageiros={[pax.id]}
+      onFechar={() => { setCancelando(false); setF((x) => ({ ...x, status_reserva: inicial.status_reserva })); }}
+      onFeito={(_r, msg) => { setCancelando(false); avisar(msg); onMudou(); onFechar(); }} />
+    </>
   );
 }

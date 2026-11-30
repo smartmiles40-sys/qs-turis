@@ -44,6 +44,7 @@ const ViagemPage = lazy(() => import("@/rel/viagens/ViagemPage"));
 const PrioridadesPage = lazy(() => import("@/prioridades/PrioridadesPage")); // V2 (0226): pacotes prioritários
 // 09/11 (0338): o Ops REVISA as vendas dos closers (nunca aprova).
 const VendasParaRevisar = lazy(() => import("./VendasParaRevisar"));
+const CancelamentosPage = lazy(() => import("@/cancelamento/CancelamentosPage"));
 
 /** Cor de Operações: âmbar escuro (#B45309 com texto branco = 5:1, WCAG AA). */
 const OPS_CSS = `${REL_CSS}
@@ -53,7 +54,7 @@ html.dark { --rel-ink: #FDBA74; --rel-soft: rgba(251, 146, 60, .15); }
 `;
 
 const PREFIXO = "ops";
-const TELAS = ["inicio", "solicitacoes", "subir-venda", "revisar-vendas", "propostas", "equipe", "fichas", "ficha", "arrumar", "viagem", "prioridades", ...TELAS_EXP] as const;
+const TELAS = ["inicio", "solicitacoes", "subir-venda", "revisar-vendas", "cancelamentos", "propostas", "equipe", "fichas", "ficha", "arrumar", "viagem", "prioridades", ...TELAS_EXP] as const;
 type Tela = (typeof TELAS)[number];
 const ehExp = (t: string): t is TelaExp => (TELAS_EXP as readonly string[]).includes(t);
 interface Rota { tela: Tela; id?: string }
@@ -92,6 +93,7 @@ export default function OpsApp() {
       { id: "solicitacoes", rotulo: "Solicitações", ...bolinhaDaCentral(central) },
       { id: "subir-venda", rotulo: "Subir venda" },
       { id: "revisar-vendas", rotulo: "Vendas para revisar", badge: semRevisao || undefined },
+      { id: "cancelamentos", rotulo: "Cancelamentos" },
       { id: "propostas", rotulo: "Propostas", badge: aprovacoes || undefined, selo: SELO_PROPOSTAS },
       // 16/11 (Bruno, limpeza): "Prioridades" saiu do menu (0 desde sempre); #ops/prioridades segue abrindo.
     ] },
@@ -119,6 +121,7 @@ export default function OpsApp() {
           onAbrirId={(id) => ir(id ? { tela: "propostas", id } : { tela: "propostas" })} />
       )}
       {rota.tela === "subir-venda" && <Suspense fallback={null}><SubirVendaOps /></Suspense>}
+      {rota.tela === "cancelamentos" && <Suspense fallback={null}><CancelamentosPage area="operacional" podeDecidir={false} /></Suspense>}
       {rota.tela === "revisar-vendas" && (
         <Suspense fallback={null}>
           <VendasParaRevisar onMudou={() => setVersaoRevisao((v) => v + 1)}

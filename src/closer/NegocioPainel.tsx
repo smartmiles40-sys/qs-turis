@@ -37,8 +37,8 @@ import AvisoBitrix from "./AvisoBitrix";
 import SubirVenda from "@/venda/SubirVenda";
 import { ListaPropostasAnexadas } from "@/venda/PropostasAnexadas";
 import FamiliaDaVenda from "@/venda/FamiliaDaVenda";
-import { cancelarVenda, vendaAtivaDoCartao } from "@/venda/api";
-import { mensagemDoCancelamento } from "@/venda/vendaFinal";
+import { vendaAtivaDoCartao } from "@/venda/api";
+import { cancelarVendaUnico, mensagemCancelamento } from "@/cancelamento/api";
 import { PROPOSTAS_NO_QS } from "@/propostas/disponivel";
 import { SeloEmBreve } from "@/propostas/EmBreve";
 import CadastroDoLead from "@/clientes/cadastro/CadastroDoLead";
@@ -457,10 +457,11 @@ export default function NegocioPainel({ id, onVoltar, links }: { id: string; onV
               const vendaId = vendaQueVale.id;
               setCancelando(null);
               void rodarPreVenda(async () => {
-                const r = await cancelarVenda(vendaId, motivo);
+                // 0433: o mesmo cancelamento de todas as áreas (fica registrado em Cancelamentos).
+                const r = await cancelarVendaUnico({ passageiros: [], vendas: [vendaId], viagens: [], motivo, area: "closer" });
                 // O Bitrix acompanha agora (se falhar, o cron reenvia: o cartão ficou "pendente").
                 await espelharNoBitrix(n.id).catch(() => null);
-                return { tom: r.parcelaPaga ? "aviso" : "ok", mensagem: mensagemDoCancelamento(r) };
+                return { tom: r.valor_pago > 0 ? "aviso" : "ok", mensagem: mensagemCancelamento(r) };
               });
             }}>Cancelar venda</Botao>
         </>}>

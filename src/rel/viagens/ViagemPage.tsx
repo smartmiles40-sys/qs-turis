@@ -52,6 +52,7 @@ import RoteiroCartoes, { type InfoVoo } from "./RoteiroCartoes";
 import { correcaoDisponivel, correcoesDaViagem, type Correcao } from "../lib/correcoes";
 import { conferidosDoHistorico, jaAconteceu } from "../lib/conferencia";
 import "./viagem-ficha.css";
+import CancelarVendaModal from "@/cancelamento/CancelarVendaModal";
 
 const moeda = (n: number | null) => (n == null ? "" : n.toLocaleString("pt-BR", { style: "currency", currency: "BRL" }));
 
@@ -249,6 +250,8 @@ export default function ViagemPage({ id, onVoltar, onAbrirCliente, onAbrirConver
   const [sinalPedidos, setSinalPedidos] = useState(0);
   const [addPass, setAddPass] = useState(false);
   const [maisAcoes, setMaisAcoes] = useState(false);
+  const [cancelando, setCancelando] = useState(false);
+  const [cancelouMsg, setCancelouMsg] = useState<string | null>(null);
   // o conferente (lib/problemas.ts): riscos + os trechos que a linha do tempo desenha
   const [analise, setAnalise] = useState<Analise | null>(null);
   const [aba, setAba] = useState<"dia" | "tipo">("dia");
@@ -404,6 +407,11 @@ export default function ViagemPage({ id, onVoltar, onAbrirCliente, onAbrirConver
   return (
     <div className="vf">
       <style>{CSS_PISCA}</style>
+      {/* 0433: cancelar venda — o mesmo processo de todas as áreas */}
+      <CancelarVendaModal aberto={cancelando} area="relacionamento" viagem={v.id} titulo="Cancelar a venda desta viagem"
+        onFechar={() => setCancelando(false)}
+        onFeito={(_r, msg) => { setCancelando(false); setCancelouMsg(msg); void carregar(); }} />
+      {cancelouMsg && <div className="mb-3"><Aviso tom="ok">{cancelouMsg}</Aviso></div>}
       <button onClick={onVoltar} className="vf-voltar">
         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d="M15 18l-6-6 6-6" /></svg>
         Viagens
@@ -461,6 +469,7 @@ export default function ViagemPage({ id, onVoltar, onAbrirCliente, onAbrirConver
               {/* arquivada (0184) volta pela função do banco: limpa o motivo e fica no histórico (só a gestão) */}
               {!ativa && (v.status !== "arquivada" || gestor) && <Botao onClick={() => void acao(() => (v.status === "arquivada" ? desarquivarViagens({ ids: [v.id] }) : salvarViagem(v.id, { status: "ativa" })))}>{v.status === "arquivada" ? "Desarquivar" : "Reativar"}</Botao>}
               {v.cliente_id && <Botao onClick={() => onAbrirCliente(v.cliente_id!)}>Abrir ficha do cliente</Botao>}
+              {ativa && <Botao variante="perigo" onClick={() => setCancelando(true)}>Cancelar venda</Botao>}
               {expedicaoComp && onAbrirExpedicao && <Botao onClick={() => onAbrirExpedicao(String(expedicaoComp.dados.expedicoes_id ?? expedicaoComp.id), (expedicaoComp.dados.tipo as string | null) ?? null)}>Abrir expedição</Botao>}
             </div>
             <div className="flex flex-wrap items-center gap-2 text-[13px]">

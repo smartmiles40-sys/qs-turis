@@ -37,6 +37,7 @@ const InscricoesDaViagem = lazy(() => import("../paginas/Inscricoes"));
 import { exportarPassageiros } from "./exportar";
 import { AdicionarExistente, ImportarPassageiros, NovoPassageiro } from "./Criar";
 import EditarPassageiro from "./EditarPassageiro";
+import CancelarVendaModal from "@/cancelamento/CancelarVendaModal";
 import PerfilPax from "./PerfilPax";
 import { GavetaProntidao } from "./Prontidao";
 import { FotoPax, SeloFidelidade, SeloProntidao, SeloSemFicha, SeloStatus, SeloTipo } from "./pecas";
@@ -70,6 +71,7 @@ export default function PainelPassageiros({ exp, sub, onMudou }: { exp: Expedica
   const [criar, setCriar] = useState<"novo" | "existente" | "importar" | null>(null);
   const [exportando, setExportando] = useState(false);
   const [sincronizando, setSincronizando] = useState(false);
+  const [cancelarPax, setCancelarPax] = useState<string | null>(null);
 
   const avisarRef = useRef(avisar);
   avisarRef.current = avisar;
@@ -316,7 +318,11 @@ export default function PainelPassageiros({ exp, sub, onMudou }: { exp: Expedica
         <td className="px-2 py-2">{celulaQuarto(p)}</td>
         <td className="px-2 py-2">
           <CelulaEscolha valor={p.status_reserva} opcoes={STATUS_RESERVA} rotulo="Status" render={(v) => <SeloStatus s={v ?? "Lead"} />}
-            onSalvar={async (v) => { await atualizarPassageiro(p.id, { status_reserva: v }); recarregar(); }} />
+            onSalvar={async (v) => {
+              // Cancelar é UM processo só (0433): passa pela janela de cancelamento.
+              if (v === "Cancelado" && p.status_reserva !== "Cancelado") { setCancelarPax(p.id); return; }
+              await atualizarPassageiro(p.id, { status_reserva: v }); recarregar();
+            }} />
         </td>
         <td className="px-2 py-2">
           {r ? <button onClick={() => irSub(`prontidao/${p.id}`)} title="Ver prontidão"><SeloProntidao p={r.prontidao} /></button> : <span style={{ color: "var(--ink3)" }}>—</span>}
@@ -485,6 +491,9 @@ export default function PainelPassageiros({ exp, sub, onMudou }: { exp: Expedica
         onFechar={() => setCriar(null)} onCriado={() => { recarregar(); }} />}
       {criar === "importar" && <ImportarPassageiros expId={exp.id} cpfsExistentes={cpfsExp} onFechar={() => setCriar(null)} onCriado={() => { recarregar(); carregarPessoas(); }} />}
 
+      <CancelarVendaModal aberto={!!cancelarPax} area="operacional" passageiros={cancelarPax ? [cancelarPax] : []}
+        onFechar={() => setCancelarPax(null)}
+        onFeito={(_r, msg) => { setCancelarPax(null); avisar(msg); recarregar(); }} />
       {modo === "pax" && alvo && (
         <EditarPassageiro key={alvo.id} exp={exp} pax={alvo} dados={dados} resultado={pront.get(alvo.id)} posicao={posicoes[alvo.id]} admin={admin}
           onFechar={() => irSub()} onMudou={recarregar} onPerfil={() => irSub(`pax/${alvo.id}/perfil`)}

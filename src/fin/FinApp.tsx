@@ -23,6 +23,7 @@ import { podeGerirTime } from "@/rel/equipe/permissao";
 import { FIN_CSS } from "./ui";
 import AtendimentosPage, { FaixaDoAtendimento } from "./atendimentos/AtendimentosPage";
 import { supabase } from "@/lib/supabase";
+import { contarCancelamentosAdecidir } from "@/cancelamento/api";
 import { bolinhaDaCentral, useContagemSolicitacoes } from "@/solicitacoes/useContagem";
 
 // Telas sob demanda (22/10, desempenho): a conversa do WhatsApp (a do Rel, com
@@ -34,6 +35,7 @@ const SolicitacoesPage = lazy(() => import("@/solicitacoes/SolicitacoesPage"));
 const EquipePage = lazy(() => import("@/rel/equipe/EquipePage"));
 const PagamentosPage = lazy(() => import("./pagamentos/PagamentosPage"));
 const ComissoesPage = lazy(() => import("./comissoes/ComissoesPage"));
+const CancelamentosPage = lazy(() => import("@/cancelamento/CancelamentosPage"));
 
 const PREFIXO = "fin";
 /** As telas do Financeiro. */
@@ -44,7 +46,7 @@ const PREFIXO = "fin";
 // 22/10: receber (Contas a receber — parcelas da venda consolidada pelo closer, 0175).
 // 22/10: pagamentos (pedidos de Pix, link, cartão e provisão dos outros setores, 0201).
 // 06/11: comissoes (SDRs e closers card a card, fechamento do mês, 0327).
-const TELAS = ["inicio", "atendimentos", "conversas", "solicitacoes", "receber", "pagamentos", "comissoes", "modelos", "equipe"] as const;
+const TELAS = ["inicio", "atendimentos", "conversas", "solicitacoes", "receber", "pagamentos", "comissoes", "cancelamentos", "modelos", "equipe"] as const;
 type Tela = (typeof TELAS)[number];
 interface Rota { tela: Tela; id?: string }
 
@@ -100,6 +102,14 @@ export default function FinApp() {
   const [rota, setRota] = useState<Rota>(lerRota);
   const [cont, setCont] = useState<Contagem>({ novos: 0, esperando: 0, atrasadas: 0, pagamentos: 0, parcelas: null });
   const [central, recontarCentral] = useContagemSolicitacoes("financeiro");
+  // 0433: cancelamentos com valor pago esperando a decisão do Financeiro
+  const [cancAdecidir, setCancAdecidir] = useState(0);
+  const contarCanc = useCallback(() => { void contarCancelamentosAdecidir().then(setCancAdecidir); }, []);
+  useEffect(() => {
+    contarCanc();
+    const t = setInterval(() => { if (!document.hidden) contarCanc(); }, 60_000);
+    return () => clearInterval(t);
+  }, [contarCanc]);
 
   // Bolinhas do menu: atendimentos sem dono e conversas esperando resposta.
   const contar = useCallback(async () => {
@@ -148,6 +158,7 @@ export default function FinApp() {
       { id: "receber", rotulo: "Contas a receber", badge: cont.atrasadas || undefined, alerta: true },
       { id: "pagamentos", rotulo: "Pedidos de pagamento", badge: cont.pagamentos || undefined },
       { id: "comissoes", rotulo: "Comissões" },
+      { id: "cancelamentos", rotulo: "Cancelamentos", badge: cancAdecidir || undefined, alerta: true },
     ] },
     { id: "gestao", rotulo: "Gestão", icone: ICONES_AREA.pedidos, itens: [
       { id: "solicitacoes", rotulo: "Solicitações", ...bolinhaDaCentral(central) },
@@ -181,6 +192,7 @@ export default function FinApp() {
           onAbrirId={(id) => ir(id ? { tela: "pagamentos", id } : { tela: "pagamentos" })} />
       )}
       {rota.tela === "comissoes" && <ComissoesPage />}
+      {rota.tela === "cancelamentos" && <CancelamentosPage area="financeiro" podeDecidir filtroInicial={cancAdecidir ? "a_decidir" : "todos"} onMudou={contarCanc} />}
       {rota.tela === "solicitacoes" && (
         <SolicitacoesPage setor="financeiro" abrirId={rota.id ?? null} onMudou={recontarCentral}
           onAbrirId={(id) => ir(id ? { tela: "solicitacoes", id } : { tela: "solicitacoes" })} />
