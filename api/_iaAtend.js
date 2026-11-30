@@ -188,7 +188,7 @@ export const FERRAMENTAS = [
     function: {
       name: 'listar_turmas',
       description: 'Turmas de expedição à venda agora, com datas e situação ("com vaga" ou "grupo fechado"), e os pacotes sem data fixa. Use antes de falar de qualquer data ou destino.',
-      parameters: { type: 'object', properties: { destino: { type: 'string', description: 'Filtro opcional, ex.: "Japão", "Islândia".' } } },
+      parameters: { type: 'object', properties: { destino: { type: 'string', description: 'Filtro opcional: destino ou região, ex.: "Japão", "Europa". Na dúvida, chame sem filtro.' } } },
     },
   },
   {
@@ -263,6 +263,17 @@ export const FERRAMENTAS = [
 
 const semAcento = (s) => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
 
+// Regi\u00e3o de cada destino \u2014 teste de 30/11: "tem viagem pra Europa?" e ela
+// respondeu que n\u00e3o, com It\u00e1lia e Turquia/Gr\u00e9cia \u00e0 venda.
+const REGIOES = [
+  [/italia|amalfi|turquia|grecia|islandia|portugal|espanha|franca|suica|europa/, 'Europa'],
+  [/japao|china|tailandia|vietna|india|asia|bali/, '\u00c1sia'],
+  [/egito|marrocos|africa|jordania|dubai/, '\u00c1frica e Oriente M\u00e9dio'],
+  [/peru|amazonia|atacama|patagonia|chile|argentina|bolivia|brasil|lencois/, 'Am\u00e9rica do Sul'],
+  [/cancun|xcaret|mexico|caribe|cuba/, 'M\u00e9xico e Caribe'],
+];
+const regiaoDe = (txt) => (REGIOES.find(([re]) => re.test(semAcento(txt))) || [])[1] || null;
+
 /**
  * Executa uma ferramenta. `ctx` = { modo: 'simulacao', estado, ficha, opcoes }
  * — o contexto é MUTADO aqui (ficha, estado, opções oferecidas) e quem chamou
@@ -278,13 +289,14 @@ export async function executarFerramenta(nome, args, ctx) {
       const filtro = semAcento(args?.destino);
       return {
         pacotes_sem_data_fixa: (pacotes || [])
-          .filter((p) => !filtro || semAcento(`${p.nome} ${p.local || ''} ${p.slug}`).includes(filtro))
-          .map((p) => ({ pacote: p.nome, onde: p.local || null, ficha: p.slug, como_funciona: 'Pacote com data escolhida pelo cliente (não é turma em grupo). Preço publicado na ficha.' })),
+          .filter((p) => !filtro || semAcento(`${p.nome} ${p.local || ''} ${p.slug} ${regiaoDe(`${p.nome} ${p.slug}`) || ''}`).includes(filtro))
+          .map((p) => ({ pacote: p.nome, onde: p.local || null, regiao: regiaoDe(`${p.nome} ${p.slug}`), ficha: p.slug, como_funciona: 'Pacote com data escolhida pelo cliente (não é turma em grupo). Preço publicado na ficha.' })),
         turmas: lista
-          .filter((t) => !filtro || semAcento(`${t.destino} ${t.nome}`).includes(filtro))
+          .filter((t) => !filtro || semAcento(`${t.destino} ${t.nome} ${regiaoDe(`${t.destino} ${t.nome} ${t.slug || ''}`) || ''}`).includes(filtro))
           .map((t) => ({
             turma: t.nome,
             destino: t.destino,
+            regiao: regiaoDe(`${t.destino} ${t.nome} ${t.slug || ''}`),
             embarque: BR(t.data_embarque),
             retorno: BR(t.data_retorno),
             situacao: t.vagas > 0 ? 'com vaga' : 'grupo fechado',
@@ -358,7 +370,7 @@ export async function executarFerramenta(nome, args, ctx) {
     case 'passar_para_sdr':
       ctx.estado = 'transferiu';
       ctx.desfecho = { tipo: 'transferiu', motivo: String(args?.motivo || '').slice(0, 300), resumo: String(args?.resumo || '').slice(0, 600) };
-      return { ok: true, proximo: 'Avise o cliente com naturalidade que vai continuar o atendimento pessoalmente (sem dizer que é outra pessoa) e encerre.' };
+      return { ok: true, proximo: 'Último balão: diga com naturalidade que já já responde com calma por aqui (você mesmo, sem dizer que é outra pessoa). Não faça mais perguntas e não diga que vai continuar agora.' };
     case 'encerrar':
       ctx.estado = 'encerrada';
       ctx.desfecho = { tipo: 'encerrada', motivo: String(args?.motivo || '').slice(0, 300), resumo: String(args?.resumo || '').slice(0, 600) };
@@ -373,9 +385,29 @@ export async function executarFerramenta(nome, args, ctx) {
 const VAZAMENTO = /\b(listar_turmas|ver_expedicao|salvar_ficha|ver_horarios|agendar_reuniao|passar_para_sdr|encerrar\(|tool_call|system prompt|as instruções|minhas instruções|we need to|the user|json)\b/i;
 const NUMERO_DE_VAGA = /\b(\d+|uma|duas|três|tres|poucas|últimas|ultimas)\s+(vagas?|lugares?)\b|\bvagas?\s+(restantes|sobrando)\b|\b(restam|sobraram|faltam)\s+\d+/i;
 
-export function limparBaloes(baloes) {
+const SAUDACAO = /^(ol[aá]|oi+e?|oie|opa|boa (tarde|noite)|bom dia)(?=[\s!,.?😊☺️]|$)[^\n]{0,30}$/iu;
+const APRESENTACAO = /^[^\n]{0,25}\b(sou|aqui [eé]) (o|a) [^\n]{1,30}\bse tu for\b[^\n]{0,40}$/i;
+
+/** Depois da 1ª resposta, tira "Oi, tudo bem? / Sou a X, da Se Tu For…" do começo
+ *  (teste de 30/11: ela se reapresentava em toda mensagem). */
+export function semReapresentar(baloes, avisos) {
+  const saida = [];
+  let cortou = false;
+  for (const [i, b] of baloes.entries()) {
+    if (i > 1) { saida.push(b); continue; }
+    const linhas = String(b).split('\n');
+    while (linhas.length && (SAUDACAO.test(linhas[0].trim()) || APRESENTACAO.test(linhas[0].trim()) || (cortou && !linhas[0].trim()))) { linhas.shift(); cortou = true; }
+    const t = linhas.join('\n').trim();
+    if (t) saida.push(t);
+  }
+  if (cortou) avisos.push('Tirei a reapresentação ("Oi, sou…"): ela só se apresenta na primeira mensagem.');
+  return saida.length ? saida : baloes;
+}
+
+export function limparBaloes(baloes, { jaFalou = false } = {}) {
   const avisos = [];
   const saida = [];
+  if (jaFalou) baloes = semReapresentar(baloes.map((b) => String(b || '').trim()).filter(Boolean), avisos);
   for (const b of baloes) {
     const t = String(b || '').trim();
     if (!t) continue;
@@ -437,7 +469,7 @@ export async function rodarAgente({ config, sdr, perfil, licoes, historico, ctx,
   const j = lerJson(final);
   let brutos = Array.isArray(j?.baloes) ? j.baloes : String(final || '').split(/\n{2,}/);
   if (!j && /^\s*\{/.test(String(final || ''))) brutos = [];
-  const { baloes, avisos } = limparBaloes(brutos);
+  const { baloes, avisos } = limparBaloes(brutos, { jaFalou: historico.some((h) => h.papel !== 'cliente') });
   if (!baloes.length) avisos.push('A IA não produziu resposta utilizável nesta vez.');
   return { baloes, ctx, chamadas, avisos, uso, ms: Date.now() - t0, prompt: sistema };
 }
