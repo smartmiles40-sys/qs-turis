@@ -123,3 +123,18 @@ export async function espelharCancelamentoNoBitrix(cancelamentoId: string): Prom
   if (!r.ok) return null;
   return { ok: !!j.ok, cartoes: Number(j.cartoes) || 0 };
 }
+
+/** 30/11: venda do Rel/Ops ligada a um cartão do closer → cartão vai pro Bitrix na hora. */
+export async function espelharVendaLigadaNoBitrix(vendaId: string): Promise<{ ok: boolean; mensagem: string | null } | null> {
+  if (!vendaId) return null;
+  const { data: { session } } = await supabase.auth.getSession();
+  if (!session) return null;
+  const r = await fetch("/api/closer?acao=espelhar-venda-ligada", {
+    method: "POST",
+    headers: { Authorization: `Bearer ${session.access_token}`, "Content-Type": "application/json" },
+    body: JSON.stringify({ acao: "espelhar-venda-ligada", vendaId }),
+  });
+  const j = (await r.json().catch(() => ({}))) as { ok?: boolean; mensagem?: string | null; error?: string };
+  if (!r.ok) return { ok: false, mensagem: j.error ?? null };
+  return { ok: !!j.ok, mensagem: j.mensagem ?? null };
+}

@@ -32,6 +32,9 @@
 //        → depois do "Cancelar venda" de qualquer área: os cartões das vendas
 //          CANCELADAS desse cancelamento vão pro Bitrix agora (quem cancelou ou
 //          a gestão; trava em api/_closerCancelamento.js).
+//   POST { acao: 'espelhar-venda-ligada', vendaId }  (30/11)
+//        → venda do Rel/Ops ligada a um cartão do closer: o cartão vai pro
+//          Bitrix na hora (quem subiu/vendeu ou a gestão).
 //
 // FAMÍLIA (0351, 09/11; sprint final 11/11): venda com mais de uma pessoa
 // (qs_venda_pessoas) → cada pessoa que não é o titular ganha um card FILHO já
@@ -85,7 +88,7 @@ import { getSupabaseUserId } from './_wa.js';
 import { NOME_ETAPA, emPreVenda, etapaParaColuna } from './_closerBitrixPlano.js';
 import { brl, espelharCartao } from './_closerEspelho.js';
 import { coordenaSetor } from './_coordena.js';
-import { espelharCancelamento } from './_closerCancelamento.js';
+import { espelharCancelamento, espelharVendaLigada } from './_closerCancelamento.js';
 import {
   apagarNoZapsign, arquivarAssinado, criarNoZapsign, gerarPdf, gravarNoCadastro, guardarPdf, hashDoCorpo, lerConfig, lerNoZapsign,
   linkDoPdf, montarPrevia, nomesDoArquivo, normalizarCampos, oQueFalta, statusDoDocumento, testarZapsign, urlDoApp,
@@ -823,6 +826,11 @@ async function handler(req, res) {
     if (acao === 'espelhar-cancelamento') {
       if (!bitrixConfigurado()) return res.status(503).json({ error: 'Falta BITRIX_WEBHOOK_BASE na Vercel.' });
       const r = await espelharCancelamento(String(body.cancelamentoId || ''), u, { rest, ehGestao, espelhar });
+      return res.status(r.status).json(r.body);
+    }
+    if (acao === 'espelhar-venda-ligada') {
+      if (!bitrixConfigurado()) return res.status(503).json({ error: 'Falta BITRIX_WEBHOOK_BASE na Vercel.' });
+      const r = await espelharVendaLigada(String(body.vendaId || ''), u, { rest, ehGestao, espelhar });
       return res.status(r.status).json(r.body);
     }
     if (acao.startsWith('contrato-') || acao === 'zapsign-testar') {

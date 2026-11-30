@@ -865,4 +865,32 @@ grant execute on function venda_resumo_do_lead(uuid) to authenticated;
 grant execute on function fin_vendas_reservadas() to authenticated;
 grant execute on function venda_carregar(uuid) to authenticated;
 
+-- Cartões do closer em aberto, por nome do lead (Rel/Ops ligam a venda a um cartão; o RLS só deixa o dono ler).
+create or replace function venda_cartoes_abertos(p_busca text)
+returns table(id uuid, nome text, closer text, etapa text)
+language plpgsql stable security definer
+set search_path = public
+as $$
+begin
+  if not (qs_is_manager() or rel_tem_acesso() or ops_tem_acesso()) then
+    raise exception 'sem-permissao';
+  end if;
+  if length(trim(coalesce(p_busca, ''))) < 3 then return; end if;
+  return query
+    select n.id,
+           coalesce(nullif(trim(l.full_name), ''), nullif(trim(concat_ws(' ', l.first_name, l.last_name)), ''), 'Sem nome')::text,
+           cu.name::text, n.etapa::text
+      from qs_closer_negocios n
+      join qs_leads l on l.id = n.lead_id
+      left join qs_users cu on cu.id = n.closer_id
+     where n.arquivado_em is null
+       and n.etapa not in ('perdido', 'venda_cancelada')
+       and (l.full_name ilike '%' || trim(p_busca) || '%'
+            or concat_ws(' ', l.first_name, l.last_name) ilike '%' || trim(p_busca) || '%')
+     order by n.created_at desc nulls last
+     limit 20;
+end $$;
+revoke all on function venda_cartoes_abertos(text) from public, anon;
+grant execute on function venda_cartoes_abertos(text) to authenticated;
+
 notify pgrst, 'reload schema';

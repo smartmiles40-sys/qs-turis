@@ -47,3 +47,25 @@ export async function espelharCancelamento(cancelamentoId, u, deps) {
   }
   return { status: 200, body: { ok: resultados.every((x) => x.ok), cartoes: resultados.length, resultados } };
 }
+
+/**
+ * 30/11: venda subida pelo Rel/Ops LIGADA a um cartão do closer → o cartão vai
+ * pro Bitrix na hora (o 'espelhar' normal recusa quem não é o closer dono).
+ * Trava: a venda tem de ter cartão, ser de origem rel/ops e quem chama ter
+ * subido/vendido a venda (ou ser gestão).
+ */
+export async function espelharVendaLigada(vendaId, u, deps) {
+  const { rest, ehGestao } = deps;
+  if (!UUID_RE.test(String(vendaId || ''))) return { status: 400, body: { error: 'Venda inválida.' } };
+  const v = (await rest(`qs_vendas?select=id,origem,negocio_id,criado_por,vendedor_id,estado&id=eq.${vendaId}&limit=1`))?.[0];
+  if (!v) return { status: 404, body: { error: 'Venda não encontrada.' } };
+  if (!v.negocio_id) return { status: 200, body: { ok: true, cartoes: 0 } };
+  if (!['rel', 'ops'].includes(v.origem)) return { status: 403, body: { error: 'Venda do closer vai pelo botão do cartão.' } };
+  if (!(v.criado_por === u?.id || v.vendedor_id === u?.id || ehGestao(u))) return { status: 403, body: { error: 'Só quem subiu a venda (ou a gestão) reenvia ao Bitrix.' } };
+  try {
+    const x = await deps.espelhar(v.negocio_id, null);
+    return { status: 200, body: { ok: !!x?.body?.ok, cartoes: 1, mensagem: x?.body?.mensagem ?? x?.body?.error ?? null } };
+  } catch (e) {
+    return { status: 200, body: { ok: false, cartoes: 1, mensagem: e?.message || 'falhou' } };
+  }
+}

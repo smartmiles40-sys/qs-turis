@@ -39,6 +39,7 @@
 //
 // Análise pós-venda (0230): ver src/venda/analise.ts e docs/ANALISE-POS-VENDA.md.
 // -----------------------------------------------------------------------------
+import { espelharVendaLigadaNoBitrix } from "@/venda/apiExtra";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Stepper } from "@/components/ui";
 import { Aviso, Botao, Campo, Entrada, Etiqueta, Modal } from "@/rel/ui";
@@ -757,9 +758,10 @@ export default function SubirVenda({ origem, aberto, onFechar, onSalvo, negocio,
    * então AQUI não chama: o banco (0437) marca o cartão como "pendente" e o cron/endpoint leva
    * pro Bitrix. TODO(junção): quando o endpoint aceitar Rel/Ops, chamar espelharNoBitrix(cartaoLigado.id) aqui.
    */
-  async function espelharLigado(): Promise<string> {
+  async function espelharLigado(id: string): Promise<string> {
     if (ehCloser || !cartaoLigado) return "";
-    return " O cartão do closer ligado vai pro Bitrix sozinho em alguns minutos.";
+    const b = await espelharVendaLigadaNoBitrix(id).catch(() => null);
+    return b?.ok ? " O cartão do closer ligado foi atualizado no Bitrix." : ` Bitrix não atualizou agora${b?.mensagem ? ` (${b.mensagem})` : ""}; ele tenta de novo sozinho.`;
   }
 
   async function executar(acao: Acao) {
@@ -851,7 +853,7 @@ A regra é subir a venda com a maior parte já emitida. Consolidar mesmo assim? 
         if (ehCloser) {
           const b = await espelharNoBitrix(negocio!.id).catch((err: Error) => ({ ok: false, status: "erro", mensagem: err.message }));
           if (b && !b.ok && b.status === "erro") bx = ` Gravado no QS, mas o Bitrix recusou: ${b.mensagem ?? "sem motivo"}. Use "Tentar agora" no cartão (o QS também tenta sozinho).`;
-        } else bx = await espelharLigado();
+        } else bx = await espelharLigado(r.venda_id);
         const an = await guardarAnalise(r.venda_id);
         if (!reconsolidar) celebrarNatal(); // Clima de Natal: chuva de estrelinhas (no-op fora de dezembro)
         // 0425: avisos que não barram (ex.: item sem valor entrou como incluso R$ 0).
@@ -866,7 +868,7 @@ A regra é subir a venda com a maior parte já emitida. Consolidar mesmo assim? 
       }
 
       const an = acao === "reservar" || consolidada ? await guardarAnalise(r.venda_id) : "";
-      const bxl = acao === "reservar" ? await espelharLigado() : "";
+      const bxl = acao === "reservar" ? await espelharLigado(r.venda_id) : "";
       if (acao === "reservar") celebrarNatal(); // reservou a vaga = virou venda
       // Salvar/Reservar NÃO bloqueiam por IATA: só avisam (o Consolidar bloqueia).
       const semIata = problemasIata.length ? ` Atenção: ${problemasIata.length} pendência(s) no aéreo (código IATA dos aeroportos) — corrija antes de consolidar.` : "";
