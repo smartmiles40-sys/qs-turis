@@ -1,0 +1,49 @@
+// api/_closerCancelamento.js
+// -----------------------------------------------------------------------------
+// 30/11 (Subir venda, frente C): depois do "Cancelar venda" (venda_cancelamento,
+// 0433) feito por QUALQUER área, o card do closer sai do Dashboard NA HORA — sem
+// esperar o cron (que está desligado: CLOSER_CRON_BITRIX_LIGADO).
+//
+// O botão do Rel/Ops/Fin não é dono do cartão, então o 'espelhar' normal (que
+// exige closer dono ou gestão) recusaria. Aqui a trava é outra: o cancelamento
+// TEM de existir em qs_cancelamentos, ter sido feito por quem chama (ou a gestão
+// do Comercial pede) e cada cartão só é enviado se a venda dele estiver mesmo
+// CANCELADA no banco. O envio em si é o mesmo espelharCartao (u = null, igual ao
+// cron): leva o estado do QS pro Bitrix, nada além disso.
+// -----------------------------------------------------------------------------
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/**
+ * Os cartões do closer a reenviar por causa de um cancelamento.
+ *   deps = { rest, ehGestao(u) }
+ * Devolve { status, body } em caso de recusa, ou { negocios: string[] }.
+ */
+export async function cartoesDoCancelamento(cancelamentoId, u, deps) {
+  const { rest, ehGestao } = deps;
+  if (!UUID_RE.test(String(cancelamentoId || ''))) return { status: 400, body: { error: 'Cancelamento inválido.' } };
+  const c = (await rest(`qs_cancelamentos?select=id,criado_por,venda_ids&id=eq.${cancelamentoId}&limit=1`))?.[0];
+  if (!c) return { status: 404, body: { error: 'Cancelamento não encontrado.' } };
+  if (!(c.criado_por === u?.id || ehGestao(u))) return { status: 403, body: { error: 'Só quem cancelou (ou a gestão) reenvia ao Bitrix.' } };
+  const vendas = (Array.isArray(c.venda_ids) ? c.venda_ids : []).filter((x) => UUID_RE.test(String(x)));
+  if (!vendas.length) return { negocios: [] };
+  const linhas = await rest(`qs_vendas?select=negocio_id,estado&id=in.(${vendas.join(',')})&negocio_id=not.is.null`);
+  const negocios = [...new Set((linhas || []).filter((v) => v.estado === 'cancelada' && v.negocio_id).map((v) => v.negocio_id))];
+  return { negocios };
+}
+
+/** Envia cada cartão (best-effort: erro num não derruba os outros). */
+export async function espelharCancelamento(cancelamentoId, u, deps) {
+  const r = await cartoesDoCancelamento(cancelamentoId, u, deps);
+  if (!r.negocios) return r;
+  const resultados = [];
+  for (const id of r.negocios) {
+    try {
+      const x = await deps.espelhar(id, null);
+      resultados.push({ negocioId: id, ok: !!x?.body?.ok, status: x?.body?.status ?? null, mensagem: x?.body?.mensagem ?? x?.body?.error ?? null });
+    } catch (e) {
+      resultados.push({ negocioId: id, ok: false, status: 'erro', mensagem: e?.message || 'falhou' });
+    }
+  }
+  return { status: 200, body: { ok: resultados.every((x) => x.ok), cartoes: resultados.length, resultados } };
+}
