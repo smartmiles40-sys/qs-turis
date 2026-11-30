@@ -30,13 +30,15 @@ export default function DadosDoViajante({ v, viajantes, nomeComprador, dataViage
   const falta = faltaDoViajante(v);
   const adultos = viajantes.filter((x) => x.chave !== v.chave && !x.comprador && menorDeIdade(x.nascimento, dataViagem) !== true && x.nome.trim());
   return (
-    <details className="sm:col-span-2 rounded-lg px-3 py-2" style={{ border: "1px dashed var(--line)" }} open={!!menor}>
-      <summary className="text-[12.5px] font-semibold cursor-pointer" style={{ color: "var(--ink2)" }}>
+    // 12/11 (Bruno: "muita coisa escondida… quero deixar tudo na cara"): sempre aberto, sem "(opcional)".
+    <div className="sm:col-span-2 rounded-lg px-3 py-2" style={{ border: `1px solid ${falta.length ? "var(--err-ink)" : "var(--line)"}` }}>
+      <p className="text-[12.5px] font-semibold" style={{ color: "var(--ink2)" }}>
         Dados pro contrato e pro Operacional (CPF e nascimento: obrigatórios pra fechar a venda)
         <span className="font-normal" style={{ color: falta.length ? "var(--err-ink)" : "var(--ink3)" }}>
           {" — "}{falta.length ? `falta: ${falta.join(", ")}` : "completo"}
         </span>
-      </summary>
+      </p>
+      <p className="text-[11.5px]" style={{ color: "var(--ink3)" }}>Passaporte e validade: no cartão, em "Quem vai — dados de todos".</p>
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 mt-2">
         {!semVinculo && (
           <Campo rotulo={`É o quê de ${nomeComprador || "quem comprou"}?`}>
@@ -63,6 +65,6 @@ export default function DadosDoViajante({ v, viajantes, nomeComprador, dataViage
           </div>
         )}
       </div>
-    </details>
+    </div>
   );
 }

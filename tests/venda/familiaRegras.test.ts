@@ -25,6 +25,30 @@ test("faltas: CPF, nascimento, vínculo (acompanhante) e contato (titular)", () 
   assert.deepEqual(R.faltasDaPessoa(p()), []);
 });
 
+test("0362: viagem internacional pede passaporte + validade (vencido conta); nacional não", () => {
+  const hoje = "2026-11-12";
+  assert.deepEqual(R.faltasDaPessoa(p({ passaporte: null, passaporte_validade: null }), true, hoje), ["passaporte"]);
+  assert.deepEqual(R.faltasDaPessoa(p({ passaporte: "AB123456", passaporte_validade: null }), true, hoje), ["validade do passaporte"]);
+  assert.deepEqual(R.faltasDaPessoa(p({ passaporte: "AB123456", passaporte_validade: "2026-01-01" }), true, hoje), ["passaporte vencido"]);
+  assert.deepEqual(R.faltasDaPessoa(p({ passaporte: "AB123456", passaporte_validade: "2030-01-01" }), true, hoje), []);
+  assert.deepEqual(R.faltasDaPessoa(p({ passaporte: null }), false, hoje), []);
+  // Banco sem a 0362 (campo ausente): não inventa falta.
+  assert.deepEqual(R.faltasDaPessoa(p(), true, hoje), []);
+  const f = { internacional: true, pessoas: [p({ comprador: true, menor: false, telefone: "5511999990000", passaporte: "X1234567", passaporte_validade: "2030-01-01" }), p({ passaporte: "" })] };
+  assert.equal(R.resumoFamilia(f).incompletas, 1);
+});
+
+test("0362: destino nacional × internacional (mesma regra do banco) e a mensagem do passaporte", () => {
+  for (const d of ["Amazônia", "Brasil (Amazônia)", "Pantanal", "Lençóis Maranhenses"]) assert.equal(R.destinoNacional(d), true, d);
+  for (const d of ["Tailândia", "Islândia", "Japão e China", "Roma · Paris · Londres", null]) assert.equal(R.destinoNacional(d), false, String(d));
+  const f = { pessoas: [p({ nome: "Ana", passaporte: null }), p({ nome: "Bia", passaporte: "X1234567", passaporte_validade: "2020-01-01" }), p({ nome: "Caio", passaporte: "X1", passaporte_validade: "2030-01-01" })] };
+  assert.deepEqual(R.faltasDePassaporte(f, true, "2026-11-12"), [
+    'Ana: falta o passaporte (viagem internacional) — preencha em "Quem vai" no cartão.',
+    'Bia: passaporte vencido — preencha em "Quem vai" no cartão.',
+  ]);
+  assert.deepEqual(R.faltasDePassaporte(f, false), []);
+});
+
 test("valor do titular = total − filhos (mesma conta do card pai no Bitrix)", () => {
   const f = { valor_total: 30000, pessoas: [p({ comprador: true, valor: 10000 }), p({ valor: 12000 }), p({ valor: 8000 }), p({ valor: 5000, removida_em: "x" })] };
   assert.equal(R.valorDoTitular(f), 10000);

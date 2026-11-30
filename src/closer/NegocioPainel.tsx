@@ -195,6 +195,11 @@ export default function NegocioPainel({ id, onVoltar, links }: { id: string; onV
 
       <div className="grid grid-cols-1 lg:grid-cols-[1fr_360px] gap-4 items-start">
         <div className="space-y-4">
+          {/* ── 12/11: QUEM VAI = a base comum do cartão, aberta e no topo (0351 → dados de todos à vista) ── */}
+          <FamiliaDaVenda negocioId={n.id} leadId={n.lead_id} versao={versaoAnexos} nomeTitular={nome} podeEditar={!encerrado && !consolidada}
+            onMudou={(r) => { setAviso({ tom: r.tom, t: r.t }); setVersaoFamilia((v) => v + 1); void carregar(); }}
+            onDadosMudaram={() => setVersaoFamilia((v) => v + 1)} />
+
           {/* ── 1. A venda (0207): itens por tipo; salvar já marca como venda ── */}
           {!encerrado && (
             <Bloco titulo={vendaRegistrada ? "A venda" : "1. Registrar a venda"}
@@ -244,10 +249,6 @@ export default function NegocioPainel({ id, onVoltar, links }: { id: string; onV
               )}
             </Bloco>
           )}
-
-          {/* ── 0351: a PASTA — quem vai nesta venda (família), com o card de cada um no Bitrix ── */}
-          <FamiliaDaVenda negocioId={n.id} versao={versaoAnexos} nomeTitular={nome} podeEditar={!encerrado && !consolidada}
-            onMudou={(r) => { setAviso({ tom: r.tom, t: r.t }); setVersaoFamilia((v) => v + 1); void carregar(); }} />
 
           {/* ── 2. Fechar: pagamento e contrato (ficha de fechamento) ── */}
           {(vendaRegistrada || encerrado) && (

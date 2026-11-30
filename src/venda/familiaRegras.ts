@@ -21,6 +21,9 @@ export interface PessoaFamilia {
   nascimento: string | null;
   telefone: string | null;
   email: string | null;
+  /** 0362: da ficha única (rel_clientes). Ausente = banco ainda sem a 0362. */
+  passaporte?: string | null;
+  passaporte_validade?: string | null;
   idade: number | null;
   menor: boolean | null;
   responsavel_cliente_id?: string | null;
@@ -43,6 +46,8 @@ export interface FamiliaDaVenda {
   venda_id: string;
   valor_total: number | null;
   data_ref: string | null;
+  /** 0362: a venda tem expedição fora do Brasil → passaporte obrigatório pra consolidar. */
+  internacional?: boolean;
   pessoas: PessoaFamilia[];
 }
 
@@ -60,14 +65,44 @@ export const ativas = (ps: PessoaFamilia[] | null | undefined) => (ps ?? []).fil
 /** É família quando tem mais de uma pessoa na venda (quem saiu não conta). */
 export const ehFamilia = (f: Pick<FamiliaDaVenda, "pessoas"> | null | undefined) => ativas(f?.pessoas).length > 1;
 
-/** O que falta na ficha da pessoa pro Operacional e pro contrato. */
-export function faltasDaPessoa(p: Pick<PessoaFamilia, "comprador" | "cpf" | "nascimento" | "vinculo" | "telefone" | "email">): string[] {
+/**
+ * O que falta na ficha da pessoa pro Operacional e pro contrato.
+ * 0362 (12/11): viagem internacional também pede passaporte + validade (e vencido conta como falta).
+ * Só confere o passaporte quando o banco já manda o campo ("passaporte" in p).
+ */
+export function faltasDaPessoa(
+  p: Pick<PessoaFamilia, "comprador" | "cpf" | "nascimento" | "vinculo" | "telefone" | "email"> & Partial<Pick<PessoaFamilia, "passaporte" | "passaporte_validade">>,
+  internacional = false,
+  hoje: string = new Date().toISOString().slice(0, 10),
+): string[] {
   const f: string[] = [];
   if (!String(p.cpf ?? "").replace(/\D/g, "")) f.push("CPF");
   if (!p.nascimento) f.push("nascimento");
   if (!p.comprador && !p.vinculo) f.push("vínculo");
   if (p.comprador && !p.telefone && !p.email) f.push("contato");
+  if (internacional && "passaporte" in p) {
+    if (!String(p.passaporte ?? "").trim()) f.push("passaporte");
+    else if (!p.passaporte_validade) f.push("validade do passaporte");
+    else if (p.passaporte_validade.slice(0, 10) < hoje) f.push("passaporte vencido");
+  }
   return f;
+}
+
+/**
+ * Destino no Brasil? (mesma regra do banco: _destino_nacional, 0362). Fora disso,
+ * a expedição é internacional e o passaporte vira obrigatório pra consolidar.
+ */
+export function destinoNacional(texto: string | null | undefined): boolean {
+  const t = String(texto ?? "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
+  return /(brasil|amazon|pantanal|noronha|jalapao|chapada|lencois|bonito|gramado|nordeste|bahia|rio de janeiro|foz do iguacu|serra gaucha|manaus|alter do chao)/.test(t);
+}
+
+/** "Fulano: falta o passaporte" — só o que é do passaporte (o resto a tela já confere). */
+export function faltasDePassaporte(f: Pick<FamiliaDaVenda, "pessoas">, internacional: boolean, hoje?: string): string[] {
+  if (!internacional) return [];
+  return ativas(f.pessoas).flatMap((p) =>
+    faltasDaPessoa(p, true, hoje).filter((x) => x.includes("passaporte"))
+      .map((x) => `${(p.nome ?? "Pessoa sem nome").trim()}: ${x === "passaporte vencido" ? "passaporte vencido" : `falta ${x === "passaporte" ? "o passaporte (viagem internacional)" : "a validade do passaporte"}`} — preencha em "Quem vai" no cartão.`));
 }
 
 /** Valor do titular = card PAI no Bitrix: total − filhos com valor (null = não separado: o total fica no titular). */
@@ -112,10 +147,10 @@ export function resumoContratosFamilia(f: Pick<FamiliaDaVenda, "pessoas"> | null
 }
 
 /** "Família · 4 pessoas" + quantos menores e quantas fichas incompletas. */
-export function resumoFamilia(f: Pick<FamiliaDaVenda, "pessoas"> | null | undefined): { n: number; menores: number; incompletas: number; texto: string } {
+export function resumoFamilia(f: (Pick<FamiliaDaVenda, "pessoas"> & Partial<Pick<FamiliaDaVenda, "internacional">>) | null | undefined): { n: number; menores: number; incompletas: number; texto: string } {
   const ps = ativas(f?.pessoas);
   const menores = ps.filter((p) => p.menor).length;
-  const incompletas = ps.filter((p) => faltasDaPessoa(p).length > 0).length;
+  const incompletas = ps.filter((p) => faltasDaPessoa(p, !!f?.internacional).length > 0).length;
   return { n: ps.length, menores, incompletas, texto: `Família · ${ps.length} pessoa${ps.length === 1 ? "" : "s"}` };
 }
 

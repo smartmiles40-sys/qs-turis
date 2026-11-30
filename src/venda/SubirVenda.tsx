@@ -62,6 +62,7 @@ import {
 } from "./vendaFinal";
 import QuemViaja from "./QuemViaja";
 import { familiaDoNegocio } from "./familia";
+import { destinoNacional, faltasDePassaporte } from "./familiaRegras";
 import DadosDaPessoaNaVenda from "./DadosDaPessoaNaVenda";
 import BlocoExpedicao from "./BlocoExpedicao";
 import CampoDoTipo from "./CampoDoTipo";
@@ -648,6 +649,17 @@ export default function SubirVenda({ origem, aberto, onFechar, onSalvo, negocio,
             trechos: precisaDeTrechos(i) ? lerTrechos(i.dados) : null,
           })),
         });
+        // 0362 (12/11): viagem internacional → passaporte + validade de todos (editados no cartão, em "Quem vai").
+        // Conferido AQUI, antes de gravar: senão o "Consolidar" reservava a vaga e só o banco barrava.
+        if (ehCloser && negocio) {
+          const fam = await familiaDoNegocio(negocio.id).catch(() => null);
+          const expDeFora = itens.some((i) => {
+            if (i.tipo !== "expedicao" || !i.dados.expedicao_id) return false;
+            const e = expedicoes?.find((x) => x.id === i.dados.expedicao_id);
+            return e ? !destinoNacional(e.destino || e.nome) : false;
+          });
+          if (fam) f.push(...faltasDePassaporte(fam, !!fam.internacional || expDeFora));
+        }
         if (f.length) { setFaltas(f); irPara(primeiroPassoDasFaltas(f)); return; }
         // 26/11 (Bruno): "tem que subir com a maior parte emitida". O que só abre depois
         // (regra de emissão, ex. trem-bala) não conta contra; o resto que ficou pra

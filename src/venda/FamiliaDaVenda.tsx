@@ -1,35 +1,46 @@
 // src/venda/FamiliaDaVenda.tsx
 // -----------------------------------------------------------------------------
-// "FAMÍLIA / QUEM VAI" — a PASTA do cartão (0351, Bruno 09/11/2026).
-//   "Não se cria outro card da família": o cartão do closer mostra todos que
-//   vão na venda, cada um com vínculo, idade (menor em destaque + quem assina),
-//   CPF/nascimento faltando (em vermelho), valor, aéreo, o card dele no Bitrix
-//   (criado / a criar / erro) e a situação do contrato (Fase 3).
-// Lê venda_familia (0351).
-// Sprint final (11/11): o bloco "Quem vai" aparece SEMPRE no cartão (mesmo sem
-// venda ainda) e edita ali mesmo (EditarQuemVai → venda_familia_salvar → espelhar
-// no Bitrix). Quem vai junto pode ser cadastrado ainda em negociação.
+// "QUEM VAI" — a BASE COMUM do cartão (0351 → 12/11/2026).
+//   Bruno 12/11: "tem muita coisa escondida… quero deixar tudo na cara do pessoal"
+//   e "tudo independente… realmente fácil fazer qualquer alteração… facilitar o
+//   preenchimento dos setores".
+//   → Cada pessoa da venda aparece ABERTA, com a ficha única dela (rel_clientes)
+//     editável ali mesmo: nome, nascimento, CPF, PASSAPORTE + validade, e-mail,
+//     telefone (o titular também com endereço, que vai pro contrato). O que falta
+//     fica em vermelho. Salvar grava na ficha única → vale pro contrato, pro
+//     Operacional, pro Financeiro e pro Relacionamento (ninguém copia dado).
+//   → Viagem internacional (0362): passaporte e validade contam como falta.
+//   → Entrar/sair alguém e o vínculo: "Adicionar ou tirar pessoas" (EditarQuemVai →
+//     venda_familia_salvar → card filho no Bitrix).
+// Sem venda ainda: o titular aparece pela ficha do lead (CadastroDoLead).
+// Lê venda_familia (0351/0358/0362).
 // -----------------------------------------------------------------------------
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import EditarQuemVai from "./EditarQuemVai";
 import { Aviso, Botao, Etiqueta } from "@/rel/ui";
 import { brl, dataBr } from "@/closer/lib";
+import CadastroPessoa from "@/clientes/cadastro/CadastroPessoa";
+import CadastroDoLead from "@/clientes/cadastro/CadastroDoLead";
 import { familiaDoNegocio } from "./familia";
 import {
   ativas, faltasDaPessoa, resumoFamilia, rotuloVinculo, situacaoBitrix, situacaoContrato, valorDoTitular,
   type FamiliaDaVenda as Familia, type PessoaFamilia,
 } from "./familiaRegras";
 
-export default function FamiliaDaVenda({ negocioId, versao = 0, nomeTitular = "", podeEditar = false, onMudou }: {
+export default function FamiliaDaVenda({ negocioId, leadId, versao = 0, nomeTitular = "", podeEditar = false, onMudou, onDadosMudaram }: {
   negocioId: string;
+  /** Lead do cartão: sem venda ainda, o titular aparece pela ficha do lead. */
+  leadId?: string | null;
   /** Muda depois de salvar a venda → relê. */
   versao?: number;
   /** Nome do cliente do cartão (o titular). */
   nomeTitular?: string;
-  /** Cartão aberto (não perdido/cancelado): mostra "Editar quem vai". */
+  /** Cartão aberto (não perdido/cancelado/consolidado): entra/sai gente. */
   podeEditar?: boolean;
   /** Depois de salvar quem vai: a mensagem pro aviso do cartão. */
   onMudou?: (r: { tom: "ok" | "aviso"; t: string }) => void;
+  /** Alguém salvou dados de uma pessoa (contrato e afins relêem). */
+  onDadosMudaram?: () => void;
 }) {
   const [f, setF] = useState<Familia | null | undefined>(undefined);
   const [erro, setErro] = useState<string | null>(null);
@@ -45,21 +56,41 @@ export default function FamiliaDaVenda({ negocioId, versao = 0, nomeTitular = ""
     <EditarQuemVai negocioId={negocioId} titular={nomeTitular} pessoas={f?.pessoas ?? []} onFechar={() => setEditando(false)}
       onSalvo={(r) => { setEditando(false); setRel((n) => n + 1); onMudou?.(r); }} />
   );
+  const cabecalho = (extra?: ReactNode) => (
+    <div className="flex flex-wrap items-center gap-2 mb-1">
+      <h2 className="text-[15px] font-bold flex-1" style={{ color: "var(--ink)" }}>👨‍👩‍👧 Quem vai — dados de todos</h2>
+      {extra}
+      {podeEditar && <Botao variante="secundario" onClick={() => setEditando(true)}>Adicionar ou tirar pessoas</Botao>}
+    </div>
+  );
+  const explica = (
+    <p className="text-[12.5px] mb-3" style={{ color: "var(--ink2)" }}>
+      Preencha aqui <b>uma vez</b>: vale pro contrato, pro Operacional, pro Financeiro e pro Relacionamento. O que está em vermelho falta.
+    </p>
+  );
+
   if (f === undefined) return null;
-  if (erro) return <section className="rel-card p-4"><Aviso tom="erro">Família: {erro}</Aviso></section>;
+  if (erro) return <section className="rel-card p-4"><Aviso tom="erro">Quem vai: {erro}</Aviso></section>;
   if (!f) {
-    // Sem venda ainda: o closer já pode dizer quem vai (a venda nasce em "negociação").
-    if (!podeEditar) return null;
+    // Sem venda ainda: o titular pela ficha do lead; o closer já pode dizer quem vai junto.
     return (
       <section className="rel-card p-4">
-        <div className="flex flex-wrap items-center gap-2 mb-1">
-          <h2 className="text-[14px] font-bold flex-1" style={{ color: "var(--ink)" }}>👨‍👩‍👧 Quem vai</h2>
-          <Botao variante="fantasma" onClick={() => setEditando(true)}>+ Adicionar quem vai</Botao>
-        </div>
-        <p className="text-[12.5px]" style={{ color: "var(--ink3)" }}>
-          Vai mais alguém além de {nomeTitular || "o cliente"} (cônjuge, filhos, amigos)? Cadastre já, mesmo em negociação: cada pessoa ganha o
-          card dela no Bitrix (ligado a este) e os dados vêm prontos no Subir venda e no contrato.
-        </p>
+        {cabecalho()}
+        {explica}
+        {leadId && (
+          <div className="rounded-xl p-3" style={{ border: "1px solid var(--line)" }}>
+            <div className="flex flex-wrap items-center gap-2 mb-2">
+              <span className="text-[14px] font-bold flex-1" style={{ color: "var(--ink)" }}>{nomeTitular || "Cliente"}</span>
+              <Etiqueta tom="rel">Titular</Etiqueta>
+            </div>
+            <CadastroDoLead leadId={leadId} modo="inline" secoes={["dados", "endereco"]} onMudou={onDadosMudaram} />
+          </div>
+        )}
+        {podeEditar && (
+          <p className="text-[12.5px] mt-2" style={{ color: "var(--ink3)" }}>
+            Vai mais alguém (cônjuge, filhos, amigos)? "Adicionar ou tirar pessoas" — cada um ganha o card dele no Bitrix, ligado a este.
+          </p>
+        )}
         {editor}
       </section>
     );
@@ -69,24 +100,24 @@ export default function FamiliaDaVenda({ negocioId, versao = 0, nomeTitular = ""
   const saiu = f.pessoas.filter((p) => p.removida_em);
   const r = resumoFamilia(f);
   const titular = valorDoTitular(f);
+  const internacional = !!f.internacional;
   return (
     <section className="rel-card p-4">
-      <div className="flex flex-wrap items-center gap-2 mb-2">
-        <h2 className="text-[14px] font-bold flex-1" style={{ color: "var(--ink)" }}>
-          👨‍👩‍👧 {pessoas.length > 1 ? r.texto : "Quem vai"}
-        </h2>
+      {cabecalho(<>
+        {pessoas.length > 1 && <Etiqueta>{r.texto}</Etiqueta>}
+        {internacional && <Etiqueta tom="aviso">Viagem internacional: passaporte obrigatório</Etiqueta>}
         {r.menores > 0 && <Etiqueta tom="aviso">{r.menores} menor{r.menores > 1 ? "es" : ""}</Etiqueta>}
-        {r.incompletas > 0 && <Etiqueta tom="erro">{r.incompletas} ficha{r.incompletas > 1 ? "s" : ""} incompleta{r.incompletas > 1 ? "s" : ""}</Etiqueta>}
-        {podeEditar && <Botao variante="fantasma" onClick={() => setEditando(true)}>Editar quem vai</Botao>}
-      </div>
-      {pessoas.length <= 1 && (
-        <p className="text-[12.5px] mb-2" style={{ color: "var(--ink3)" }}>
-          Só o titular nesta venda. Vai mais alguém? Em "Editar quem vai", coloque cada pessoa com o vínculo — ela ganha o card
-          dela no Bitrix (ligado a este) e os dados chegam no Operacional.
-        </p>
-      )}
-      <ul className="space-y-2">
-        {pessoas.map((p) => <LinhaPessoa key={p.id} p={p} valorTitular={p.comprador ? titular ?? f.valor_total : null} />)}
+        {r.incompletas > 0
+          ? <Etiqueta tom="erro">{r.incompletas} com dado faltando</Etiqueta>
+          : <Etiqueta tom="rel">Todos completos</Etiqueta>}
+      </>)}
+      {explica}
+      <ul className="space-y-3">
+        {pessoas.map((p) => (
+          <PessoaAberta key={p.id} p={p} internacional={internacional} dataViagem={f.data_ref}
+            valor={p.comprador ? titular ?? f.valor_total : p.valor}
+            onSalvou={() => { setRel((n) => n + 1); onDadosMudaram?.(); }} />
+        ))}
       </ul>
       {pessoas.length > 1 && titular != null && (
         <p className="text-[12px] mt-2" style={{ color: "var(--ink3)" }}>
@@ -112,34 +143,34 @@ export default function FamiliaDaVenda({ negocioId, versao = 0, nomeTitular = ""
   );
 }
 
-function LinhaPessoa({ p, valorTitular }: { p: PessoaFamilia; valorTitular: number | null }) {
-  const faltas = faltasDaPessoa(p);
+/** Uma pessoa da venda, aberta: quem é (vínculo, menor, valor, Bitrix, contrato) + a ficha dela editável. */
+function PessoaAberta({ p, internacional, dataViagem, valor, onSalvou }: {
+  p: PessoaFamilia; internacional: boolean; dataViagem: string | null; valor: number | null; onSalvou: () => void;
+}) {
+  const faltas = faltasDaPessoa(p, internacional);
   const b = situacaoBitrix(p);
-  const valor = p.comprador ? valorTitular : p.valor;
-  const vermelho = { color: "var(--err-ink)", fontWeight: 600 } as const;
   return (
-    <li className="rounded-lg p-2.5" style={{ background: "var(--card2)", border: p.menor ? "1px solid var(--aviso, #d97706)" : "1px solid transparent" }}>
+    <li className="rounded-xl p-3" style={{ border: `1px solid ${faltas.length ? "var(--err-ink)" : p.menor ? "var(--aviso, #d97706)" : "var(--line)"}` }}>
       <div className="flex flex-wrap items-center gap-2">
-        <span className="text-[13.5px] font-semibold flex-1 min-w-[160px]" style={{ color: "var(--ink)" }}>{p.nome ?? "Sem nome"}</span>
+        <span className="text-[14px] font-bold flex-1 min-w-[160px]" style={{ color: "var(--ink)" }}>{p.nome ?? "Sem nome"}</span>
         <Etiqueta tom={p.comprador ? "rel" : "neutro"}>{rotuloVinculo(p)}</Etiqueta>
         {p.menor && <Etiqueta tom="aviso">Menor{p.idade != null ? ` · ${p.idade} anos` : ""}</Etiqueta>}
+        {p.idade != null && !p.menor && <span className="text-[12px]" style={{ color: "var(--ink3)" }}>{p.idade} anos</span>}
         <span className="text-[13px] font-semibold" style={{ color: "var(--ink)" }}>{valor != null ? brl(valor) : "valor no titular"}</span>
       </div>
-      <p className="text-[12px] mt-1 flex flex-wrap gap-x-3 gap-y-0.5" style={{ color: "var(--ink2)" }}>
-        <span style={p.cpf ? undefined : vermelho}>{p.cpf ? `CPF ${p.cpf}` : "CPF faltando"}</span>
-        <span style={p.nascimento ? undefined : vermelho}>
-          {p.nascimento ? `nasc. ${dataBr(p.nascimento)}${p.idade != null && !p.menor ? ` (${p.idade} anos)` : ""}` : "nascimento faltando"}
-        </span>
-        {p.aereo_incluso != null && <span>{p.aereo_incluso ? "com aéreo" : "sem aéreo"}</span>}
-        {p.menor && <span>assina: <b>{p.responsavel_nome ?? "o titular"}</b></span>}
-        {!p.comprador && !p.vinculo && <span style={vermelho}>vínculo faltando</span>}
-      </p>
       <p className="text-[12px] mt-1 flex flex-wrap gap-2 items-center" style={{ color: "var(--ink3)" }}>
         <Etiqueta tom={b.tom}>{b.t}</Etiqueta>
         <span>Contrato: {situacaoContrato(p)}</span>
+        {p.aereo_incluso != null && <span>{p.aereo_incluso ? "com aéreo" : "sem aéreo"}</span>}
         {p.bitrix_status === "erro" && p.bitrix_erro && <span style={{ color: "var(--err-ink)" }}>{p.bitrix_erro}</span>}
-        {faltas.length > 0 && <span className="sr-only">Falta: {faltas.join(", ")}</span>}
       </p>
+      {faltas.length > 0 && (
+        <p className="text-[12.5px] mt-1" style={{ color: "var(--err-ink)", fontWeight: 600 }}>Falta: {faltas.join(", ")}</p>
+      )}
+      <div className="mt-2">
+        <CadastroPessoa clienteId={p.cliente_id} secoes={p.comprador ? ["dados", "endereco"] : ["dados"]} embutido dataViagem={dataViagem}
+          onMudou={onSalvou} />
+      </div>
     </li>
   );
 }

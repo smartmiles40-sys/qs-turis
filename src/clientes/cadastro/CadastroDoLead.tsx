@@ -14,7 +14,7 @@
 // -----------------------------------------------------------------------------
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { Aviso, Botao, Etiqueta, Modal } from "@/rel/ui";
-import CadastroPessoa from "./CadastroPessoa";
+import CadastroPessoa, { type SecaoCadastro } from "./CadastroPessoa";
 import {
   CadastroInativo, buscarOuCriarPessoa, lerPessoa, ligarLeadAPessoa, oQueFalta, pessoaDoLead,
   type Pessoa, type PessoaDoLead,
@@ -25,7 +25,13 @@ const CORES = `
 html.dark .cadp-lead { --rel-ink: #3CCFB3; --rel-soft: rgba(43, 192, 166, .14); }
 `;
 
-export default function CadastroDoLead({ leadId, modo = "inline", dataViagem }: { leadId: string; modo?: "inline" | "cartao"; dataViagem?: string | null }) {
+export default function CadastroDoLead({ leadId, modo = "inline", dataViagem, secoes, onMudou }: {
+  leadId: string; modo?: "inline" | "cartao"; dataViagem?: string | null;
+  /** Só no modo inline: quais partes mostrar (padrão: todas). */
+  secoes?: SecaoCadastro[];
+  /** Só no modo inline: salvou algo na ficha. */
+  onMudou?: () => void;
+}) {
   const [d, setD] = useState<PessoaDoLead | null>(null);
   const [estado, setEstado] = useState<"carregando" | "ok" | "inativo" | "erro">("carregando");
   const [erro, setErro] = useState<string | null>(null);
@@ -88,7 +94,7 @@ export default function CadastroDoLead({ leadId, modo = "inline", dataViagem }: 
       </div>
     );
   } else if (modo === "inline") {
-    conteudo = <CadastroPessoa clienteId={d.clienteId} dataViagem={dataViagem} />;
+    conteudo = <CadastroPessoa clienteId={d.clienteId} dataViagem={dataViagem} secoes={secoes} onMudou={onMudou ? () => onMudou() : undefined} />;
   } else {
     const falta = oQueFalta(resumo);
     const n = resumo?.acompanhantes.length ?? 0;
