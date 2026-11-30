@@ -176,7 +176,7 @@ export function montarPrompt({ config, sdr, perfil, licoes, ficha, cenario = '' 
     '\n# ' + blocoFicha(ficha),
     cenario ? `\n# CONTEXTO DO LEAD\n${cenario}` : '',
     `\nAgora é ${hojeSP()} (horário de São Paulo).`,
-    '\n# FORMATO DA RESPOSTA\nResponda SEMPRE só com JSON: {"baloes": ["balão 1", "balão 2"]} — de 1 a 3 balões, texto exatamente como vai no WhatsApp (pode ter quebra de linha dentro do balão). Se a conversa acabou do seu lado (passou pro SDR ou encerrou), mande a despedida nos balões.',
+    '\n# FORMATO DA RESPOSTA\nResponda SEMPRE só com JSON: {"baloes": ["balão 1", "balão 2"]} — de 1 a 3 balões, texto exatamente como vai no WhatsApp (pode ter quebra de linha dentro do balão). Nunca use travessão (—), hífen separando frases nem lista com marcador: escreva como gente no WhatsApp, com vírgula, ponto e quebra de linha. Se a conversa acabou do seu lado (passou pro SDR ou encerrou), mande a despedida nos balões.',
   ].filter(Boolean).join('\n');
 }
 
@@ -404,7 +404,22 @@ export function semReapresentar(baloes, avisos) {
   return saida.length ? saida : baloes;
 }
 
+/** Bruno, 30/11: "está indo nas mensagens com '-' e isso deixa muito na cara que
+ *  é IA". Tira travessão/hífen solto e marcador de lista; não mexe em palavra
+ *  com hífen (bem-vinda) nem em horário/data. Faixa "R$ 40.000 - R$ 46.000" vira "a". */
+export function semTravessao(t) {
+  return String(t)
+    .replace(/^[ \t]*[-–—•·*][ \t]+/gm, '')
+    .replace(/(\d)(?:[ \t]*[–—][ \t]*|[ \t]+-[ \t]+)(?=(R\$[ \t]?)?\d)/g, '$1 a ')
+    .replace(/[ \t]*[–—][ \t]*/g, ', ')
+    .replace(/[ \t]+-[ \t]+/g, ', ')
+    .replace(/,\s*,/g, ',')
+    .replace(/,\s*([.!?])/g, '$1')
+    .replace(/^,\s*/gm, '');
+}
+
 export function limparBaloes(baloes, { jaFalou = false } = {}) {
+  baloes = baloes.map((b) => semTravessao(b));
   const avisos = [];
   const saida = [];
   if (jaFalou) baloes = semReapresentar(baloes.map((b) => String(b || '').trim()).filter(Boolean), avisos);
