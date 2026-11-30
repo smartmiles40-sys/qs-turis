@@ -599,7 +599,9 @@ export default function SdrLayout() {
         )}
         {activeNav === "ia-atendimento" && (
           <PageErrorBoundary pageName="IA de Atendimento">
-            <IAAtendimentoPage />
+            <div className="px-4 sm:px-6 py-6">
+              <IAAtendimentoPage />
+            </div>
           </PageErrorBoundary>
         )}
         {activeNav === "atendimento-ia" && (

@@ -145,10 +145,10 @@ function blocoVoz(sdrNome, perfil) {
   if (perfil.instrucoes?.trim()) linhas.push('Observações do gestor sobre esse SDR: ' + perfil.instrucoes.trim());
   const ex = (perfil.exemplos || []).slice(0, 3);
   if (ex.length) {
-    linhas.push('\nCONVERSAS REAIS DELE(A) QUE VIRARAM REUNIÃO (referência de tom e de condução, não de dados — preços e datas daqui podem estar velhos):');
+    linhas.push('\nCONVERSAS REAIS DELE(A) QUE VIRARAM REUNIÃO (referência de tom e de condução, NUNCA de dados: preços, datas e turmas daqui estão velhos — dado só das ferramentas). Cada linha é um balão; \\n é quebra de linha dentro do balão:');
     ex.forEach((c, i) => {
       linhas.push(`--- exemplo ${i + 1} ---`);
-      for (const msg of (c.msgs || []).slice(-18)) linhas.push(`${msg.de === 'cliente' ? 'Cliente' : sdrNome}: ${String(msg.t || '').replace(/\n+/g, ' / ')}`);
+      for (const msg of (c.msgs || []).slice(-18)) linhas.push(`${msg.de === 'cliente' ? 'Cliente' : sdrNome}: ${JSON.stringify(String(msg.t || ''))}`);
     });
   }
   return linhas.join('\n');
@@ -440,10 +440,12 @@ export async function recalcularPerfil(sdrId, { forcarEstilo = false } = {}) {
             'Escreva um GUIA DE ESTILO para uma IA escrever exatamente como essa pessoa: 10 a 16 tópicos curtos e concretos.',
             'Cubra: como cumprimenta, como reage ao que o cliente diz, tamanho e ritmo dos balões, emojis (quais e quando), expressões e gírias típicas, como faz perguntas, como apresenta preço/valor, como conduz pro agendamento, como lida com objeção, o que ela NÃO faz.',
             'Cite expressões literais entre aspas. Não invente nada que não esteja nos dados. Não inclua dados de clientes (nomes, telefones).',
+            'PROIBIDO no guia: preços, valores, datas, nomes de turmas, nomes de especialistas ou horários concretos (estão velhos e a IA pega esses dados de outra fonte). Descreva o JEITO, não o conteúdo — ex.: "ancora o que está incluso antes de dizer a faixa", sem o número.',
+            'Cada mensagem abaixo está entre aspas como string JSON: \\n é quebra de linha dentro do mesmo balão (descreva isso como quebra de linha, não como barra).',
             'Responda em JSON: {"estilo": "- tópico 1\\n- tópico 2 ..."}',
             '\nNÚMEROS:\n' + JSON.stringify(metricas),
-            '\nMENSAGENS (amostra aleatória):\n' + msgs.slice(0, 160).map((m) => `• ${String(m).replace(/\n+/g, ' / ').slice(0, 260)}`).join('\n'),
-            '\nCONVERSAS QUE VIRARAM REUNIÃO:\n' + exemplos.slice(0, 3).map((c, i) => `--- ${i + 1} ---\n` + (c.msgs || []).map((x) => `${x.de === 'cliente' ? 'Cliente' : nome}: ${String(x.t).replace(/\n+/g, ' / ')}`).join('\n')).join('\n'),
+            '\nMENSAGENS (amostra aleatória):\n' + msgs.slice(0, 160).map((m) => `• ${JSON.stringify(String(m).slice(0, 260))}`).join('\n'),
+            '\nCONVERSAS QUE VIRARAM REUNIÃO:\n' + exemplos.slice(0, 3).map((c, i) => `--- ${i + 1} ---\n` + (c.msgs || []).map((x) => `${x.de === 'cliente' ? 'Cliente' : nome}: ${JSON.stringify(String(x.t))}`).join('\n')).join('\n'),
           ].join('\n'),
         },
       ],
@@ -516,7 +518,7 @@ export async function rodarRevisor(sdrId, { dias = 7 } = {}) {
 
   const texto = conversas.map((c, i) => [
     `=== Conversa ${i + 1} — desfecho: ${c.desfecho}${c.motivo_perda ? ` (motivo: ${c.motivo_perda})` : ''} ===`,
-    ...(c.msgs || []).map((x) => `${x.de === 'cliente' ? 'Cliente' : nome}: ${String(x.t).replace(/\n+/g, ' / ')}`),
+    ...(c.msgs || []).map((x) => `${x.de === 'cliente' ? 'Cliente' : nome}: ${JSON.stringify(String(x.t))}`),
   ].join('\n')).join('\n\n');
 
   const { msg } = await chamarOpenAI({
