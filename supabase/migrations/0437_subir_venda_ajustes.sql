@@ -887,7 +887,7 @@ begin
        and n.etapa not in ('perdido', 'venda_cancelada')
        and (l.full_name ilike '%' || trim(p_busca) || '%'
             or concat_ws(' ', l.first_name, l.last_name) ilike '%' || trim(p_busca) || '%')
-     order by n.created_at desc nulls last
+     order by n.criado_em desc nulls last
      limit 20;
 end $$;
 revoke all on function venda_cartoes_abertos(text) from public, anon;
