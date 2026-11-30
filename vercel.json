@@ -192,6 +192,10 @@
     {
       "path": "/api/ia-atendimento?cron=1",
       "schedule": "0 9 * * *"
+    },
+    {
+      "path": "/api/rel-email-reservas",
+      "schedule": "1-59/5 * * * *"
     }
   ],
   "headers": [

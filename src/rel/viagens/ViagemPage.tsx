@@ -37,6 +37,7 @@ import { gruposDaViagem, type Grupo } from "../lib/grupos";
 import { TOM_FASE } from "./ViagensDoCliente";
 import { BotaoPedirOutroSetor, BotaoPedirPagamento, PedidosSobre } from "@/solicitacoes/PedirOutroSetor";
 import ConferirVoos from "./ConferirVoos";
+import AlteracoesVoo from "./AlteracoesVoo";
 import { HistoricoViagem } from "./DonoViagem";
 import PreferenciasViagem from "./PreferenciasViagem";
 import FichaFechamentoResumo from "@/closer/FichaFechamentoResumo";
@@ -529,6 +530,8 @@ export default function ViagemPage({ id, onVoltar, onAbrirCliente, onAbrirConver
                     ))}
                   </div>
                 </div>
+                {/* 0433: mudança de voo que a IA achou no e-mail reservas@ (some quando não tem) */}
+                <AlteracoesVoo key={`alt-${versao}`} viagemId={v.id} onMudou={() => { mudouTrecho(); void carregar(); }} />
                 {ativa && <ConferirVoos key={versao} viagemId={v.id} onMudou={() => { mudouTrecho(); void carregar(); }} />}
                 {analise && v.fase === "em_viagem" && <AgoraEProximo trechos={analise.trechos} />}
                 <RoteiroCartoes viagemId={v.id} trechos={analise ? analise.trechos : null} problemas={analise?.problemas ?? []} voos={infoVoos}

@@ -44,6 +44,7 @@ import PainelViagens from "./PainelViagens";
 import CalendarioViagens from "./CalendarioViagens";
 import ConferirRepetidas from "./ConferirRepetidas";
 import ConferirVoos from "./ConferirVoos";
+import AlteracoesVoo, { contarAlteracoesPendentes } from "./AlteracoesVoo";
 import CheckinsViagens from "./CheckinsViagens";
 import ServicosViagens from "./ServicosViagens";
 import SeletorServico from "./SeletorServico";
@@ -58,7 +59,7 @@ import FaxinaAtalhos, { type MarcarAoAbrir } from "./FaxinaAtalhos";
 import { podeGerirRelacionamento } from "../equipe/permissao";
 import { SeloCurto } from "@/prioridades/SeloPrioridade";
 
-type Visao = "painel" | "calendario" | "lista" | "checkins" | "servicos" | "repetidas" | "voos";
+type Visao = "painel" | "calendario" | "lista" | "checkins" | "servicos" | "repetidas" | "voos" | "alteracoes";
 const VISOES: { id: Visao; rotulo: string }[] = [
   { id: "painel", rotulo: "Painel" },
   { id: "calendario", rotulo: "Calendário" },
@@ -66,13 +67,15 @@ const VISOES: { id: Visao; rotulo: string }[] = [
   // atalhos que filtram (#rel/faxina, ?tipo=...).
   // 11/11: só aéreo, na ordem dos check-ins · serviços separados por tipo, por data/hora da ação
   { id: "checkins", rotulo: "Check-ins" },
+  // 30/11 (0433): o que a IA achou no e-mail reservas@ — mudança de horário, cancelamento, troca de voo
+  { id: "alteracoes", rotulo: "Alterações de voo" },
   // 16/11 (Bruno, limpeza): Serviços, Conferir repetidas (0 junções) e Conferir voos
   // (0 conferências) saíram das abas. Os componentes continuam no código.
 ];
 const CHAVE_VISAO = "rel_viagens_visao";
 function visaoSalva(): Visao {
   // aba salva que saiu (servicos/repetidas/voos) volta pro Painel
-  try { const v = localStorage.getItem(CHAVE_VISAO); return v === "calendario" || v === "checkins" ? v : "painel"; } catch { return "painel"; }
+  try { const v = localStorage.getItem(CHAVE_VISAO); return v === "calendario" || v === "checkins" || v === "alteracoes" ? v : "painel"; } catch { return "painel"; }
 }
 
 // 16/11 (Bruno, limpeza): saíram Minhas, Sem dono, Precisa de data, Classificar,
@@ -401,7 +404,10 @@ export default function ViagensPage({ onAbrirViagem, onAbrirCliente, onAbrirPaco
   const gestor = podeGerirRelacionamento(currentUser);
   // 03/11: o tipo mora no endereço (#rel/viagens?tipo=pacote) — link com tipo abre direto na Lista
   const [tipo, setTipoState] = useState<TipoFiltro>(() => lerTipo(lerParamDoHash("tipo")));
-  const [visao, setVisaoState] = useState<Visao>(() => (faxina || lerParamDoHash("tipo") ? "lista" : visaoSalva()));
+  // o sino abre #rel/viagens?aba=alteracoes
+  const [visao, setVisaoState] = useState<Visao>(() => (lerParamDoHash("aba") === "alteracoes" ? "alteracoes" : faxina || lerParamDoHash("tipo") ? "lista" : visaoSalva()));
+  const [altPendentes, setAltPendentes] = useState(0);
+  useEffect(() => { void contarAlteracoesPendentes().then(setAltPendentes).catch(() => {}); }, []);
   const setVisao = (v: Visao) => { setVisaoState(v); try { localStorage.setItem(CHAVE_VISAO, v); } catch { /* sem localStorage */ } };
   const setTipo = (t: TipoFiltro) => { setTipoState(t); gravarParamNoHash("tipo", t === "todos" ? null : t); };
   useEffect(() => {
@@ -410,6 +416,7 @@ export default function ViagensPage({ onAbrirViagem, onAbrirCliente, onAbrirPaco
       const p = lerParamDoHash("tipo");
       setTipoState(lerTipo(p));
       if (p) setVisaoState("lista");
+      if (lerParamDoHash("aba") === "alteracoes") setVisaoState("alteracoes");
     };
     window.addEventListener("hashchange", aoMudar);
     return () => window.removeEventListener("hashchange", aoMudar);
@@ -533,6 +540,10 @@ export default function ViagensPage({ onAbrirViagem, onAbrirCliente, onAbrirPaco
             className="px-4 py-2.5 text-[13px] font-semibold -mb-px whitespace-nowrap"
             style={visao === x.id ? { color: "var(--rel-ink)", borderBottom: "2px solid var(--rel)" } : { color: "var(--ink2)", borderBottom: "2px solid transparent" }}>
             {x.rotulo}
+            {x.id === "alteracoes" && altPendentes > 0 && (
+              <span className="ml-1.5 inline-flex items-center justify-center min-w-[18px] h-[18px] px-1 rounded-full text-[11px] font-bold"
+                style={{ background: "var(--err-ink)", color: "#fff" }}>{altPendentes}</span>
+            )}
           </button>
         ))}
       </div>
@@ -541,6 +552,7 @@ export default function ViagensPage({ onAbrirViagem, onAbrirCliente, onAbrirPaco
       {visao === "calendario" && <CalendarioViagens key={versao} onAbrirViagem={onAbrirViagem} />}
       {visao === "repetidas" && <ConferirRepetidas key={versao} onAbrirViagem={onAbrirViagem} />}
       {visao === "voos" && <ConferirVoos key={versao} onAbrirViagem={onAbrirViagem} />}
+      {visao === "alteracoes" && <AlteracoesVoo key={versao} onAbrirViagem={onAbrirViagem} onMudou={() => void contarAlteracoesPendentes().then(setAltPendentes).catch(() => {})} />}
       {visao === "checkins" && <CheckinsViagens key={versao} onAbrirViagem={onAbrirViagem} onAbrirCliente={onAbrirCliente} />}
       {visao === "servicos" && <ServicosViagens key={versao} onAbrirViagem={onAbrirViagem} onAbrirCliente={onAbrirCliente} />}
       {visao === "lista" && <>
