@@ -164,7 +164,7 @@ export default function QuemFalta() {
       <div className="grid gap-3 grid-cols-2 lg:grid-cols-4">
         <Numero valor={totFaltam} rotulo="ainda não responderam" cor="var(--err-ink)" />
         <Numero valor={urgentes} rotulo="faltam em viagens de até 45 dias" cor="var(--warn-ink)" />
-        <Numero valor={totAg} rotulo="responderam, aguardando aprovação" cor="#5B21B6" />
+        <Numero valor={totAg} rotulo="responderam, aguardando aprovação" cor="var(--roxo-ink, #5B21B6)" />
         <Numero valor={totResp} rotulo={`já responderam (de ${totPax})`} cor="#166534" />
       </div>
 
@@ -205,7 +205,7 @@ export default function QuemFalta() {
                     {l.aguardando.length > 0 && <span><strong>{l.aguardando.length}</strong> aguardando aprovação</span>}
                     <span style={{ color: l.faltam.length ? "var(--err-ink)" : undefined }}><strong>{l.faltam.length}</strong> faltam</span>
                     <span style={{ color: "var(--ink3)" }}>{pct}% de {total}</span>
-                    {l.inscricoesSemPax > 0 && <span style={{ color: "#5B21B6" }}>+{l.inscricoesSemPax} inscrição(ões) nova(s) na fila</span>}
+                    {l.inscricoesSemPax > 0 && <span style={{ color: "var(--roxo-ink, #5B21B6)" }}>+{l.inscricoesSemPax} inscrição(ões) nova(s) na fila</span>}
                   </div>
                 </div>
                 <div className="flex flex-wrap gap-2">

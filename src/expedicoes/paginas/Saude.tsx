@@ -171,7 +171,7 @@ export default function Saude() {
 
 // ── Pipeline (quadro em colunas) ─────────────────────────────────────────────
 const COR_COLUNA: Record<EtapaSaude, string> = {
-  inscricao: "var(--ink3)", declarou: "var(--err-ink)", andamento: "var(--warn-ink)", receita: "#5B21B6", liberado: "#166534", nao_apto: "var(--err-ink)",
+  inscricao: "var(--ink3)", declarou: "var(--err-ink)", andamento: "var(--warn-ink)", receita: "var(--roxo-ink, #5B21B6)", liberado: "#166534", nao_apto: "var(--err-ink)",
 };
 
 function Pipeline({ colunas, onAbrirCaso, onAbrirInscricao }: {
@@ -239,7 +239,7 @@ function CartaoPipe({ item, onClick }: { item: ItemPipe; onClick: () => void }) 
 }
 
 function Contador({ rotulo, valor, tom, onClick }: { rotulo: string; valor: number; tom: "erro" | "aviso" | "neutro" | "lista"; onClick: () => void }) {
-  const cor = tom === "erro" ? "var(--err-ink)" : tom === "aviso" ? "var(--warn-ink)" : tom === "lista" ? "#5B21B6" : "var(--ink2)";
+  const cor = tom === "erro" ? "var(--err-ink)" : tom === "aviso" ? "var(--warn-ink)" : tom === "lista" ? "var(--roxo-ink, #5B21B6)" : "var(--ink2)";
   return (
     <button type="button" onClick={onClick} className="rel-card p-3.5 text-left hover:opacity-90" style={{ borderLeft: `4px solid ${valor ? cor : "var(--line)"}` }}>
       <div className="text-[26px] font-bold leading-none" style={{ color: valor ? cor : "var(--ink3)" }}>{valor}</div>

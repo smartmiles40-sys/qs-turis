@@ -66,7 +66,7 @@ export default function IaNaConversa({ ia }: { ia: ReturnType<typeof useIaNaConv
           <b>A IA está respondendo este cliente</b> no seu número, do seu jeito. Quer continuar você?
         </span>
         <button type="button" onClick={() => void mudar("humano", "botão Assumir")}
-          className="shrink-0 rounded-lg px-3 py-1.5 text-[12.5px] font-bold text-white" style={{ background: "var(--ink, #111)" }}>
+          className="shrink-0 rounded-lg px-3 py-1.5 text-[12.5px] font-bold" style={{ background: "var(--ink, #111)", color: "var(--bg, #fff)" }}>
           Assumir atendimento
         </button>
       </div>

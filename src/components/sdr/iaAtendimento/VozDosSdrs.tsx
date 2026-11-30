@@ -102,7 +102,7 @@ export default function VozDosSdrs({ sdrs, sdrId, onSdr }: { sdrs: Sdr[]; sdrId:
                   placeholder="Ex.: chama o cliente pelo apelido; nunca manda áudio; usa 'especialista' e não 'closer'." />
               </label>
               <div className="flex justify-end">
-                <button type="button" onClick={() => void salvar()} disabled={!alterado} className="rounded-lg px-3 py-1.5 text-sm font-semibold text-white disabled:opacity-40" style={{ background: "var(--green, #12A18A)" }}>Salvar</button>
+                <button type="button" onClick={() => void salvar()} disabled={!alterado} className="rounded-lg px-3 py-1.5 text-sm font-semibold disabled:opacity-40" style={{ background: "var(--green, #12A18A)", color: "var(--on-positive, #fff)" }}>Salvar</button>
               </div>
             </div>
 

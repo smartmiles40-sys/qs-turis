@@ -149,7 +149,7 @@ export default function Inicio({ sdrs }: { sdrs: Sdr[] }) {
           ) : (
             <div className="flex flex-wrap items-center gap-2 rounded-lg px-3 py-2" style={{ background: "var(--warn-bg, #FEF3C7)" }}>
               <span className="text-[12.5px]" style={{ color: "var(--warn-ink, #92400E)" }}>Ela vai responder clientes de verdade. Confirma?</span>
-              <button type="button" disabled={salvando} onClick={() => void mudarGeral(true)} className="rounded-lg px-3 py-1.5 text-[12.5px] font-bold text-white" style={{ background: "var(--green, #16A34A)" }}>Ligar</button>
+              <button type="button" disabled={salvando} onClick={() => void mudarGeral(true)} className="rounded-lg px-3 py-1.5 text-[12.5px] font-bold" style={{ background: "var(--green, #16A34A)", color: "var(--on-positive, #fff)" }}>Ligar</button>
               <button type="button" onClick={() => setConfirmando(false)} className="text-[12.5px] underline" style={ESTILO.medio}>Cancelar</button>
             </div>
           )}
@@ -191,7 +191,7 @@ export default function Inicio({ sdrs }: { sdrs: Sdr[] }) {
               <button key={d} type="button" aria-pressed={on}
                 onClick={() => setHorario((h) => ({ ...h, dias: on ? h.dias.filter((x) => x !== d) : [...h.dias, d] }))}
                 className="rounded-lg px-3 py-1.5 text-[13px] font-semibold"
-                style={on ? { background: "var(--ink, #111)", color: "#fff" } : { border: "1px solid var(--line, #e5e7eb)", color: "var(--ink2, #374151)" }}>
+                style={on ? { background: "var(--ink, #111)", color: "var(--bg, #fff)" } : { border: "1px solid var(--line, #e5e7eb)", color: "var(--ink2, #374151)" }}>
                 {DIAS_CURTOS[d]}
               </button>
             );
@@ -216,7 +216,7 @@ export default function Inicio({ sdrs }: { sdrs: Sdr[] }) {
       <section className="rounded-xl p-4 space-y-3" style={ESTILO.card}>
         <div className="flex flex-wrap items-center gap-3">
           <button type="button" onClick={() => setVerLista((v) => !v)}
-            className="rounded-lg px-4 py-2 text-[13.5px] font-bold" style={{ background: "var(--ink, #111)", color: "#fff" }}>
+            className="rounded-lg px-4 py-2 text-[13.5px] font-bold" style={{ background: "var(--ink, #111)", color: "var(--bg, #fff)" }}>
             {verLista ? "Fechar" : "Todos os atendimentos"} ({lista?.length ?? 0})
           </button>
           <span className="text-[12.5px]" style={ESTILO.fraco}>{respondendo} com a IA agora · {agendou} agendaram</span>

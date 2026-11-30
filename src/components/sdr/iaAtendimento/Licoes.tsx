@@ -188,5 +188,5 @@ export default function Licoes({ sdrs, sdrId, onSdr }: { sdrs: Sdr[]; sdrId: str
 }
 
 function Botao({ cor, onClick, disabled, children }: { cor: string; onClick: () => void; disabled?: boolean; children: ReactNode }) {
-  return <button type="button" onClick={onClick} disabled={disabled} className="rounded-lg px-3 py-1.5 text-xs font-semibold text-white disabled:opacity-40" style={{ background: cor }}>{children}</button>;
+  return <button type="button" onClick={onClick} disabled={disabled} className="rounded-lg px-3 py-1.5 text-xs font-semibold disabled:opacity-40" style={{ background: cor, color: cor.includes("--ink") ? "var(--bg, #fff)" : cor.includes("--green") ? "var(--on-positive, #fff)" : "#fff" }}>{children}</button>;
 }
