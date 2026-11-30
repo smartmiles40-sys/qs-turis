@@ -9,14 +9,20 @@ import { Campo, Entrada } from "@/rel/ui";
 import { VINCULOS_VIAJANTE, menorDeIdade, type Viajante, type VinculoViajante } from "./vendaRegras";
 
 /** O que falta de quem viaja junto (o comprador tem a ficha dele no passo 1). */
-export function faltaDoViajante(v: Viajante): string[] {
+export function faltaDoViajante(v: Viajante, internacional = false): string[] {
   if (v.comprador) return [];
-  return [!v.vinculo && "vínculo", !v.cpf.trim() && "CPF", !v.nascimento && "nascimento", !v.email.trim() && "e-mail"].filter((x): x is string => !!x);
+  return [!v.vinculo && "vínculo", !v.cpf.trim() && "CPF", !v.nascimento && "nascimento", !v.email.trim() && "e-mail",
+    internacional && !(v.passaporte ?? "").trim() && "passaporte", internacional && !v.passaporte_validade && "validade do passaporte",
+  ].filter((x): x is string => !!x);
 }
 
-export default function DadosDoViajante({ v, viajantes, nomeComprador, dataViagem, onMudar, semVinculo = false }: {
+const VERMELHO = { borderColor: "var(--err-ink)" } as const;
+
+export default function DadosDoViajante({ v, viajantes, nomeComprador, dataViagem, onMudar, semVinculo = false, internacional = false }: {
   /** O vínculo já aparece fora (passo 1 do Subir venda): não repete aqui dentro. */
   semVinculo?: boolean;
+  /** 30/11: viagem internacional → passaporte + validade contam como falta. */
+  internacional?: boolean;
   v: Viajante;
   /** Todos da venda (pra escolher quem assina pelo menor). */
   viajantes: Viajante[];
@@ -27,7 +33,8 @@ export default function DadosDoViajante({ v, viajantes, nomeComprador, dataViage
 }) {
   if (v.comprador) return null;
   const menor = menorDeIdade(v.nascimento, dataViagem);
-  const falta = faltaDoViajante(v);
+  const falta = faltaDoViajante(v, internacional);
+  const marca = (f: string) => (falta.includes(f) ? VERMELHO : undefined);
   const adultos = viajantes.filter((x) => x.chave !== v.chave && !x.comprador && menorDeIdade(x.nascimento, dataViagem) !== true && x.nome.trim());
   return (
     // 12/11 (Bruno: "muita coisa escondida… quero deixar tudo na cara"): sempre aberto, sem "(opcional)".
@@ -38,7 +45,6 @@ export default function DadosDoViajante({ v, viajantes, nomeComprador, dataViage
           {" — "}{falta.length ? `falta: ${falta.join(", ")}` : "completo"}
         </span>
       </p>
-      <p className="text-[11.5px]" style={{ color: "var(--ink3)" }}>Passaporte e validade: no cartão, em "Quem vai — dados de todos".</p>
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 mt-2">
         {!semVinculo && (
           <Campo rotulo={`É o quê de ${nomeComprador || "quem comprou"}?`}>
@@ -48,12 +54,18 @@ export default function DadosDoViajante({ v, viajantes, nomeComprador, dataViage
             </select>
           </Campo>
         )}
-        <Campo rotulo="CPF"><Entrada inputMode="numeric" placeholder="000.000.000-00" value={v.cpf} onChange={(e) => onMudar({ cpf: e.target.value })} /></Campo>
+        <Campo rotulo="CPF"><Entrada inputMode="numeric" placeholder="000.000.000-00" value={v.cpf} onChange={(e) => onMudar({ cpf: e.target.value })} style={marca("CPF")} /></Campo>
         <Campo rotulo="Nascimento"
           dica={menor ? "Menor de idade na viagem: o contrato dele(a) é assinado pelo pai/mãe ou responsável." : undefined}>
-          <Entrada type="date" value={v.nascimento} onChange={(e) => onMudar({ nascimento: e.target.value })} />
+          <Entrada type="date" value={v.nascimento} onChange={(e) => onMudar({ nascimento: e.target.value })} style={marca("nascimento")} />
         </Campo>
-        <Campo rotulo="E-mail"><Entrada type="email" value={v.email} onChange={(e) => onMudar({ email: e.target.value })} /></Campo>
+        <Campo rotulo="E-mail"><Entrada type="email" value={v.email} onChange={(e) => onMudar({ email: e.target.value })} style={marca("e-mail")} /></Campo>
+        <Campo rotulo={`Passaporte${internacional ? " *" : ""}`} dica={internacional ? "Viagem internacional: obrigatório pra fechar a venda." : "Só pra viagem internacional."}>
+          <Entrada value={v.passaporte ?? ""} autoComplete="off" onChange={(e) => onMudar({ passaporte: e.target.value })} style={marca("passaporte")} />
+        </Campo>
+        <Campo rotulo={`Validade do passaporte${internacional ? " *" : ""}`}>
+          <Entrada type="date" value={v.passaporte_validade ?? ""} onChange={(e) => onMudar({ passaporte_validade: e.target.value })} style={marca("validade do passaporte")} />
+        </Campo>
         {menor && (
           <div className="sm:col-span-2">
             <Campo rotulo="Quem assina por ele(a)?" dica="Pai, mãe ou responsável legal. Vai pro contrato e pro Operacional.">

@@ -33,10 +33,10 @@ import { Aviso, Botao, Campo, Entrada, Etiqueta } from "@/rel/ui";
 import { QUARTOS_EXPEDICAO } from "@/propostas/lib";
 import type { ItemVenda } from "@/closer/vendaItens";
 import { brl, dataBr } from "@/closer/lib";
-import { lerValor, passageirosParaQuarto, viajanteNovo, type ExpedicaoVaga, type GrupoExpedicao, type PaxParaQuarto, type Viajante } from "./api";
+import { lerValor, passageirosAtivos, passageirosParaQuarto, viajanteNovo, type ExpedicaoVaga, type GrupoExpedicao, type PaxParaQuarto, type Viajante } from "./api";
 import { mostrarValor, precoTabela, sugerirValor, trocarAereo, valorAjustado } from "./vendaRegras";
 import DadosDoViajante from "./DadosDoViajante";
-import { jaOcupamVaga, textoNaFila } from "./vendaFinal";
+import { alguemJaNaExpedicao, jaOcupamVaga, pessoasQueOcupamVaga, textoNaFila, type PaxAtivo } from "./vendaFinal";
 
 const MESES = ["Jan", "Fev", "Mar", "Abr", "Mai", "Jun", "Jul", "Ago", "Set", "Out", "Nov", "Dez"];
 const mesAno = (iso: string | null) => (iso ? `${MESES[Number(iso.slice(5, 7)) - 1]} ${iso.slice(0, 4)}` : "");
@@ -44,7 +44,8 @@ const mesAno = (iso: string | null) => (iso ? `${MESES[Number(iso.slice(5, 7)) -
 const rotuloTurma = (g: GrupoExpedicao) =>
   `${g.nome}${g.data_embarque ? ` — ${dataBr(g.data_embarque)}${g.data_retorno ? ` a ${dataBr(g.data_retorno)}` : ""}` : ""}${g.pax_planejados ? ` · ${g.ocupados} de ${g.pax_planejados} lugares` : g.ocupados ? ` · ${g.ocupados} já vendidos` : ""}`;
 
-export default function BlocoExpedicao({ item, viajantes, expedicoes, carregandoExp, nomeComprador, onItem, onViajantes, podeAbrirVaga }: {
+export default function BlocoExpedicao({ item, viajantes, expedicoes, carregandoExp, nomeComprador, onItem, onViajantes, podeAbrirVaga,
+  vendaId = null, compradorClienteId = null, internacional = false, onAtivos }: {
   item: ItemVenda;
   viajantes: Viajante[];
   expedicoes: ExpedicaoVaga[] | null;
@@ -54,17 +55,74 @@ export default function BlocoExpedicao({ item, viajantes, expedicoes, carregando
   onViajantes: (v: Viajante[]) => void;
   /** Ops vê o atalho pra tela de vagas. */
   podeAbrirVaga?: boolean;
+  /** 30/11: a venda gravada e a ficha de quem comprou — quem já está ativo na expedição não conta contra a vaga. */
+  vendaId?: string | null;
+  compradorClienteId?: string | null;
+  /** 30/11: viagem internacional (passaporte de cada um). */
+  internacional?: boolean;
+  /** 30/11: a lista de quem já está ativo (a tela usa na conferência de vagas). */
+  onAtivos?: (expedicaoId: string, ativos: PaxAtivo[]) => void;
 }) {
   const expId = item.dados.expedicao_id ?? "";
   const exp = expedicoes?.find((e) => e.id === expId) ?? null;
   const [jaNaExp, setJaNaExp] = useState<PaxParaQuarto[]>([]);
+  // 30/11 (exp_passageiros_ativos): quem já está ativo nesta expedição (Bitrix ou outra venda).
+  const [ativos, setAtivos] = useState<PaxAtivo[]>([]);
+  // Expedições LOTADAS em que alguém desta venda já está: não travam no seletor.
+  const [lotadasComGente, setLotadasComGente] = useState<Set<string>>(new Set());
 
   useEffect(() => {
-    if (!expId) { setJaNaExp([]); return; }
+    if (!expId) { setJaNaExp([]); setAtivos([]); return; }
     let vivo = true;
     void passageirosParaQuarto(expId).then((l) => vivo && setJaNaExp(l));
+    void passageirosAtivos(expId).then((l) => { if (!vivo) return; setAtivos(l); onAtivos?.(expId, l); });
     return () => { vivo = false; };
-  }, [expId]);
+  }, [expId]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const idsDaVenda = [compradorClienteId, ...viajantes.filter((v) => !v.comprador).map((v) => v.cliente_id)].filter((x): x is string => !!x);
+  const chaveIds = idsDaVenda.join(",");
+  useEffect(() => {
+    if (!expedicoes || !idsDaVenda.length) return;
+    const lotadas = expedicoes.filter((e) => e.vagas <= 0 && e.id !== expId);
+    if (!lotadas.length || lotadas.length > 30) return;
+    let vivo = true;
+    void Promise.all(lotadas.map(async (e) => (alguemJaNaExpedicao(idsDaVenda, await passageirosAtivos(e.id)) ? e.id : null)))
+      .then((ids) => vivo && setLotadasComGente(new Set(ids.filter((x): x is string => !!x))));
+    return () => { vivo = false; };
+  }, [expedicoes, chaveIds]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // 30/11: quem já está na lista da expedição (sem ser desta venda) entra com o valor que já tem lá, não o de tabela.
+  useEffect(() => {
+    if (!ativos.length || !exp) return;
+    const porCliente = new Map(ativos.filter((a) => a.cliente_id && a.venda_id !== vendaId && a.valor_contratado_brl != null).map((a) => [a.cliente_id as string, a]));
+    let mudou = false;
+    const novos = viajantes.map((v) => {
+      const cid = v.comprador ? compradorClienteId ?? v.cliente_id : v.cliente_id;
+      const a = cid ? porCliente.get(cid) : undefined;
+      if (!a || v.passageiro_id) return v;
+      const atual = lerValor(v.valor_contratado);
+      const tab = precoTabela(exp, v.aereo_incluso);
+      if (atual != null && !(tab != null && Math.abs(atual - tab) < 0.01)) return v;   // valor digitado à mão fica
+      if (atual != null && Math.abs(atual - Number(a.valor_contratado_brl)) < 0.01) return v;
+      mudou = true;
+      return { ...v, valor_contratado: mostrarValor(a.valor_contratado_brl) };
+    });
+    if (mudou) onViajantes(novos);
+  }, [ativos, exp?.id, compradorClienteId]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  /** Quem já está na lista desta expedição e ainda não está nesta venda (pra escolher como acompanhante). */
+  const daLista = ativos.filter((a) => a.cliente_id && a.cliente_id !== compradorClienteId && a.venda_id !== vendaId
+    && !viajantes.some((v) => v.cliente_id === a.cliente_id));
+  function escolherDaLista(passageiroId: string) {
+    const a = ativos.find((x) => x.passageiro_id === passageiroId);
+    if (!a) return;
+    const n = viajanteNovo(false, a.nome);
+    onViajantes([...viajantes, {
+      ...n, cliente_id: a.cliente_id, cpf: a.cpf ?? "",
+      // Valor = o que já está na expedição (o banco só troca se vier diferente). Nunca o de tabela.
+      valor_contratado: a.valor_contratado_brl != null ? mostrarValor(a.valor_contratado_brl) : "",
+    }]);
+  }
 
   // Valor do item = soma de quem viaja.
   const soma = useMemo(() => Math.round(viajantes.reduce((s, v) => s + (lerValor(v.valor_contratado) ?? 0), 0) * 100) / 100, [viajantes]);
@@ -129,8 +187,11 @@ export default function BlocoExpedicao({ item, viajantes, expedicoes, carregando
   const proprios = exp?.desta_venda != null ? exp.desta_venda : jaOcupamVaga(viajantes);
   const naFila = textoNaFila(exp?.na_fila);
   const livres = exp ? exp.vagas + proprios : 0;
-  const lotada = exp && livres <= 0;
-  const faltaVaga = exp && viajantes.length > livres;
+  // 30/11: quem já é passageiro ativo da expedição (mesma ficha) não ocupa outra vaga.
+  const precisam = pessoasQueOcupamVaga(viajantes, ativos, compradorClienteId, vendaId);
+  const jaNaLista = viajantes.length - precisam;
+  const lotada = exp && livres <= 0 && precisam > 0;
+  const faltaVaga = exp && precisam > livres;
 
   return (
     <div className="space-y-4">
@@ -139,8 +200,8 @@ export default function BlocoExpedicao({ item, viajantes, expedicoes, carregando
           onChange={(ev) => escolher(expedicoes?.find((x) => x.id === ev.target.value) ?? null)}>
           <option value="">{carregandoExp ? "Carregando…" : "Escolha a expedição e a data…"}</option>
           {(expedicoes ?? []).map((e) => (
-            <option key={e.id} value={e.id} disabled={e.vagas <= 0 && e.id !== expId}>
-              {e.nome} — {dataBr(e.data_embarque)} · {e.vagas > 0 ? `${e.vagas} vaga${e.vagas > 1 ? "s" : ""}` : "LOTADA"}
+            <option key={e.id} value={e.id} disabled={e.vagas <= 0 && e.id !== expId && !lotadasComGente.has(e.id)}>
+              {e.nome} — {dataBr(e.data_embarque)} · {e.vagas > 0 ? `${e.vagas} vaga${e.vagas > 1 ? "s" : ""}` : lotadasComGente.has(e.id) ? "LOTADA (o cliente já está nela)" : "LOTADA"}
             </option>
           ))}
         </select>
@@ -151,6 +212,7 @@ export default function BlocoExpedicao({ item, viajantes, expedicoes, carregando
       {exp && (
         <p className="text-[12.5px] flex flex-wrap gap-1.5 items-center" style={{ color: "var(--ink3)" }}>
           <Etiqueta tom={exp.vagas > 2 ? "rel" : "aviso"}>{exp.vagas} de {exp.pax_planejados} vagas livres{proprios ? ` (+ ${proprios} já desta venda)` : ""}</Etiqueta>
+          {jaNaLista > 0 && <Etiqueta tom="neutro">{jaNaLista} já na lista da expedição (não ocupa vaga nova)</Etiqueta>}
           {naFila && <Etiqueta tom="neutro">{naFila}</Etiqueta>}
           {exp.codigo} · embarque {dataBr(exp.data_embarque)}{exp.data_retorno ? ` · volta ${dataBr(exp.data_retorno)}` : ""}
           {exp.preco_venda_brl || exp.preco_sem_aereo_brl
@@ -173,7 +235,7 @@ export default function BlocoExpedicao({ item, viajantes, expedicoes, carregando
       )}
       {(lotada || faltaVaga) && (
         <Aviso tom="erro">
-          {lotada ? "Esta expedição está lotada." : `Só ${livres} vaga${livres === 1 ? "" : "s"} pra esta venda e você pôs ${viajantes.length} pessoas.`}{" "}
+          {lotada ? "Esta expedição está lotada." : `Só ${livres} vaga${livres === 1 ? "" : "s"} pra esta venda e ${precisam} pessoa${precisam === 1 ? "" : "s"} precisa${precisam === 1 ? "" : "m"} de vaga.`}{" "}
           <b>Peça pro Operacional abrir vaga</b> antes de fechar.{podeAbrirVaga ? " (Você é do Ops: abra em Subir venda › Vagas.)" : ""}
         </Aviso>
       )}
@@ -267,7 +329,7 @@ export default function BlocoExpedicao({ item, viajantes, expedicoes, carregando
                   </div>
                 )}
                 <DadosDoViajante v={v} viajantes={viajantes} nomeComprador={nomeComprador} dataViagem={exp?.data_embarque}
-                  onMudar={(p) => mudar(v.chave, p)} />
+                  internacional={internacional} onMudar={(p) => mudar(v.chave, p)} />
               </div>
             </div>
           );
@@ -276,6 +338,19 @@ export default function BlocoExpedicao({ item, viajantes, expedicoes, carregando
           onClick={() => { const n = viajanteNovo(false); onViajantes([...viajantes, { ...n, valor_contratado: sugerirValor(n, exp) }]); }}>
           + Vai acompanhado? Adicionar quem viaja junto
         </button>
+        {daLista.length > 0 && (
+          <Campo rotulo="Já está na lista desta expedição — escolher"
+            dica="A pessoa já é passageira (veio do Bitrix ou de outra venda): entra nesta venda com a ficha e o valor que já tem, sem ocupar vaga nova.">
+            <select className="rel-input" value="" onChange={(e) => { if (e.target.value) escolherDaLista(e.target.value); }}>
+              <option value="">Escolha quem vai junto…</option>
+              {daLista.map((a) => (
+                <option key={a.passageiro_id} value={a.passageiro_id}>
+                  {a.nome}{a.valor_contratado_brl != null ? ` — ${brl(a.valor_contratado_brl)}` : ""}{a.status ? ` (${a.status})` : ""}
+                </option>
+              ))}
+            </select>
+          </Campo>
+        )}
         <p className="text-[13px] font-semibold" style={{ color: "var(--ink)" }}>Valor da expedição nesta venda: {brl(soma)}</p>
       </div>
     </div>

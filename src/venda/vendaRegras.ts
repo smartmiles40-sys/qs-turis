@@ -42,6 +42,9 @@ export interface Viajante {
   responsavel?: string;
   /** 0426: turma (grupos_expedicao) SÓ desta pessoa; "" / ausente = a mesma do item (item.dados.grupo_id). */
   grupo_id?: string;
+  /** 30/11: passaporte e validade (yyyy-mm-dd) — obrigatórios pra consolidar viagem internacional. */
+  passaporte?: string;
+  passaporte_validade?: string;
   /** Ficha (rel_clientes) e linha de `passageiros`, quando já gravado. */
   cliente_id?: string | null;
   passageiro_id?: string | null;
@@ -51,7 +54,7 @@ let seq = 0;
 export const chaveViajante = () => `v${Date.now().toString(36)}${(seq++).toString(36)}`;
 
 export const viajanteVazio = (comprador = false, nome = "", chave = chaveViajante()): Viajante => ({
-  chave, comprador, nome, telefone: "", cpf: "", email: "", nascimento: "", vinculo: "",
+  chave, comprador, nome, telefone: "", cpf: "", email: "", nascimento: "", vinculo: "", passaporte: "", passaporte_validade: "",
   valor_contratado: "", valor_pago: "", aereo_incluso: true, quarto_desejado: "", divide: "", divide_nome: "",
 });
 
@@ -142,16 +145,18 @@ export interface PessoaVenda {
   cpf: string;
   nascimento: string;
   passaporte: string;
+  /** 30/11: validade do passaporte (yyyy-mm-dd). A venda_cliente_resolver completa a ficha (só o vazio). */
+  passaporte_validade: string;
 }
-export const pessoaVazia = (): PessoaVenda => ({ id: null, nome: "", telefone: "", email: "", cpf: "", nascimento: "", passaporte: "" });
+export const pessoaVazia = (): PessoaVenda => ({ id: null, nome: "", telefone: "", email: "", cpf: "", nascimento: "", passaporte: "", passaporte_validade: "" });
 
 /** Preenche SÓ o que está vazio (o que já veio do lead/cliente fica). Nunca apaga. */
 export function completarPessoa(base: PessoaVenda, ficha: Partial<Record<keyof PessoaVenda, string | null | undefined>> | null | undefined): PessoaVenda {
   if (!ficha) return base;
   const r = { ...base };
-  for (const k of ["nome", "telefone", "email", "cpf", "nascimento", "passaporte"] as const) {
+  for (const k of ["nome", "telefone", "email", "cpf", "nascimento", "passaporte", "passaporte_validade"] as const) {
     const v = txt(ficha[k]).trim();
-    if (!String(r[k] ?? "").trim() && v) r[k] = k === "nascimento" ? v.slice(0, 10) : v;
+    if (!String(r[k] ?? "").trim() && v) r[k] = k === "nascimento" || k === "passaporte_validade" ? v.slice(0, 10) : v;
   }
   return r;
 }
@@ -168,6 +173,8 @@ export interface PaxJson {
   cpf?: string | null;
   email?: string | null;
   nascimento?: string | null;
+  passaporte?: string | null;
+  passaporte_validade?: string | null;
   vinculo?: string | null;
   valor_contratado?: number | null;
   valor_pago?: number | null;
@@ -191,6 +198,7 @@ export function viajantesParaJson(vs: Viajante[], nomeComprador: string): PaxJso
     cliente_id: v.cliente_id ?? null, passageiro_id: v.passageiro_id ?? null,
     chave: v.chave, comprador: v.comprador,
     telefone: vazio(v.telefone), cpf: vazio(v.cpf), email: vazio(v.email), nascimento: vazio(v.nascimento),
+    passaporte: vazio(v.passaporte ?? ""), passaporte_validade: vazio(v.passaporte_validade ?? ""),
     vinculo: v.comprador ? null : v.vinculo || null,
     valor_contratado: lerValor(v.valor_contratado), valor_pago: lerValor(v.valor_pago),
     aereo_incluso: v.aereo_incluso, quarto_desejado: vazio(v.quarto_desejado),
@@ -224,6 +232,7 @@ export interface PaxLinha {
 export interface AcompFicha {
   id: string; nome: string; vinculo?: string | null;
   cpf?: string | null; nascimento?: string | null; email?: string | null; telefone?: string | null;
+  passaporte?: string | null; passaporte_validade?: string | null;
 }
 
 export const normNome = (s: string | null | undefined) =>
@@ -282,6 +291,8 @@ export function restaurarViajantes(p: {
       cpf: txt(l?.cpf ?? j?.cpf ?? f?.cpf),
       email: txt(l?.email ?? j?.email ?? f?.email),
       nascimento: txt(l?.data_nascimento ?? j?.nascimento ?? f?.nascimento).slice(0, 10),
+      passaporte: txt(j?.passaporte ?? f?.passaporte),
+      passaporte_validade: txt(j?.passaporte_validade ?? f?.passaporte_validade).slice(0, 10),
       vinculo: (VINCULOS_OK.has(vin) ? vin : "") as VinculoViajante,
       valor_contratado: mostrarValor(valor),
       valor_pago: pago ? mostrarValor(pago) : "",
@@ -373,5 +384,6 @@ export function viajanteDaFicha(a: AcompFicha, base: Viajante): Viajante {
   return {
     ...base, nome: a.nome, cliente_id: a.id, cpf: a.cpf ?? "", nascimento: (a.nascimento ?? "").slice(0, 10),
     email: a.email ?? "", telefone: a.telefone ?? "", vinculo: (VINCULOS_OK.has(vin) ? vin : "") as VinculoViajante,
+    passaporte: a.passaporte ?? "", passaporte_validade: (a.passaporte_validade ?? "").slice(0, 10),
   };
 }
