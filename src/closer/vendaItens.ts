@@ -16,6 +16,7 @@ import {
 import { erroAmigavel, preVendaNoBitrix } from "./lib";
 import type { PaxJson } from "@/venda/vendaRegras";
 import { comTrechos, dadosParaBanco, lerTrechos } from "@/venda/iata";
+import { tipoDaVenda } from "@/venda/vendaFinal";
 
 export type StatusItem = "vendido" | "emitido" | "cancelado";
 export interface ItemVenda {
@@ -62,7 +63,12 @@ export async function listarItensDaVenda(negocioId: string): Promise<ItemVenda[]
     if (/qs_venda_itens/.test(error.message)) return [];
     throw new Error(error.message);
   }
-  return ((data ?? []) as Record<string, unknown>[]).map((r) => ({
+  return ((data ?? []) as Record<string, unknown>[]).map(itemDoBanco);
+}
+
+/** Linha de qs_venda_itens → item da tela (usado também pela venda aberta pelo id, src/venda/api.ts). */
+export function itemDoBanco(r: Record<string, unknown>): ItemVenda {
+  return {
     id: r.id as string, k: r.id as string, tipo: r.tipo as TipoItem, nome: (r.nome as string) ?? "",
     data_inicio: (r.data_inicio as string) ?? "", data_fim: (r.data_fim as string) ?? "",
     // Objeto/array (ex.: dados.trechos do aéreo, src/venda/iata.ts) volta como JSON texto — nunca "[object Object]".
@@ -72,7 +78,7 @@ export async function listarItensDaVenda(negocioId: string): Promise<ItemVenda[]
       : [],
     valor: numOuNulo(r.valor), custo: numOuNulo(r.custo), fornecedor: (r.fornecedor as string) ?? "",
     status: (r.status as StatusItem) ?? "vendido",
-  }));
+  };
 }
 
 export async function salvarItensDaVenda(negocioId: string, itens: ItemVenda[]): Promise<void> {
@@ -91,15 +97,27 @@ export async function salvarItensDaVenda(negocioId: string, itens: ItemVenda[]):
 export const somaDosItens = (itens: Pick<ItemVenda, "valor">[]) =>
   Math.round(itens.reduce((s, i) => s + (Number(i.valor) || 0), 0) * 100) / 100;
 
-/** O item que dá o "Tipo de venda" no Bitrix: o de maior valor (empate: o primeiro). */
+/**
+ * O item que dá o "Tipo de venda" no Bitrix. 30/11: a MESMA regra da 0424 (serviço da
+ * viagem no Rel) — expedição → expedição; pacote → pacote; aéreo + hospedagem/passeio/
+ * transfer/trem/carro/cruzeiro → pacote; senão o de maior valor (src/venda/vendaFinal.ts › tipoDaVenda).
+ * Quando a regra dá "pacote" sem item pacote, devolve o item mais caro com tipo "pacote".
+ */
 export function itemPrincipal<T extends Pick<ItemVenda, "tipo" | "valor">>(itens: T[]): T | null {
   let melhor: T | null = null;
   for (const i of itens) if (!melhor || (Number(i.valor) || 0) > (Number(melhor.valor) || 0)) melhor = i;
-  return melhor;
+  const tipo = tipoDaVenda(itens) as TipoItem | null;
+  if (!melhor || !tipo || tipo === melhor.tipo) return melhor;
+  return itens.find((i) => i.tipo === tipo) ?? { ...melhor, tipo };
 }
 
 // ── Pré-venda ──────────────────────────────────────────────────────────────
-export interface ResultadoPreVenda { mensagem: string; tom: "ok" | "aviso" }
+export interface ResultadoPreVenda {
+  mensagem: string; tom: "ok" | "aviso";
+  /** 30/11 (contrato B): o que a tela de venda fez e qual venda (sempre preenchidos pelo Subir venda). */
+  acao?: "salvar" | "reservar" | "consolidar";
+  vendaId?: string;
+}
 
 /**
  * "Marcar como venda": grava no banco (RPC) e já manda o Bitrix pra coluna de
@@ -183,7 +201,8 @@ export async function itensDaPropostaAprovada(leadId: string): Promise<{ itens: 
   // Desconto da opção: tira do maior item, pra soma bater com o que o cliente aprovou.
   const tot = totaisDaOpcao(op);
   if (tot.desconto > 0) {
-    const m = itemPrincipal(itens);
+    // O de MAIOR valor (não o tipo da venda): é dele que sai o desconto.
+    const m = itens.reduce<ItemVenda | null>((a, i) => (!a || (Number(i.valor) || 0) > (Number(a.valor) || 0) ? i : a), null);
     if (m) m.valor = Math.max(0, Math.round(((Number(m.valor) || 0) - tot.desconto) * 100) / 100);
   }
   if (p.destino) for (const i of itens) if (i.tipo === "pacote" && !i.dados.destino) i.dados.destino = p.destino;

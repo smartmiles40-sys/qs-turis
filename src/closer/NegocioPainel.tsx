@@ -37,7 +37,7 @@ import AvisoBitrix from "./AvisoBitrix";
 import SubirVenda from "@/venda/SubirVenda";
 import { ListaPropostasAnexadas } from "@/venda/PropostasAnexadas";
 import FamiliaDaVenda from "@/venda/FamiliaDaVenda";
-import { vendaAtivaDoCartao } from "@/venda/api";
+import { consolidarVenda, vendaAtivaDoCartao } from "@/venda/api";
 import { cancelarVendaUnico, mensagemCancelamento } from "@/cancelamento/api";
 import { PROPOSTAS_NO_QS } from "@/propostas/disponivel";
 import { SeloEmBreve } from "@/propostas/EmBreve";
@@ -169,6 +169,28 @@ export default function NegocioPainel({ id, onVoltar, links }: { id: string; onV
     catch (e) { setAviso({ tom: "erro", t: (e as Error).message }); }
     finally { setOcupado(false); }
   }
+  /**
+   * 30/11: quem vai mudou no cartão. Venda consolidada → reconsolida na hora (idempotente:
+   * refaz viagem/contas com quem entrou ou saiu), igual ao "Salvar e atualizar" do Subir venda.
+   */
+  async function reconsolidarSePreciso(r: { tom: "ok" | "aviso"; t: string }) {
+    const venda = vendaAtiva;
+    if (!venda || venda.estado !== "consolidada") { setAviso({ tom: r.tom, t: r.t }); await carregar(); return; }
+    setOcupado(true);
+    try {
+      const c = await consolidarVenda(venda.id);
+      if (!c.ok) setAviso({ tom: "aviso", t: `${r.t} Mas o Financeiro/Relacionamento não foram atualizados: ${c.faltas.join(" ")} Complete e use "Salvar e atualizar Financeiro/Rel" na venda.` });
+      else {
+        await espelharNoBitrix(n!.id).catch(() => null);
+        setAviso({ tom: r.tom, t: `${r.t} Financeiro e Relacionamento atualizados.${c.avisos.length ? ` Confira: ${c.avisos.join(" ")}` : ""}` });
+      }
+    } catch (e) {
+      setAviso({ tom: "aviso", t: `${r.t} Mas não deu pra atualizar o Financeiro/Relacionamento agora (${(e as Error).message}). Abra a venda e use "Salvar e atualizar Financeiro/Rel".` });
+    } finally {
+      setOcupado(false);
+      await carregar();
+    }
+  }
   /** Move no QS e manda pro Bitrix na hora (se falhar, o cron reenvia). */
   const moverEEspelhar = async (et: Etapa, motivo?: string) => {
     await moverNegocio(n.id, et, motivo);
@@ -196,8 +218,9 @@ export default function NegocioPainel({ id, onVoltar, links }: { id: string; onV
       <div className="grid grid-cols-1 lg:grid-cols-[1fr_360px] gap-4 items-start">
         <div className="space-y-4">
           {/* ── 12/11: QUEM VAI = a base comum do cartão, aberta e no topo (0351 → dados de todos à vista) ── */}
-          <FamiliaDaVenda negocioId={n.id} leadId={n.lead_id} versao={versaoAnexos} nomeTitular={nome} podeEditar={!encerrado && !consolidada}
-            onMudou={(r) => { setAviso({ tom: r.tom, t: r.t }); setVersaoFamilia((v) => v + 1); void carregar(); }}
+          {/* 30/11: regra única — entra/sai gente também depois de consolidada (aqui e no Subir venda), sempre reconsolidando. */}
+          <FamiliaDaVenda negocioId={n.id} leadId={n.lead_id} versao={versaoAnexos} nomeTitular={nome} podeEditar={!encerrado}
+            onMudou={(r) => { setVersaoFamilia((v) => v + 1); void reconsolidarSePreciso(r); }}
             onDadosMudaram={() => setVersaoFamilia((v) => v + 1)} />
 
           {/* ── 1. A venda (0207): itens por tipo; salvar já marca como venda ── */}
@@ -227,11 +250,14 @@ export default function NegocioPainel({ id, onVoltar, links }: { id: string; onV
               )}
               {preVenda ? (
                 <p className="text-[12.5px]" style={{ color: "var(--ink2)" }}>
-                  Registrada em {dataHoraBr(n.pre_venda_em)} — já conta no Dashboard. Falta fechar o pagamento e o contrato (abaixo).{" "}
-                  <button type="button" className="underline text-[12px]" style={{ color: "var(--ink3)" }} disabled={ocupado} onClick={() => {
-                    if (!window.confirm("Desfazer a venda registrada? Ela deixa de contar no Dashboard e o negócio volta pra etapa atual no Bitrix. Os itens ficam salvos.")) return;
-                    void rodarPreVenda(() => desfazerPreVenda(n.id));
-                  }}>desfazer</button>
+                  Registrada em {dataHoraBr(n.pre_venda_em)} — já conta no Dashboard. Falta fechar o pagamento e o contrato (abaixo).
+                  {/* 30/11: um caminho só pra desistir — "Cancelar venda" (src/cancelamento). O "desfazer" fica só pra venda antiga, sem registro novo. */}
+                  {!vendaQueVale && <>{" "}
+                    <button type="button" className="underline text-[12px]" style={{ color: "var(--ink3)" }} disabled={ocupado} onClick={() => {
+                      if (!window.confirm("Desfazer a venda registrada? Ela deixa de contar no Dashboard e o negócio volta pra etapa atual no Bitrix. Os itens ficam salvos.")) return;
+                      void rodarPreVenda(() => desfazerPreVenda(n.id));
+                    }}>desfazer</button>
+                  </>}
                 </p>
               ) : !consolidada && itensVenda.length ? (
                 <p className="text-[12.5px]" style={{ color: "var(--ink2)" }}>
@@ -253,7 +279,10 @@ export default function NegocioPainel({ id, onVoltar, links }: { id: string; onV
           {/* ── 2. Fechar: pagamento e contrato (ficha de fechamento) ── */}
           {(vendaRegistrada || encerrado) && (
             <Bloco titulo={consolidada ? "Venda fechada" : encerrado ? NOME_ETAPA[n.etapa] : "2. Fechar: pagamento e contrato"}
-              acao={!encerrado ? <Botao variante={consolidada ? "secundario" : "primario"} onClick={() => (consolidada ? setFichaAberta(true) : setRegistrarAberto(true))}>{consolidada ? "Corrigir fechamento" : "Fechar a venda"}</Botao> : undefined}>
+              acao={encerrado ? undefined
+                // 30/11: venda que veio do Subir venda corrige SÓ por lá ("Editar itens" → "Salvar e atualizar Financeiro/Rel").
+                : consolidada && vendaAtiva ? <Botao variante="secundario" onClick={() => setRegistrarAberto(true)}>Corrigir a venda</Botao>
+                : <Botao variante={consolidada ? "secundario" : "primario"} onClick={() => (consolidada ? setFichaAberta(true) : setRegistrarAberto(true))}>{consolidada ? "Corrigir fechamento" : "Fechar a venda"}</Botao>}>
               {consolidada && n.viagem_id ? (
                 <FichaFechamentoResumo key={n.consolidada_em ?? ""} viagemId={n.viagem_id} />
               ) : encerrado ? (
@@ -267,7 +296,8 @@ export default function NegocioPainel({ id, onVoltar, links }: { id: string; onV
               )}
             </Bloco>
           )}
-          {(vendaRegistrada || n.status_pagamento || n.status_contrato) && (
+          {/* 30/11: o pagamento (Solicitar pagamento / link) também em negociação, quando já há itens na venda. */}
+          {(vendaRegistrada || (!encerrado && itensVenda.length > 0) || n.status_pagamento || n.status_contrato) && (
             <PagamentoBloco negocio={n} onMudou={() => void carregar()} onAbrirSolicitacao={links.onAbrirSolicitacao} />
           )}
           {/* Contrato à parte da venda (29/10): sempre no cartão, antes ou depois de consolidar; sem ZapSign, modo manual. */}
@@ -365,7 +395,17 @@ export default function NegocioPainel({ id, onVoltar, links }: { id: string; onV
               onChange={(e) => {
                 const et = e.target.value as Etapa;
                 if (et === "aguardando_emissao" && !consolidada) { setRegistrarAberto(true); return; }
-                if ((et === "venda_realizada" || et === "venda_cancelada") && !consolidada) {
+                // 30/11: cancelar venda = um processo só (botão "Cancelar venda", src/cancelamento) — o seletor aponta pra ele.
+                if (et === "venda_cancelada" && vendaQueVale) {
+                  setAviso({ tom: "aviso", t: 'Pra cancelar a venda use o botão "Cancelar venda" (no bloco "A venda"): ele libera a vaga, tira da comissão e avisa Financeiro, Relacionamento e Bitrix — e o cartão vai sozinho pra "Venda cancelada".' });
+                  if (podeCancelarVenda) setCancelando({ motivo: "" });
+                  return;
+                }
+                if (et === "venda_cancelada" && !consolidada) {
+                  setAviso({ tom: "erro", t: 'Este cartão não tem venda reservada ou consolidada pra cancelar. Se o cliente desistiu antes de fechar, use "Perdido".' });
+                  return;
+                }
+                if (et === "venda_realizada" && !consolidada) {
                   setAviso({ tom: "erro", t: `${NOME_ETAPA[et]} vale só pra venda fechada. Primeiro "Registrar venda", depois "Fechar a venda".` });
                   return;
                 }

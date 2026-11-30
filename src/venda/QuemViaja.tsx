@@ -15,7 +15,9 @@ import { viajanteNovo } from "./api";
 import { VINCULOS_VIAJANTE, lerValor, sugestoesDaFicha, viajanteDaFicha, type AcompFicha, type Viajante, type VinculoViajante } from "./vendaRegras";
 import DadosDoViajante from "./DadosDoViajante";
 
-export default function QuemViaja({ viajantes, nomeComprador, dataViagem, totalVenda, onViajantes, modo = "tudo", daFicha = [] }: {
+export default function QuemViaja({ viajantes, nomeComprador, dataViagem, totalVenda, onViajantes, modo = "tudo", daFicha = [], internacional = false }: {
+  /** 30/11: viagem internacional → passaporte de cada um conta como falta. */
+  internacional?: boolean;
   viajantes: Viajante[];
   nomeComprador: string;
   dataViagem?: string | null;
@@ -110,7 +112,7 @@ export default function QuemViaja({ viajantes, nomeComprador, dataViagem, totalV
               </Campo>
             )}
             <DadosDoViajante v={v} viajantes={lista} nomeComprador={nomeComprador} dataViagem={dataViagem} onMudar={(p) => mudar(v.chave, p)}
-              semVinculo={modo === "pessoas"} />
+              semVinculo={modo === "pessoas"} internacional={internacional} />
           </div>
         </div>
       ))}

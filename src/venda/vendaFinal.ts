@@ -18,7 +18,8 @@ import {
   VINCULOS_VIAJANTE, lerValor, mostrarValor, normNome, viajanteVazio,
   type PagamentoVenda, type PessoaVenda, type Viajante, type VinculoViajante,
 } from "./vendaRegras.ts";
-import { problemasDoAereo, type TrechoVenda } from "./iata.ts";
+import { paisDoAeroporto, problemasDoAereo, type TrechoVenda } from "./iata.ts";
+import { destinoNacional } from "./familiaRegras.ts";
 
 const r2 = (n: number) => Math.round(n * 100) / 100;
 const txt = (v: unknown): string => (v == null ? "" : String(v));
@@ -156,6 +157,32 @@ export function vagasParaEstaVenda(vagasDaExpedicao: number, vs: Pick<Viajante, 
   return Math.max(0, Number(vagasDaExpedicao) || 0) + proprios;
 }
 
+/** Passageiro que já está ATIVO na expedição (exp_passageiros_ativos, 30/11). */
+export interface PaxAtivo { passageiro_id: string; cliente_id: string | null; nome: string; cpf: string | null; valor_contratado_brl: number | null; status: string | null; venda_id: string | null }
+
+/**
+ * 30/11: quantas pessoas da tela PRECISAM de vaga nova. Quem já é passageiro ativo da
+ * expedição com o mesmo cliente_id (veio do Bitrix ou de outra venda) não ocupa outra vaga —
+ * a mesma regra da venda_subir (só conta quem ainda não está ativo). Quem já é desta venda
+ * continua contando aqui, porque volta somado nas "vagas livres pra esta venda".
+ */
+export function pessoasQueOcupamVaga(
+  vs: Pick<Viajante, "comprador" | "cliente_id">[], ativos: Pick<PaxAtivo, "cliente_id" | "venda_id">[],
+  compradorClienteId?: string | null, vendaId?: string | null,
+): number {
+  const fora = new Set(ativos.filter((a) => a.cliente_id && (!vendaId || a.venda_id !== vendaId)).map((a) => a.cliente_id as string));
+  return vs.filter((v) => {
+    const cid = v.comprador ? compradorClienteId ?? v.cliente_id : v.cliente_id;
+    return !(cid && fora.has(cid));
+  }).length;
+}
+
+/** A pessoa da venda (comprador ou quem vai) já está na lista desta expedição? Aí lotada não trava. */
+export function alguemJaNaExpedicao(ids: (string | null | undefined)[], ativos: Pick<PaxAtivo, "cliente_id">[]): boolean {
+  const s = new Set(ids.filter(Boolean));
+  return ativos.some((a) => !!a.cliente_id && s.has(a.cliente_id));
+}
+
 /** "2 reservadas aguardando a troca do sistema" (0368: na fila do espelho). Vazio quando não há. */
 export function textoNaFila(naFila?: number | null): string {
   const n = Math.max(0, Number(naFila) || 0);
@@ -199,12 +226,83 @@ export function mensagemDoCancelamento(r: ResultadoCancelamento): string {
   return partes.join(" ");
 }
 
+// ── Viagem internacional + passaporte (30/11) ────────────────────────────────
+/**
+ * Internacional = expedição com destino fora do Brasil (mesma regra do banco,
+ * _destino_nacional) OU aéreo com algum aeroporto fora do Brasil (src/venda/iata.ts).
+ * Aeroporto que não está na lista (sem país) não decide nada.
+ */
+export function vendaInternacional(p: { destinosExpedicao: (string | null | undefined)[]; aeroportos: (string | null | undefined)[] }): boolean {
+  if (p.destinosExpedicao.some((d) => !!String(d ?? "").trim() && !destinoNacional(d))) return true;
+  return p.aeroportos.some((c) => { const pais = paisDoAeroporto(String(c ?? "").toUpperCase()); return !!pais && pais !== "Brasil"; });
+}
+
+/** Faltas de passaporte das pessoas DA TELA (antes de reservar/consolidar). O texto leva ao passo 1. */
+export function faltasDePassaporteNaTela(
+  pessoas: { nome: string; passaporte?: string | null; passaporte_validade?: string | null }[],
+  internacional: boolean, hoje: string = new Date().toISOString().slice(0, 10),
+): string[] {
+  if (!internacional) return [];
+  const f: string[] = [];
+  for (const [i, p] of pessoas.entries()) {
+    const quem = p.nome.trim() || `Pessoa ${i + 1}`;
+    if (!String(p.passaporte ?? "").trim()) f.push(`${quem}: falta o passaporte (viagem internacional).`);
+    else if (!String(p.passaporte_validade ?? "").trim()) f.push(`${quem}: falta a validade do passaporte.`);
+    else if (String(p.passaporte_validade).slice(0, 10) < hoje) f.push(`${quem}: passaporte vencido.`);
+  }
+  return f;
+}
+
+// ── Tipo da venda pro Bitrix (mesma regra da 0424) ──────────────────────────
+const COM_AEREO_VIRA_PACOTE = new Set(["hospedagem", "passeio", "transfer", "trem", "carro", "cruzeiro"]);
+/**
+ * O tipo que vale pra venda inteira (Bitrix/Dashboard e serviço da viagem no Rel):
+ *   1) tem expedição → expedicao; 2) tem pacote → pacote;
+ *   3) aéreo + hospedagem/passeio/transfer/trem/carro/cruzeiro → pacote;
+ *   4) senão, o do item mais caro (empate: o primeiro). null = sem itens.
+ * Seguro/visto/concierge/outro sozinhos não transformam aéreo em pacote.
+ */
+export function tipoDaVenda(itens: { tipo: string; valor?: number | null }[]): string | null {
+  const ts = itens.map((i) => i.tipo);
+  if (ts.includes("expedicao")) return "expedicao";
+  if (ts.includes("pacote")) return "pacote";
+  if (ts.includes("aereo") && ts.some((t) => COM_AEREO_VIRA_PACOTE.has(t))) return "pacote";
+  let melhor: { tipo: string; valor?: number | null } | null = null;
+  for (const i of itens) if (!melhor || (Number(i.valor) || 0) > (Number(melhor.valor) || 0)) melhor = i;
+  return melhor?.tipo ?? null;
+}
+
 // ── Faltas pra consolidar ───────────────────────────────────────────────────
 export const PASSO = { quem: 0, oque: 1, detalhes: 2, pagamento: 3, analise: 4 } as const;
+
+/**
+ * 30/11: o MÍNIMO pra "Salvar" (o que a venda_subir acao 'salvar' recusa). O resto
+ * (CPF, vínculo, vagas, pagamento que fecha…) só no Reservar/Consolidar.
+ */
+export function problemaParaSalvar(e: {
+  nomeComprador: string;
+  acompanhantes: Pick<Viajante, "nome">[];
+  itens: { tipo: string; rotulo: string; expedicaoEscolhida?: boolean; data_inicio?: string; data_fim?: string }[];
+  total: number;
+  linhas: LinhaPagamento[];
+}): string | null {
+  if (e.nomeComprador.trim().length < 3) return "Escreva o nome completo de quem comprou.";
+  if (e.acompanhantes.some((v) => v.nome.trim().length < 3)) return "Quem vai junto: escreva o nome de cada pessoa (ou tire quem não vai).";
+  if (!e.itens.length) return "Toque em pelo menos um cartão: o que o cliente comprou?";
+  const exp = e.itens.find((i) => i.tipo === "expedicao" && i.expedicaoEscolhida === false);
+  if (exp) return `${exp.rotulo}: escolha qual expedição foi vendida.`;
+  const errado = e.itens.find((i) => i.data_inicio && i.data_fim && i.data_fim < i.data_inicio);
+  if (errado) return `${errado.rotulo}: a segunda data está antes da primeira.`;
+  if (!(Number(e.total) > 0)) return "Coloque o valor de pelo menos um item (o total não pode ficar zerado).";
+  for (const [n, l] of e.linhas.entries()) { const p = problemaDaLinha(l, n + 1); if (p) return p; }
+  return null;
+}
 
 /** Em qual passo da tela a falta (texto em PT-BR, nosso ou da venda_consolidar) se resolve. */
 export function passoDaFalta(f: string): number {
   const t = normNome(f);
+  // 0437: "Rateio: …" (valor de cada pessoa passa do total) — o valor por pessoa fica em Detalhes.
+  if (/^rateio|valor de cada pessoa/.test(t)) return PASSO.detalhes;
   if (/pagamento|soma|parcela|forma de pag|financeiro|total|valor da venda/.test(t)) return PASSO.pagamento;
   // "falta a data de nascimento" é da PESSOA (antes caía em Detalhes pelo "data").
   if (/nascimento|cpf|vinculo|telefone|e-?mail|passaporte/.test(t)) return PASSO.quem;
@@ -269,7 +367,7 @@ export const brl = (v: number | null | undefined) =>
 
 // ── Juntar a família com a lista da expedição ───────────────────────────────
 // `responsavel` fica de fora: aponta pra uma chave da lista de origem, que pode não existir na outra.
-const CAMPOS_PESSOAIS = ["nome", "telefone", "cpf", "email", "nascimento", "vinculo", "cliente_id"] as const;
+const CAMPOS_PESSOAIS = ["nome", "telefone", "cpf", "email", "nascimento", "passaporte", "passaporte_validade", "vinculo", "cliente_id"] as const;
 
 function acharMesma(v: Viajante, lista: Viajante[]): number {
   let i = lista.findIndex((x) => !x.comprador && x.chave === v.chave);
@@ -410,8 +508,10 @@ export interface RascunhoTela {
 }
 
 /** Chave do localStorage: um rascunho por cartão (closer) ou por cliente/viagem (Rel/Ops). */
-export function chaveRascunho(p: { origem: string; negocioId?: string | null; clienteId?: string | null; viagemId?: string | null }): string {
+export function chaveRascunho(p: { origem: string; negocioId?: string | null; clienteId?: string | null; viagemId?: string | null; vendaId?: string | null }): string {
   if (p.negocioId) return `qs:subir-venda:neg:${p.negocioId}`;
+  // 30/11: venda aberta pelo id (Rel/Ops corrigindo uma venda existente) — um rascunho por venda.
+  if (p.vendaId) return `qs:subir-venda:venda:${p.vendaId}`;
   return `qs:subir-venda:${p.origem}:${p.clienteId || "novo"}:${p.viagemId || "-"}`;
 }
 
