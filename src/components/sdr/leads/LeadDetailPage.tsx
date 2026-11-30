@@ -36,7 +36,7 @@ import "./ficha/ficha.css";
 import MenuDaFicha, { type ItemDoMenu } from "./ficha/MenuDaFicha";
 import CadenciaSdr from "./ficha/CadenciaSdr";
 import PassagemDoSdr from "./ficha/PassagemDoSdr";
-import VendaResumo, { useVendaDoLead } from "./ficha/VendaResumo";
+import VendaResumo, { VendaResumoLeitura, useVendaDoLead } from "./ficha/VendaResumo";
 import { IcCalendario, IcCheck, IcNota, IcPontos, IcRaio, IcRelogio, IcSeta, IcTelefone, IcVoltar, IcWhats } from "./ficha/icones";
 import {
   dataRelativa, ehLigacao, escolherProximoPasso, iniciaisDoNome, diaDaCadencia, passaNoFiltro, quandoCurto,
@@ -343,6 +343,9 @@ export default function LeadDetailPage({ leadId, onBack, papel: papelDaProp }: L
   // ── Venda do closer (card "Venda" + "Marcar como ganho" → SubirVenda) ──
   const veVenda = papel === "closer" && podeAbrirAreaCloser(currentUser);
   const venda = useVendaDoLead(leadId, veVenda);
+  // 30/11: o SDR (dono do lead ou gestão) vê o resumo da venda em LEITURA — quem
+  // decide é o banco (venda_resumo_do_lead); sem venda/permissão o card não aparece.
+  const veVendaLeitura = papel === "sdr";
   // Saiu do bloco "Venda" (contrato/link mudam lá dentro) → o card relê.
   function setAba(nova: AbaAtividade) {
     if (aba === "venda" && nova !== "venda" && veVenda) venda.recarregar();
@@ -1853,6 +1856,7 @@ export default function LeadDetailPage({ leadId, onBack, papel: papelDaProp }: L
               onMarcar={(t) => { if (t.status === "concluida") void desfazerTarefa(t); else void concluirTarefa(t); }}
             />
           )}
+          {veVendaLeitura && <VendaResumoLeitura leadId={lead.id} />}
           {renderSobre(lead)}
           {/* As respostas do formulário da LP (14/09) — no closer já entram na Passagem do SDR. */}
           {papel === "sdr" && <RespostasDoFormulario leadId={lead.id} variante="coluna" />}

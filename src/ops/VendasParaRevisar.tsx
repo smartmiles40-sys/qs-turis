@@ -4,7 +4,10 @@
 //   "O operacional não tem que aprovar nenhuma venda... fica responsável por
 //    sempre revisar todas as vendas mas não tem que aprovar nada."
 //
-// Só LEITURA do que o closer registrou (qs_vendas + qs_venda_itens + viajantes
+// 30/11: TODAS as vendas (closer, Relacionamento e Operacional — a 0437 tira o
+// filtro origem='closer' e devolve `origem` + quem subiu/vendeu), com "Abrir/
+// corrigir" que abre a venda na tela única de venda.
+// Só LEITURA do que foi registrado (qs_vendas + qs_venda_itens + viajantes
 // da expedição): cliente, closer, itens, viajantes (nome, CPF, nascimento, valor,
 // aéreo incluso), total e pagamento. "Revisado" (+ observação) grava a revisão
 // (venda_marcar_revisada, 0329) — não é aprovação e nada trava sem ela.
@@ -21,6 +24,9 @@ import { supabase } from "@/lib/supabase";
 import { Aviso, Botao, Entrada, Etiqueta, Vazio } from "@/rel/ui";
 import { TIPOS, type TipoItem } from "@/propostas/lib";
 import { FORMAS_PAGAMENTO, brl, dataBr, dataHoraBr, type FormaPagamento } from "@/closer/lib";
+import type { ResultadoPreVenda } from "@/closer/vendaItens";
+import AbrirVenda from "@/venda/AbrirVenda";
+import { ROTULO_ESTADO, ROTULO_ORIGEM, TOM_ESTADO } from "@/venda/apiExtra";
 
 interface Viajante {
   passageiro_id: string | null; nome: string | null; cpf: string | null; nascimento: string | null;
@@ -48,6 +54,8 @@ interface VendaRevisao {
   condicao_especial: boolean; condicao_obs: string | null; observacoes: string | null;
   revisado_em: string | null; revisao_obs: string | null; revisado_por_nome: string | null;
   closer_nome: string | null; etapa: string | null; consolidada_em: string | null;
+  /** 0437 (nomes aceitos até a frente A fechar): quem vendeu e quem subiu. Ausentes = banco antigo. */
+  vendedor_nome?: string | null; criado_por_nome?: string | null; subido_por_nome?: string | null; estado?: string | null;
   cliente: { id: string | null; nome: string | null; cpf: string | null; nascimento: string | null; telefone: string | null; email: string | null };
   itens: ItemRevisao[];
   /** 0351 (sem a 0351 no banco: undefined). */
@@ -56,6 +64,10 @@ interface VendaRevisao {
 }
 
 const CONDICAO: Record<string, string> = { avista: "À vista", parcelado: "Parcelado", entrada: "Entrada + parcelas" };
+/** Quem vendeu: o vendedor escolhido (0437) ou, na venda do closer, o dono do cartão. */
+const vendedorDe = (v: VendaRevisao) => v.vendedor_nome ?? (v.origem === "closer" ? v.closer_nome : null) ?? null;
+/** Quem subiu a venda no QS (0437); sem o campo, o closer da venda do cartão. */
+const subiuDe = (v: VendaRevisao) => v.subido_por_nome ?? v.criado_por_nome ?? (v.origem === "closer" ? v.closer_nome : null) ?? null;
 
 function erroDaRevisao(e: unknown): string {
   const m = String((e as { message?: string })?.message ?? e ?? "");
@@ -75,6 +87,8 @@ export default function VendasParaRevisar({ onAbrirExpedicao, onMudou }: {
   const [lista, setLista] = useState<VendaRevisao[] | null>(null);
   const [erro, setErro] = useState<string | null>(null);
   const [aviso, setAviso] = useState<string | null>(null);
+  const [avisoVenda, setAvisoVenda] = useState<ResultadoPreVenda | null>(null);
+  const [abrindo, setAbrindo] = useState<string | null>(null);
 
   const carregar = useCallback(async () => {
     const { data, error } = await supabase.rpc("ops_vendas_para_revisar", { p_todas: todas });
@@ -100,7 +114,7 @@ export default function VendasParaRevisar({ onAbrirExpedicao, onMudou }: {
         <div className="flex-1 min-w-[240px]">
           <h1 className="text-xl font-bold" style={{ color: "var(--ink)" }}>Vendas para revisar</h1>
           <p className="text-[13px]" style={{ color: "var(--ink3)" }}>
-            O que os closers registraram, do jeito que ficou gravado. Revisar <b>não é aprovar</b>: nada trava sem a revisão.
+            Todas as vendas que subiram no QS (Closer, Relacionamento e Operacional), do jeito que ficaram gravadas. Revisar <b>não é aprovar</b>: nada trava sem a revisão.
             Achou valor errado numa expedição? Corrija na aba Valores — a venda, a ficha e o Bitrix acompanham.
           </p>
         </div>
@@ -109,23 +123,27 @@ export default function VendasParaRevisar({ onAbrirExpedicao, onMudou }: {
         </label>
       </div>
       {aviso && <Aviso tom="ok">{aviso}</Aviso>}
+      {avisoVenda && <div role="status" onClick={() => setAvisoVenda(null)}><Aviso tom={avisoVenda.tom}>{avisoVenda.mensagem}</Aviso></div>}
       {erro && <Aviso tom="erro">{erro}</Aviso>}
       {lista === null ? (
         <p className="text-[13px]" style={{ color: "var(--ink3)" }}>Carregando…</p>
       ) : lista.length === 0 && !erro ? (
-        <Vazio titulo="Nenhuma venda esperando revisão" texto="Quando um closer registrar uma venda, ela aparece aqui." />
+        <Vazio titulo="Nenhuma venda esperando revisão" texto="Quando alguém subir uma venda (Closer, Relacionamento ou Operacional), ela aparece aqui." />
       ) : (
         <>
           {lista.length > 0 && <p className="text-[12.5px]" style={{ color: "var(--ink3)" }}>{pendentes} sem revisão{todas ? ` · ${lista.length - pendentes} revisada(s)` : ""}.</p>}
-          {lista.map((v) => <CartaoVenda key={v.id} v={v} onMarcar={marcar} onAbrirExpedicao={onAbrirExpedicao} />)}
+          {lista.map((v) => <CartaoVenda key={v.id} v={v} onMarcar={marcar} onAbrirExpedicao={onAbrirExpedicao} onAbrirVenda={(id) => { setAvisoVenda(null); setAbrindo(id); }} />)}
         </>
       )}
+      {abrindo && <AbrirVenda vendaId={abrindo} origem="ops" onFechar={() => setAbrindo(null)}
+        onSalvo={(r) => { setAbrindo(null); setAvisoVenda(r); void carregar(); onMudou?.(); }} />}
     </div>
   );
 }
 
-function CartaoVenda({ v, onMarcar, onAbrirExpedicao }: {
+function CartaoVenda({ v, onMarcar, onAbrirExpedicao, onAbrirVenda }: {
   v: VendaRevisao;
+  onAbrirVenda: (vendaId: string) => void;
   onMarcar: (v: VendaRevisao, obs: string, desfazer: boolean) => Promise<void>;
   onAbrirExpedicao: (expedicaoId: string, tipo: string | null) => void;
 }) {
@@ -152,8 +170,14 @@ function CartaoVenda({ v, onMarcar, onAbrirExpedicao }: {
             {v.cliente?.cpf ? `CPF ${v.cliente.cpf}` : "sem CPF"} · {v.cliente?.nascimento ? `nasc. ${dataBr(v.cliente.nascimento)}` : "sem nascimento"}
             {v.cliente?.telefone ? ` · ${v.cliente.telefone}` : ""}
           </p>
+          <p className="text-[12.5px] flex flex-wrap items-center gap-1.5" style={{ color: "var(--ink3)" }}>
+            <Etiqueta tom={v.origem === "closer" ? "neutro" : "rel"}>{ROTULO_ORIGEM[v.origem] ?? v.origem}</Etiqueta>
+            {v.estado && <Etiqueta tom={TOM_ESTADO[v.estado] ?? "neutro"}>{ROTULO_ESTADO[v.estado] ?? v.estado}</Etiqueta>}
+          </p>
           <p className="text-[12.5px]" style={{ color: "var(--ink3)" }}>
-            Closer: <b>{v.closer_nome ?? "—"}</b> · registrada em {dataHoraBr(v.criado_em)}
+            Vendeu: <b>{vendedorDe(v) ?? "—"}</b>
+            {subiuDe(v) && subiuDe(v) !== vendedorDe(v) ? <> · subiu: <b>{subiuDe(v)}</b></> : null}
+            {" "}· registrada em {dataHoraBr(v.criado_em)}
             {v.atualizado_em && v.atualizado_em !== v.criado_em ? ` · mudou em ${dataHoraBr(v.atualizado_em)}` : ""}
             {v.consolidada_em ? " · fechada" : ""}
           </p>
@@ -255,6 +279,7 @@ function CartaoVenda({ v, onMarcar, onAbrirExpedicao }: {
           </>
         )}
         {v.revisado_em && <Botao variante="fantasma" disabled={ocupado} onClick={() => void rodar(true)}>Desfazer revisão</Botao>}
+        {!revisando && v.estado !== "cancelada" && <Botao onClick={() => onAbrirVenda(v.id)}>Abrir / corrigir</Botao>}
       </div>
     </section>
   );

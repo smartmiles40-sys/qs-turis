@@ -4,12 +4,15 @@
 // sai junto (mesma venda / mesmo negócio do Bitrix / mesma viagem), o que já foi
 // pago e pede o motivo. Venda feita no QS sai INTEIRA (não dá pra tirar só uma
 // pessoa por aqui — isso é "Editar quem vai").
+// 30/11: mostra quem sai junto quando a venda do QS sai inteira, e depois de
+// cancelar leva o card do closer pro Bitrix NA HORA (sem esperar o cron).
 import { useEffect, useMemo, useState } from "react";
 import { Aviso, Botao, Campo, Etiqueta, Modal } from "@/rel/ui";
 import {
   brl, cancelarVendaUnico, dataBr, mensagemCancelamento, previaCancelamento,
   type AreaCancelamento, type Previa, type ResultadoCancelamentoUnico,
 } from "./api";
+import { espelharCancelamentoNoBitrix } from "@/venda/apiExtra";
 
 type Props = {
   aberto: boolean;
@@ -66,6 +69,11 @@ export default function CancelarVendaModal({ aberto, area, passageiros, vendas, 
     escolhidos.forEach((p) => p.venda_id && s.add(p.venda_id));
     return [...s].filter((id) => (previa?.vendas ?? []).some((v) => v.id === id));
   }, [escolhidos, vendas, previa]);
+  // 30/11: quem sai junto em cada venda do QS escolhida (as pessoas dela andam juntas).
+  const saemJuntos = useMemo(() => vendasEscolhidas.map((vid) => {
+    const nomes = ativos.filter((p) => p.venda_id === vid).map((p) => p.nome);
+    return { vendaId: vid, nomes };
+  }), [vendasEscolhidas, ativos]);
   const pagoPax = escolhidos.reduce((s, p) => s + (p.venda_id ? 0 : p.valor_pago), 0);
   const pagoVendas = (previa?.vendas ?? []).filter((v) => vendasEscolhidas.includes(v.id)).reduce((s, v) => s + v.pago, 0);
   const pago = pagoPax + pagoVendas;
@@ -80,7 +88,11 @@ export default function CancelarVendaModal({ aberto, area, passageiros, vendas, 
         passageiros: escolhidos.filter((p) => !p.venda_id).map((p) => p.id),
         vendas: vendasEscolhidas, viagens, motivo, area,
       });
-      onFeito(r, mensagemCancelamento(r));
+      // O card do closer (venda com cartão) sai da coluna de venda no Bitrix agora. Best-effort: se falhar, o cartão fica "pendente".
+      const comCartao = (previa?.vendas ?? []).some((v) => vendasEscolhidas.includes(v.id) && v.negocio_id);
+      const bx = comCartao && r.id ? await espelharCancelamentoNoBitrix(r.id).catch(() => null) : null;
+      const extra = !comCartao ? "" : bx?.ok ? " O card do closer no Bitrix já foi atualizado." : " O card do closer no Bitrix ficou pendente de envio.";
+      onFeito(r, mensagemCancelamento(r) + extra);
     } catch (e) {
       setErro(e instanceof Error ? e.message : "Erro ao cancelar");
     } finally { setRodando(false); }
@@ -135,6 +147,17 @@ export default function CancelarVendaModal({ aberto, area, passageiros, vendas, 
                 </p>
               )}
             </div>
+
+            {saemJuntos.length > 0 && (
+              <div className="rounded-lg p-3 text-[12.5px] space-y-1" style={{ background: "var(--card2)", color: "var(--ink2)" }}>
+                <p className="font-semibold" style={{ color: "var(--ink)" }}>A venda do QS sai inteira — saem juntos:</p>
+                {saemJuntos.map((g) => (
+                  <p key={g.vendaId}>
+                    {g.nomes.length ? g.nomes.join(", ") : "Venda sem passageiro de expedição: saem os itens dela (aéreo, seguro, hospedagem…)."}
+                  </p>
+                ))}
+              </div>
+            )}
 
             {previa.viagens.length > 0 && (
               <div className="text-[12.5px]" style={{ color: "var(--ink3)" }}>

@@ -267,7 +267,13 @@ export default function OportunidadeModal({ id, onFechar, onMudou, onAbrirClient
       {op && (
         <SubirVenda origem="rel" aberto={vendendo} onFechar={() => setVendendo(false)}
           cliente={{ id: op.cliente_id, nome: op.cliente?.nome ?? "" }} viagemId={op.viagem_id ?? null}
-          onSalvo={() => { setVendendo(false); setFechando("ganho"); }} />
+          onSalvo={(r) => {
+            setVendendo(false);
+            // 30/11: só pede "Ganho" quando a venda foi fechada (reservar/consolidar); "Salvar" é negociação e só fecha.
+            const acao = (r as { acao?: "salvar" | "reservar" | "consolidar" }).acao;
+            const fechou = acao === "reservar" || acao === "consolidar";
+            if (fechou) setFechando("ganho"); else onMudou();
+          }} />
       )}
       <Fechamento op={fechando ? op : null} etapa={fechando} onFechar={() => setFechando(null)}
         onFeito={(o) => { setFechando(null); setOp(o); void eventos(o.id).then(setHist); onMudou(); }} />

@@ -7,6 +7,7 @@
 // na venda (0295) — as propostas geradas pelo QS seguem "Em breve".
 // Não grava nada: contrato e link de pagamento abrem o bloco "Venda" da
 // Atividade (ContratoBloco/PagamentoBloco de sempre); a venda é a SubirVenda.
+// 30/11: VendaResumoLeitura (fim do arquivo) = o card pro SDR, só leitura.
 // -----------------------------------------------------------------------------
 import { useCallback, useEffect, useState } from "react";
 import { supabase } from "@/lib/supabase";
@@ -14,6 +15,7 @@ import { ETAPAS_FINAIS, NOME_ETAPA, brl, type Negocio } from "@/closer/lib";
 import { itemPrincipal, listarItensDaVenda, nomeSugerido, somaDosItens, type ItemVenda } from "@/closer/vendaItens";
 import { listarPropostasDaVenda } from "@/venda/propostaAnexo";
 import { passosDaVenda } from "./regras";
+import { vendaResumoDoLead, type ResumoVendaDoLead } from "@/venda/apiExtra";
 
 const SELECT = "*, lead:qs_leads(id, full_name, first_name, last_name, phone, email, bitrix_id), closer:qs_users!qs_closer_negocios_closer_id_fkey(name)";
 
@@ -108,6 +110,38 @@ export default function VendaResumo({ venda, reuniaoRealizada, pacoteDoLead, onA
       <button type="button" className="fl-btn" onClick={onAbrirVenda}>
         {!n ? "Trazer pro pipeline" : contratoFeito ? "Ver contrato e pagamento" : n.status_contrato ? "Acompanhar contrato" : "Enviar contrato"}
       </button>
+    </section>
+  );
+}
+
+// ── SDR (30/11): o resumo da venda em modo LEITURA ──────────────────────────
+// O SDR dono do lead vê se o lead virou venda (estado, total e itens), sem abrir
+// o cartão do closer: vem de venda_resumo_do_lead (0437, security definer). Sem
+// venda (ou banco sem a 0437 / sem permissão) → o card não aparece.
+const ROTULO_ESTADO_SDR: Record<string, string> = {
+  negociacao: "Em negociação", reservada: "Vaga reservada", consolidada: "Venda fechada", cancelada: "Cancelada",
+};
+
+export function VendaResumoLeitura({ leadId }: { leadId: string }) {
+  const [r, setR] = useState<ResumoVendaDoLead | null>(null);
+  useEffect(() => {
+    let vivo = true;
+    setR(null);
+    vendaResumoDoLead(leadId).then((x) => { if (vivo) setR(x); }).catch(() => { if (vivo) setR(null); });
+    return () => { vivo = false; };
+  }, [leadId]);
+  if (!r) return null;
+  return (
+    <section className="fl-card" aria-label="Venda do lead">
+      <div className="fl-card__topo">
+        <h2>Venda</h2>
+        <span className="fl-card__meta">{ROTULO_ESTADO_SDR[r.estado] ?? r.estado}</span>
+      </div>
+      <div className="fl-linha"><span>Total</span><span>{r.total ? brl(r.total) : "—"}</span></div>
+      {r.itens.map((i, k) => (
+        <div key={k} className="fl-linha"><span>{i.descricao || i.tipo}</span><span>{i.valor ? brl(i.valor) : "—"}</span></div>
+      ))}
+      <p className="fl-mudo">Só leitura: quem mexe na venda é o closer.</p>
     </section>
   );
 }

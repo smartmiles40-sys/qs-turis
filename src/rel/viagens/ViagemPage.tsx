@@ -252,6 +252,8 @@ export default function ViagemPage({ id, onVoltar, onAbrirCliente, onAbrirConver
   const [maisAcoes, setMaisAcoes] = useState(false);
   const [cancelando, setCancelando] = useState(false);
   const [cancelouMsg, setCancelouMsg] = useState<string | null>(null);
+  // 30/11: resultado da "Nova venda nesta viagem" — a viagem recarrega (itens, voos, financeiro) e o recado fica aqui
+  const [vendaMsg, setVendaMsg] = useState<{ tom: "ok" | "aviso"; mensagem: string } | null>(null);
   // o conferente (lib/problemas.ts): riscos + os trechos que a linha do tempo desenha
   const [analise, setAnalise] = useState<Analise | null>(null);
   const [aba, setAba] = useState<"dia" | "tipo">("dia");
@@ -412,6 +414,7 @@ export default function ViagemPage({ id, onVoltar, onAbrirCliente, onAbrirConver
         onFechar={() => setCancelando(false)}
         onFeito={(_r, msg) => { setCancelando(false); setCancelouMsg(msg); void carregar(); }} />
       {cancelouMsg && <div className="mb-3"><Aviso tom="ok">{cancelouMsg}</Aviso></div>}
+      {vendaMsg && <div className="mb-3" onClick={() => setVendaMsg(null)}><Aviso tom={vendaMsg.tom}>{vendaMsg.mensagem}</Aviso></div>}
       <button onClick={onVoltar} className="vf-voltar">
         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d="M15 18l-6-6 6-6" /></svg>
         Viagens
@@ -462,7 +465,8 @@ export default function ViagemPage({ id, onVoltar, onAbrirCliente, onAbrirConver
               <Botao onClick={() => setEditando(true)}>Editar viagem</Botao>
               {/* 0214: venda nova nesta viagem (seguro, passeio, upgrade…) pela tela única de venda. */}
               {ativa && <BotaoSubirVenda origem="rel" viagemId={v.id} rotulo="Nova venda nesta viagem"
-                cliente={v.cliente_id ? { id: v.cliente_id, nome: comprador || "Cliente da viagem" } : undefined} />}
+                cliente={v.cliente_id ? { id: v.cliente_id, nome: comprador || "Cliente da viagem" } : undefined}
+                onSalvo={(r) => { setVendaMsg(r); revisou(); }} />}
               {/* Central de Solicitações (0149): ex. pedir emissão/alteração pra Operações */}
               <BotaoPedirOutroSetor deSetor="relacionamento" onCriada={() => setSinalPedidos((n) => n + 1)} alvo={{ viagemId: v.id, clienteId: v.cliente_id, sobre }} />
               {ativa && <Botao onClick={() => setAddPass(true)}>+ Passageiro</Botao>}
