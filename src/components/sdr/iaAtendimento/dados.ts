@@ -40,6 +40,7 @@ export interface Simulacao {
   ficha: Record<string, string>;
   estado: "aberta" | "agendou" | "transferiu" | "encerrada";
   desfecho: Record<string, unknown>;
+  ia_pausada?: boolean;
   criada_em: string;
   atualizada_em: string;
 }
@@ -49,7 +50,7 @@ export interface Chamada { nome: string; args: Record<string, unknown>; resultad
 export interface SimMsg {
   id: number;
   simulacao_id: string;
-  papel: "cliente" | "ia" | "sistema";
+  papel: "cliente" | "ia" | "sistema" | "sdr";
   conteudo: string;
   meta: { baloes?: string[]; chamadas?: Chamada[]; avisos?: string[]; uso?: { entrada: number; saida: number }; ms?: number; modelo?: string; licoes?: number };
   nota: -1 | 1 | null;
@@ -83,6 +84,16 @@ export interface Turma {
   data_embarque: string | null; data_retorno: string | null; status: string;
   pax_planejados: number; ocupados: number; vagas: number; slug: string | null;
 }
+
+export interface PaginaSite {
+  slug: string; url: string | null; tipo: "expedicao" | "pacote"; ativo: boolean; nome: string | null;
+  principal: Record<string, unknown> | null; secoes: Record<string, string>;
+  lido_em: string | null; mudou_em: string | null; erro: string | null;
+  mudancas: { em: string; o_que: string[] }[];
+  notas_time: string; notas_em: string | null;
+}
+
+export interface Mudanca { id: number; alvo: string; rotulo: string; antes: string | null; depois: string | null; por: string | null; em: string }
 
 export interface Fonte { id: number; slug: string; secao: string; titulo: string | null; conteudo: string; ativo: boolean; atualizada_em: string }
 

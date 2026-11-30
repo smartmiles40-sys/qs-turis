@@ -44,6 +44,7 @@ import { SeloEmBreve } from "@/propostas/EmBreve";
 import CadastroDoLead from "@/clientes/cadastro/CadastroDoLead";
 import ReunioesDoCliente from "@/controle-comercial/ReunioesDoCliente";
 import RespostasDoFormulario from "@/components/sdr/leads/RespostasDoFormulario";
+import FichaSpin from "@/components/sdr/leads/FichaSpin";
 import FaixaClienteDaCasa from "@/clientes/FaixaClienteDaCasa";
 import { BotaoPedirOutroSetor } from "@/solicitacoes/PedirOutroSetor"; // ponte/pedidos: pedir a outro setor já amarrado ao lead
 import { desfazerPreVenda, listarItensDaVenda, nomeSugerido, somaDosItens, type ItemVenda } from "./vendaItens";
@@ -355,6 +356,8 @@ export default function NegocioPainel({ id, onVoltar, links }: { id: string; onV
 
           {/* O que o cliente respondeu na LP (some sozinho quando não há resposta). */}
           <RespostasDoFormulario leadId={n.lead_id} variante="ficha" />
+          {/* A ficha SPIN/BANT que o SDR (ou a IA) montou antes da reunião. */}
+          <FichaSpin leadId={n.lead_id} variante="ficha" />
 
           <Bloco titulo="Etapa">
             <select className="rel-input" value={n.etapa} disabled={ocupado} aria-label="Mover para"

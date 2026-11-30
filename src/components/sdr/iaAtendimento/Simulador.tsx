@@ -8,6 +8,10 @@
 //   Corrigir  você escreve como deveria ser → a conversa segue COM a sua
 //             versão, e a IA propõe uma lição geral pra você aprovar
 //   Refazer   (só na última) pede outra resposta pra mesma mensagem
+//
+// "Assumir como SDR" (30/11): treina o botão que o SDR vai ter na conversa de
+// verdade — a IA para, você escreve como SDR (e como cliente), e "Devolver pra
+// IA" faz ela continuar lendo o que o SDR escreveu como se fosse dela.
 // -----------------------------------------------------------------------------
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { supabase } from "@/lib/supabase";
@@ -30,6 +34,7 @@ export default function Simulador({ sdrs, sdrId, onSdr }: Props) {
   const [corrigindo, setCorrigindo] = useState<SimMsg | null>(null);
   const [detalhe, setDetalhe] = useState<number | null>(null);
   const [prompt, setPrompt] = useState<string | null>(null);
+  const [comoSdr, setComoSdr] = useState(false);
   const fimRef = useRef<HTMLDivElement>(null);
 
   const sim = useMemo(() => sims.find((s) => s.id === simId) ?? null, [sims, simId]);
@@ -52,6 +57,9 @@ export default function Simulador({ sdrs, sdrId, onSdr }: Props) {
 
   useEffect(() => { setSimId(null); setMsgs([]); void carregarSims(); }, [carregarSims]);
   useEffect(() => { if (simId) void carregarMsgs(simId); else setMsgs([]); }, [simId, carregarMsgs]);
+  // trocou de conversa: se ela estava assumida, já abre escrevendo como SDR
+  const pausadaAqui = !!sims.find((x) => x.id === simId)?.ia_pausada;
+  useEffect(() => { setComoSdr(pausadaAqui); }, [simId, pausadaAqui]);
   useEffect(() => { fimRef.current?.scrollIntoView({ behavior: "smooth", block: "end" }); }, [msgs.length, enviando]);
 
   const criar = async () => {
@@ -73,10 +81,31 @@ export default function Simulador({ sdrs, sdrId, onSdr }: Props) {
     if (simId === s.id) setSimId(null);
   };
 
+  const pausada = !!sim?.ia_pausada;
+  const escrevendoComoSdr = pausada && comoSdr;
+
+  const assumir = async (pausar: boolean) => {
+    if (!sim) return;
+    try {
+      const r = await chamarIa<{ simulacao: Simulacao }>({ acao: "pausar", simulacao_id: sim.id, pausada: pausar });
+      setSims((l) => l.map((x) => (x.id === r.simulacao.id ? r.simulacao : x)));
+      setComoSdr(pausar);
+      await carregarMsgs(sim.id);
+    } catch (e) { notifyError((e as Error).message); }
+  };
+
   const enviar = async (regenerar = false) => {
     if (!sim || enviando) return;
     const t = texto.trim();
     if (!regenerar && !t) return;
+    if (escrevendoComoSdr) {
+      setEnviando(true);
+      setTexto("");
+      try { await chamarIa({ acao: "mensagem_sdr", simulacao_id: sim.id, texto: t }); }
+      catch (e) { notifyError((e as Error).message); setTexto(t); }
+      finally { await carregarMsgs(sim.id); setEnviando(false); }
+      return;
+    }
     setEnviando(true);
     if (!regenerar) {
       // mostra na hora; o servidor grava de verdade
@@ -158,7 +187,16 @@ export default function Simulador({ sdrs, sdrId, onSdr }: Props) {
                 <div className="truncate text-sm font-semibold" style={{ color: "var(--ink, #111)" }}>{sim.titulo}</div>
                 {sim.cenario && <div className="truncate" style={ESTILO.fraco} title={sim.cenario}>Cenário: {sim.cenario}</div>}
               </div>
-              <button type="button" onClick={verPrompt} className="rounded border px-2 py-1" style={ESTILO.campo}>Ver o que a IA lê</button>
+              <div className="flex items-center gap-2">
+                {sim.estado === "aberta" || pausada ? (
+                  pausada ? (
+                    <button type="button" onClick={() => void assumir(false)} className="rounded px-2 py-1 font-semibold text-white" style={{ background: "var(--green, #12A18A)" }} title="A IA volta a responder as próximas mensagens do cliente">Devolver pra IA</button>
+                  ) : (
+                    <button type="button" onClick={() => void assumir(true)} className="rounded px-2 py-1 font-semibold" style={{ background: "var(--warn-bg, #FEF3C7)", color: "var(--warn-ink, #92400E)" }} title="O mesmo botão que o SDR vai ter na conversa real: a IA para de responder">Assumir como SDR</button>
+                  )
+                ) : null}
+                <button type="button" onClick={verPrompt} className="rounded border px-2 py-1" style={ESTILO.campo}>Ver o que a IA lê</button>
+              </div>
             </header>
 
             <div className="flex-1 space-y-3 overflow-y-auto p-3" style={{ background: "var(--bg, #f7f7f5)" }}>
@@ -178,9 +216,18 @@ export default function Simulador({ sdrs, sdrId, onSdr }: Props) {
                   onRefazer={() => void enviar(true)}
                   ocupado={enviando}
                 />
+              ) : m.papel === "sdr" ? (
+                <div key={m.id} className="flex flex-col items-end gap-0.5">
+                  <span className="text-[10px] font-semibold" style={ESTILO.fraco}>{nomeSdr.split(" ")[0]} (humano)</span>
+                  {(m.meta?.baloes?.length ? m.meta.baloes : [m.conteudo]).map((b, i) => (
+                    <div key={i} className="max-w-[78%] whitespace-pre-wrap rounded-2xl rounded-tr-sm px-3 py-2 text-sm shadow-sm" style={{ background: "var(--accent-soft, #E0E7FF)", color: "var(--ink, #111)" }}>{b}</div>
+                  ))}
+                </div>
+              ) : m.papel === "sistema" ? (
+                <div key={m.id} className="text-center text-[11px]" style={ESTILO.fraco}>— {m.conteudo} —</div>
               ) : null))}
-              {enviando && <div className="text-xs italic" style={ESTILO.fraco}>{nomeSdr.split(" ")[0]} está digitando…</div>}
-              {sim.estado !== "aberta" && (
+              {enviando && !escrevendoComoSdr && <div className="text-xs italic" style={ESTILO.fraco}>{nomeSdr.split(" ")[0]} está digitando…</div>}
+              {sim.estado !== "aberta" && !pausada && (
                 <div className="rounded-lg border px-3 py-2 text-xs" style={{ borderColor: "var(--line, #e5e7eb)", background: "var(--card, #fff)" }}>
                   <b>{ESTADO_ROTULO[sim.estado]}.</b> <Desfecho d={sim.desfecho} />{" "}
                   <button type="button" className="underline" onClick={() => void reabrir()}>Reabrir pra continuar testando</button>
@@ -190,18 +237,26 @@ export default function Simulador({ sdrs, sdrId, onSdr }: Props) {
             </div>
 
             <footer className="border-t p-2" style={{ borderColor: "var(--line, #e5e7eb)" }}>
+              {pausada && (
+                <div className="mb-2 flex flex-wrap items-center gap-2 text-xs">
+                  <span className="rounded px-2 py-0.5 font-semibold" style={{ background: "var(--warn-bg, #FEF3C7)", color: "var(--warn-ink, #92400E)" }}>Você assumiu: a IA não responde</span>
+                  <span style={ESTILO.fraco}>Escrevendo como</span>
+                  <button type="button" onClick={() => setComoSdr(false)} className="rounded border px-2 py-0.5" style={{ ...ESTILO.campo, fontWeight: comoSdr ? 400 : 700 }}>cliente</button>
+                  <button type="button" onClick={() => setComoSdr(true)} className="rounded border px-2 py-0.5" style={{ ...ESTILO.campo, fontWeight: comoSdr ? 700 : 400 }}>{nomeSdr.split(" ")[0]} (SDR)</button>
+                </div>
+              )}
               <div className="flex items-end gap-2">
                 <textarea
                   value={texto}
                   onChange={(e) => setTexto(e.target.value)}
                   onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); void enviar(); } }}
-                  disabled={enviando || sim.estado !== "aberta"}
+                  disabled={enviando || (sim.estado !== "aberta" && !pausada)}
                   rows={2}
-                  placeholder={sim.estado === "aberta" ? "Escreva como se fosse o cliente… (Enter envia, Shift+Enter quebra linha)" : "Conversa encerrada pela IA"}
+                  placeholder={escrevendoComoSdr ? `Escreva como ${nomeSdr.split(" ")[0]}… (Enter envia)` : sim.estado === "aberta" || pausada ? "Escreva como se fosse o cliente… (Enter envia, Shift+Enter quebra linha)" : "Conversa encerrada pela IA"}
                   className="min-h-[44px] flex-1 resize-y rounded-lg border px-3 py-2 text-sm"
                   style={ESTILO.campo}
                 />
-                <button type="button" onClick={() => void enviar()} disabled={enviando || !texto.trim() || sim.estado !== "aberta"} className="rounded-lg px-4 py-2 text-sm font-semibold text-white disabled:opacity-40" style={{ background: "var(--wa, #25D366)" }}>
+                <button type="button" onClick={() => void enviar()} disabled={enviando || !texto.trim() || (sim.estado !== "aberta" && !pausada)} className="rounded-lg px-4 py-2 text-sm font-semibold text-white disabled:opacity-40" style={{ background: escrevendoComoSdr ? "var(--blue, #2563EB)" : "var(--wa, #25D366)" }}>
                   Enviar
                 </button>
               </div>

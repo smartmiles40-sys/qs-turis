@@ -24,6 +24,7 @@
 
 import { rest } from './_supabaseAdmin.js';
 import { duasOpcoes, lerOpcao, emailValido, porExtenso } from './_agenda.js';
+import { sincronizarSite } from './_iaSite.js';
 
 export const CAMPOS_FICHA = {
   destino_interesse: 'Destino/expedição de interesse',
@@ -186,7 +187,7 @@ export const FERRAMENTAS = [
     type: 'function',
     function: {
       name: 'listar_turmas',
-      description: 'Turmas de expedição à venda agora, com datas e situação ("com vaga" ou "grupo fechado"). Use antes de falar de qualquer data ou destino.',
+      description: 'Turmas de expedição à venda agora, com datas e situação ("com vaga" ou "grupo fechado"), e os pacotes sem data fixa. Use antes de falar de qualquer data ou destino.',
       parameters: { type: 'object', properties: { destino: { type: 'string', description: 'Filtro opcional, ex.: "Japão", "Islândia".' } } },
     },
   },
@@ -270,9 +271,15 @@ const semAcento = (s) => String(s || '').normalize('NFD').replace(/[\u0300-\u036
 export async function executarFerramenta(nome, args, ctx) {
   switch (nome) {
     case 'listar_turmas': {
-      const lista = await turmas();
+      const [lista, pacotes] = await Promise.all([
+        turmas(),
+        rest('ia_atend_site?select=slug,nome,principal->>local,principal->>slogan&ativo=eq.true&tipo=eq.pacote').catch(() => []),
+      ]);
       const filtro = semAcento(args?.destino);
       return {
+        pacotes_sem_data_fixa: (pacotes || [])
+          .filter((p) => !filtro || semAcento(`${p.nome} ${p.local || ''} ${p.slug}`).includes(filtro))
+          .map((p) => ({ pacote: p.nome, onde: p.local || null, ficha: p.slug, como_funciona: 'Pacote com data escolhida pelo cliente (não é turma em grupo). Preço publicado na ficha.' })),
         turmas: lista
           .filter((t) => !filtro || semAcento(`${t.destino} ${t.nome}`).includes(filtro))
           .map((t) => ({
@@ -291,15 +298,35 @@ export async function executarFerramenta(nome, args, ctx) {
       if (!slug) return { erro: 'Informe a ficha.' };
       const secoes = (Array.isArray(args?.secoes) && args.secoes.length ? args.secoes : ['resumo', 'incluso', 'investimento'])
         .filter((s) => SECOES.includes(s));
-      const rows = await rest(`gloria_fontes?select=secao,conteudo&ativo=eq.true&slug=eq.${q(slug)}&secao=in.(${secoes.map(q).join(',')})`);
-      if (!rows?.length) return { erro: `Não achei a ficha "${slug}". Use o campo "ficha" de listar_turmas.` };
+      // A página oficial é a fonte. Se faz mais de 30 min que ninguém conferiu,
+      // confere agora (barato: só baixa o JS se o nome dele mudou).
+      await sincronizarSite({ slugs: [slug] }).catch(() => null);
+      const site = (await rest(`ia_atend_site?select=secoes,notas_time,lido_em,nome,url&slug=eq.${q(slug)}&limit=1`))?.[0];
+      const partes = [];
+      const faltando = [];
+      for (const s of secoes) {
+        if (site?.secoes?.[s]) partes.push(site.secoes[s]);
+        else faltando.push(s);
+      }
+      // O que a página não mostra (expedição esgotada mostra só o básico) cai
+      // na ficha antiga de agosto — marcada como antiga pra IA não cravar detalhe.
+      let antigas = [];
+      if (faltando.length) {
+        const velho = slug === 'japao-outubro' ? 'japao' : slug === 'japao-marco' ? 'japao-china' : slug;
+        antigas = (await rest(`gloria_fontes?select=secao,conteudo&ativo=eq.true&slug=eq.${q(velho)}&secao=in.(${faltando.map(q).join(',')})`)) || [];
+      }
+      if (!partes.length && !antigas.length) return { erro: `Não achei "${slug}" no site nem nas fichas. Use o campo "ficha" de listar_turmas.` };
       const datas = (await turmas()).filter((t) => t.slug === slug)
         .map((t) => `${t.nome}: ${BR(t.data_embarque)} a ${BR(t.data_retorno)} (${t.vagas > 0 ? 'com vaga' : 'grupo fechado'})`);
       return {
         ficha: slug,
+        ...(site?.url ? { pagina_oficial: site.url, sobre_o_link: 'Pode mandar este link quando o cliente pedir material, PDF ou "tudo por escrito" (é a página com roteiro e incluso).' } : {}),
+        fonte: site?.lido_em ? `página oficial, conferida em ${new Date(site.lido_em).toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo' })}` : 'ficha antiga',
         turmas_atuais: datas,
-        aviso: 'Se a ficha trouxer data diferente de turmas_atuais, vale turmas_atuais.',
-        conteudo: rows.map((r) => r.conteudo).join('\n\n').slice(0, 7000),
+        aviso: 'Se a página trouxer data diferente de turmas_atuais, vale turmas_atuais. Preço: use exatamente os números daqui.',
+        conteudo: partes.join('\n\n').slice(0, 7000),
+        ...(antigas.length ? { texto_antigo: { aviso: 'Ficha de AGOSTO (a página atual não mostra esta parte): use só pra dar uma ideia geral e diga que o especialista confirma os detalhes.', conteudo: antigas.map((r) => r.conteudo).join('\n\n').slice(0, 3000) } } : {}),
+        ...(site?.notas_time?.trim() ? { observacoes_do_time: site.notas_time.trim() } : {}),
       };
     }
     case 'salvar_ficha': {

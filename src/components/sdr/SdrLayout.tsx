@@ -1,7 +1,7 @@
 // src/components/sdr/SdrLayout.tsx — QS (Qualificação System)
 import { comercialDividido } from "@/area/CascaDeArea";
 import { useState, useRef, useEffect, Component, Suspense, type ReactNode } from "react";
-import { useQsAuth, canAccessNav, telaInicial, ORDEM_EXECUCAO } from "@/contexts/QsAuthContext";
+import { useQsAuth, canAccessNav, telaInicial, ORDEM_EXECUCAO, coordena } from "@/contexts/QsAuthContext";
 import AppShell, { type ShellGroup, type ShellItem } from "@/components/ui/AppShell";
 import { Icon } from "@/components/ui/icons";
 import MeuInstagram, { EVENTO_ABRIR_MEU_IG } from "@/components/sdr/instagram/MeuInstagram";
@@ -298,9 +298,12 @@ export default function SdrLayout() {
   }, [currentUser]);
 
   // Filter menu items based on role
+  // IA de Atendimento (30/11): quem SUPERVISIONA o Comercial mexe nela, seja qual
+  // for o papel (co-coordenador sdr/closer/marketing também), igual qs_is_manager().
+  const podeNav = (id: string) => canAccessNav(userRole, id) || (id === "ia-atendimento" && coordena(currentUser, "comercial"));
   const filteredMenu = MENU.map((item) => {
     if (isGroup(item)) {
-      const filteredItems = item.items.filter((sub) => canAccessNav(userRole, sub.id))
+      const filteredItems = item.items.filter((sub) => podeNav(sub.id))
         .map((sub) => sub.id === "solicitacoes" ? { ...sub, badge: central.novas + central.novidades || undefined, alerta: central.atrasadas > 0 }
           : sub.id === "propostas" ? { ...sub, badge: aprovacoes || undefined } : sub);
       if (filteredItems.length === 0) return null;
@@ -455,7 +458,7 @@ export default function SdrLayout() {
     // 16/11 (Bruno, limpeza): "Disparo em massa" (0 campanhas na história) e
     // "Solicitações" (0 do Comercial na história) saíram do menu do Comercial.
     // As rotas #comercial/disparos e #comercial/solicitacoes seguem abrindo.
-    { label: "Gestão", items: [item("leads", "Leads"), item("cobertura", "Minha carteira"), item("cotacoes", "Cotações"), ...(ehSdr ? [] : [item("cadencias", "Cadências"), ...(reunioesNaExecucao ? [] : [item("reunioes", "Reuniões")]), item("ia-atendimento", "IA de Atendimento")])].filter(Boolean) as ShellItem[] },
+    { label: "Gestão", items: [item("leads", "Leads"), item("cobertura", "Minha carteira"), item("cotacoes", "Cotações"), ...(ehSdr ? [] : [item("cadencias", "Cadências"), ...(reunioesNaExecucao ? [] : [item("reunioes", "Reuniões")])]), item("ia-atendimento", "IA de Atendimento")].filter(Boolean) as ShellItem[] },
     { label: "Com outros setores", items: [item("propostas", "Propostas")].filter(Boolean) as ShellItem[] },
     { label: "Análise", items: [
       ...(desempenhoAbas.length ? [{ id: desempenhoAbas[0], label: "Desempenho", icon: Icon.grafico }] : []),

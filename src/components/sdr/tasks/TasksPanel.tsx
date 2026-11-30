@@ -18,6 +18,7 @@ import { fetchClosers, fetchCloserConfigs, configFor, validarHorario } from "@/l
 import { getSetting } from "@/lib/qsSettings";
 import AgendaMiniatura from "@/components/sdr/agenda/AgendaMiniatura";
 import RespostasDoFormulario from "@/components/sdr/leads/RespostasDoFormulario";
+import FichaSpin from "@/components/sdr/leads/FichaSpin";
 import { carregarRespostasDoFormulario } from "@/lib/qs/formulario";
 import { confirmar } from "@/lib/qs/confirmar";
 import { criarEvento } from "@/lib/qs/agendaMeet";
@@ -3398,6 +3399,8 @@ export default function TasksPanel({ onOpenLead, ownerFilter: ownerFilterProp, o
               antes de discar. As respostas vivem no card do Bitrix; quem lê é o
               /api/lead-formulario. Lead sem resposta não ocupa linha nenhuma. */}
           {lead && <RespostasDoFormulario leadId={lead.id} />}
+          {/* Ficha SPIN/BANT (30/11): fechada numa linha; abre pra anotar o que descobriu. */}
+          {lead && <FichaSpin leadId={lead.id} />}
 
           {/* Ação de contato do card: UMA por atividade, conforme o canal da tarefa.
             Atividade de "Ligação" mostra só "Ligar"; atividade de "WhatsApp" mostra só

@@ -29,6 +29,7 @@ import { useQsAuth } from "@/contexts/QsAuthContext";
 import { useCelular } from "@/lib/useCelular";
 import { useWhatsAppApp } from "@/lib/qs/waApp";
 import { WaAudio, WaAvatar } from "./WaBits";
+import IaNaConversa, { useIaNaConversa } from "./IaNaConversa";
 import { WaTexto, tamanhoEmojiSolto, waPlain } from "./waFormat";
 import { webmParaOgg } from "@/lib/qs/opusRemux";
 import { transcreverLocalmente } from "@/lib/qs/transcricaoLocal";
@@ -191,6 +192,11 @@ function Anexo({ a, meu }: { a: { type: string; url: string }; meu: boolean }) {
 
 export default function WaConversation({ leadId, leadName, phone, initialText }: Props) {
   const { currentUser } = useQsAuth();
+  // IA de atendimento (30/11): quem está respondendo este lead — e o botão de assumir.
+  const ia = useIaNaConversa(leadId);
+  // ref: os envios são useCallback com deps próprias; sem isto pegariam o estado velho.
+  const iaRef = useRef(ia);
+  iaRef.current = ia;
   const celular = useCelular();
   // MODO APARELHO (SDR, desde 03/09): esta tela vira HISTÓRICO. Continua sendo
   // o lugar de ler tudo que já foi conversado — só o campo de escrever some,
@@ -583,6 +589,7 @@ export default function WaConversation({ leadId, leadName, phone, initialText }:
     }
     setSending(true);
     setErro(null);
+    void iaRef.current.assumirSeAtiva();
     const r = await sendWaMessage(leadId, corpo, respondendo?.id ?? null);
     setSending(false);
     if (!r.ok) { setErro(r.error || "Não consegui enviar."); return; }
@@ -605,6 +612,7 @@ export default function WaConversation({ leadId, leadName, phone, initialText }:
     }
     setSending(true);
     setErro(null);
+    void iaRef.current.assumirSeAtiva();
     const r = await sendWaMedia(leadId, blob, nome, legenda);
     setSending(false);
     if (!r.ok) { setErro(r.error || "Não consegui enviar o arquivo."); return; }
@@ -677,6 +685,7 @@ export default function WaConversation({ leadId, leadName, phone, initialText }:
       setSending(false);
       return;
     }
+    void iaRef.current.assumirSeAtiva();
     const r = await enviarFigurinha(leadId, fig);
     setSending(false);
     if (!r.ok) { setErro(r.error || "Não consegui enviar a figurinha."); return; }
@@ -798,6 +807,7 @@ export default function WaConversation({ leadId, leadName, phone, initialText }:
     if (sending) return;
     setSending(true);
     setErro(null);
+    void iaRef.current.assumirSeAtiva();
     const r = await sendWaTemplate(leadId, m, valores, arquivo);
     setSending(false);
     if (!r.ok) { setErro(r.error || "Não consegui enviar o modelo."); return; }
@@ -1302,6 +1312,8 @@ export default function WaConversation({ leadId, leadName, phone, initialText }:
           não sai daqui, e um campo que aceita texto e depois recusa o envio é
           pior que campo nenhum — o SDR digita a mensagem inteira pra descobrir
           no fim que ela não vai. O histórico acima continua completo. */}
+      <IaNaConversa ia={ia} />
+
       {modoApp ? (
         <div className="shrink-0 border-t px-3 py-3" style={{ borderColor: "var(--line)", background: "var(--card)" }}>
           <div className="flex items-center gap-3">

@@ -51,6 +51,7 @@ import ScheduleMeetingModal from "@/components/sdr/agenda/ScheduleMeetingModal";
 import MeetingDetailModal from "@/components/sdr/agenda/MeetingDetailModal";
 import { setMeetingStatus, desfechoDaOportunidadeFutura } from "@/lib/qs/meetings";
 import RespostasDoFormulario from "@/components/sdr/leads/RespostasDoFormulario";
+import FichaSpin from "@/components/sdr/leads/FichaSpin";
 import FaixaClienteDaCasa from "@/clientes/FaixaClienteDaCasa";
 import { DetalheDaReuniao } from "@/controle-comercial/ReunioesDoCliente";
 import OportunidadeFuturaModal, { FaixaOportunidadeFutura } from "@/components/sdr/leads/OportunidadeFuturaModal";
@@ -1855,6 +1856,7 @@ export default function LeadDetailPage({ leadId, onBack, papel: papelDaProp }: L
           {renderSobre(lead)}
           {/* As respostas do formulário da LP (14/09) — no closer já entram na Passagem do SDR. */}
           {papel === "sdr" && <RespostasDoFormulario leadId={lead.id} variante="coluna" />}
+          <FichaSpin leadId={lead.id} variante="coluna" />
         </aside>
 
         {/* ── Coluna principal: Atividade ── */}

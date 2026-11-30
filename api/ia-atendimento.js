@@ -12,8 +12,11 @@
 //   POST { acao: 'recalcular_perfil', sdr_id, forcar_estilo? }
 //   POST { acao: 'propor_licao', msg_id, correcao, comentario? }
 //   POST { acao: 'revisor', sdr_id, dias? }
-//   GET  ?cron=1  (Bearer CRON_SECRET) → todo dia: revisor de cada SDR e
-//        recálculo da voz de quem tem mais de 7 dias.
+//   POST { acao: 'atualizar_site', slug?, forcar? } → relê as páginas do site agora
+//   POST { acao: 'pausar', simulacao_id, pausada } → "SDR assume" no simulador
+//   POST { acao: 'mensagem_sdr', simulacao_id, texto } → o SDR (você) escreve
+//   GET  ?cron=1  (Bearer CRON_SECRET) → todo dia: relê o site, revisor de
+//        cada SDR e recálculo da voz de quem tem mais de 7 dias.
 //
 // NADA aqui escreve pra cliente nem marca reunião de verdade (Fases 1–4).
 // -----------------------------------------------------------------------------
@@ -25,6 +28,7 @@ import {
   lerConfig, lerSdr, lerPerfil, licoesAprovadas, rodarAgente, montarPrompt,
   recalcularPerfil, proporLicao, rodarRevisor, nomeDoSdr,
 } from './_iaAtend.js';
+import { sincronizarSite } from './_iaSite.js';
 
 const q = encodeURIComponent;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -78,6 +82,11 @@ async function responder(body, userId) {
     msgs.push(nova[0]);
   }
   if (!msgs.length || msgs[msgs.length - 1].papel !== 'cliente') return [400, { error: 'A última mensagem precisa ser do cliente.' }];
+  // SDR assumiu: a mensagem do cliente entra, a IA fica quieta.
+  if (sim.ia_pausada) {
+    await rest(`ia_atend_simulacoes?id=eq.${q(simId)}`, { method: 'PATCH', body: { atualizada_em: new Date().toISOString() }, prefer: 'return=minimal' });
+    return [200, { mensagem: null, simulacao: sim, pausada: true }];
+  }
 
   const [config, sdr, perfil, licoes] = await Promise.all([lerConfig(), lerSdr(sim.sdr_id), lerPerfil(sim.sdr_id), licoesAprovadas(sim.sdr_id)]);
   const ultimaIa = [...msgs].reverse().find((m) => m.papel === 'ia');
@@ -129,6 +138,7 @@ async function handler(req, res) {
     const segredo = String(process.env.CRON_SECRET || '').trim();
     const veio = String(req.headers.authorization || '').replace(/^Bearer\s+/i, '').trim();
     if (!segredo || !segredoConfere(veio, segredo)) return res.status(401).json({ error: 'não autorizado' });
+    const site = await sincronizarSite({ forcar: false }).catch((e) => [{ status: 'erro', erro: String(e?.message || e) }]);
     const config = await lerConfig();
     const sdrs = (await rest(`qs_users?select=id,name&is_active=eq.true&role=eq.sdr`)) || [];
     const perfis = (await rest('ia_atend_perfis?select=sdr_id,calculado_em')) || [];
@@ -149,7 +159,7 @@ async function handler(req, res) {
       }
       return r;
     }));
-    return res.status(200).json({ ok: true, resultado });
+    return res.status(200).json({ ok: true, site, resultado });
   }
 
   if (req.method !== 'POST') return res.status(405).json({ error: 'Use POST.' });
@@ -212,6 +222,29 @@ async function handler(req, res) {
       if (!UUID.test(sdrId)) return res.status(400).json({ error: 'SDR inválido.' });
       const dias = Math.min(30, Math.max(1, Number(body?.dias) || 7));
       return res.status(200).json(await rodarRevisor(sdrId, { dias }));
+    }
+
+    if (acao === 'atualizar_site') {
+      const slug = String(body?.slug || '').trim().toLowerCase();
+      if (slug && !/^[a-z0-9-]{2,60}$/.test(slug)) return res.status(400).json({ error: 'Endereço inválido.' });
+      if (slug) await rest('ia_atend_site', { method: 'POST', body: { slug }, prefer: 'resolution=ignore-duplicates,return=minimal' });
+      const r = await sincronizarSite({ slugs: slug ? [slug] : null, forcar: body?.forcar !== false });
+      return res.status(200).json({ resultado: r });
+    }
+
+    if (acao === 'pausar' || acao === 'mensagem_sdr') {
+      const simId = String(body?.simulacao_id || '');
+      if (!UUID.test(simId)) return res.status(400).json({ error: 'Simulação inválida.' });
+      if (acao === 'pausar') {
+        const pausada = !!body?.pausada;
+        await rest('ia_atend_sim_msgs', { method: 'POST', body: { simulacao_id: simId, papel: 'sistema', conteudo: pausada ? 'O SDR assumiu a conversa (a IA parou de responder).' : 'O SDR devolveu a conversa pra IA.' }, prefer: 'return=minimal' });
+        const sim = (await rest(`ia_atend_simulacoes?id=eq.${q(simId)}`, { method: 'PATCH', prefer: 'return=representation', body: { ia_pausada: pausada, ...(pausada ? {} : { estado: 'aberta' }), atualizada_em: new Date().toISOString() } }))?.[0];
+        return res.status(200).json({ simulacao: sim });
+      }
+      const texto = String(body?.texto || '').trim().slice(0, 2000);
+      if (!texto) return res.status(400).json({ error: 'Escreva a mensagem.' });
+      const m = (await rest('ia_atend_sim_msgs', { method: 'POST', body: { simulacao_id: simId, papel: 'sdr', conteudo: texto, meta: { baloes: texto.split(/\n{2,}/) } }, prefer: 'return=representation' }))?.[0];
+      return res.status(200).json({ mensagem: m });
     }
 
     return res.status(400).json({ error: 'Ação desconhecida.' });
