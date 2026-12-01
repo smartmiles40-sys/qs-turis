@@ -390,6 +390,27 @@ export async function viagensDoCliente(clienteId: string): Promise<Viagem[]> {
   return (data ?? []) as Viagem[];
 }
 
+/** Quem está viajando agora (fase "em_viagem" da view: vai até o último voo da
+ *  volta), titular e passageiros. Chave = cliente_id → destino da viagem.
+ *  Usado no Atendimento pra dar prioridade a quem está fora. */
+export interface EmViagem { destino: string; volta: string | null }
+export async function clientesEmViagem(): Promise<Map<string, EmViagem>> {
+  const { data: vs, error } = await supabase.from("rel_viagens_v")
+    .select("id, cliente_id, destino, titulo, data_retorno")
+    .eq("status", "ativa").eq("fase", "em_viagem").limit(1000);
+  if (error) throw error;
+  const viagens = (vs ?? []) as { id: string; cliente_id: string | null; destino: string | null; titulo: string; data_retorno: string | null }[];
+  const mapa = new Map<string, EmViagem>();
+  if (!viagens.length) return mapa;
+  const porId = new Map(viagens.map((v) => [v.id, { destino: (v.destino || v.titulo || "viagem").split(/[:.]/)[0].trim(), volta: v.data_retorno }]));
+  for (const v of viagens) if (v.cliente_id) mapa.set(v.cliente_id, porId.get(v.id)!);
+  const { data: ps } = await supabase.from("rel_viagem_passageiros").select("cliente_id, viagem_id").in("viagem_id", [...porId.keys()]);
+  for (const p of (ps ?? []) as { cliente_id: string | null; viagem_id: string }[]) {
+    if (p.cliente_id && !mapa.has(p.cliente_id)) mapa.set(p.cliente_id, porId.get(p.viagem_id)!);
+  }
+  return mapa;
+}
+
 export type ViagemInput = Partial<Pick<Viagem,
   "titulo" | "destino" | "expedicao" | "tipo" | "data_venda" | "data_embarque" | "data_retorno" | "valor" |
   "qtd_passageiros" | "cliente_id" | "responsavel_id" | "status" | "observacoes" | "necessidades">>;

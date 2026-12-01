@@ -43,6 +43,7 @@ import {
   type Conversa, type Etiqueta, type Filtro, type Lista, type Mensagem, type NumeroRel, type PrefConversa, type Resposta,
 } from "../lib/whatsapp";
 import { buscarClientes, formatarTelefone, type Cliente } from "../lib/clientes";
+import { clientesEmViagem, type EmViagem } from "../lib/viagens";
 import { Aviso, Botao, Entrada, Etiqueta as EtiquetaUi, Modal } from "../ui";
 import BotaoWhatsApp from "../whatsapp/BotaoWhatsApp";
 import ModeloModal from "./ModeloModal";
@@ -155,14 +156,16 @@ const ESTRELA = <svg width="13" height="13" viewBox="0 0 24 24" fill="currentCol
 
 // ── Lista ───────────────────────────────────────────────────────────────────
 
-type Chip = "tudo" | "nao_lidas" | "favoritas" | "esperando" | "pendentes" | "concluidas" | "no_fin" | `lista:${string}` | `etq:${string}`;
+type Chip = "tudo" | "em_viagem" | "nao_lidas" | "favoritas" | "esperando" | "pendentes" | "concluidas" | "no_fin" | `lista:${string}` | `etq:${string}`;
 
 /** Pendente = atendimento não concluído (0145). "Não conta no prazo" fica fora. */
 const pendente = (c: Conversa) => c.estado !== "resolvida" && !c.sem_sla;
 const foraDoPrazo = (c: Conversa) => !!c.aguardando_desde && !c.sem_sla && c.minutos_esperando > c.meta_min;
 
-function Lista({ setor, todas, busca, setBusca, buscaRef, conversas, selecionada, abrir, carregando, chip, setChip, listas, etiquetas, arquivadas, verArquivadas, setVerArquivadas, onMenu, onNova, onNotas, notasAbertas, onAtalhos, onListas }: {
+function Lista({ setor, todas, busca, setBusca, buscaRef, conversas, selecionada, abrir, carregando, chip, setChip, listas, etiquetas, arquivadas, verArquivadas, setVerArquivadas, onMenu, onNova, onNotas, notasAbertas, onAtalhos, onListas, emViagem }: {
   setor: SetorAtendimento;
+  /** cliente_id → viagem em andamento (pra prioridade de quem está viajando). */
+  emViagem: Map<string, EmViagem>;
   /** A lista inteira (sem o chip) — pros contadores. */
   todas: Conversa[];
   busca: string; setBusca: (s: string) => void; buscaRef: React.RefObject<HTMLInputElement>;
@@ -175,8 +178,11 @@ function Lista({ setor, todas, busca, setBusca, buscaRef, conversas, selecionada
   const doSetor = todas.filter((c) => !c.arquivada && (setor === "financeiro" || c.setor !== "financeiro"));
   const nPend = doSetor.filter(pendente).length;
   const atrasadas = doSetor.filter(foraDoPrazo);
+  const nViagem = doSetor.filter((c) => c.cliente_id && emViagem.has(c.cliente_id) && pendente(c)).length;
   const chips: [Chip, ReactNode][] = [
-    ["tudo", "Tudo"], ["pendentes", <>Pendentes{nPend > 0 && <b>{nPend}</b>}</>], ["esperando", "Esperando"], ["nao_lidas", "Não lidas"],
+    ["tudo", "Tudo"],
+    ["em_viagem", <><span aria-hidden>✈</span>Em viagem{nViagem > 0 && <b>{nViagem}</b>}</>],
+    ["pendentes", <>Pendentes{nPend > 0 && <b>{nPend}</b>}</>], ["esperando", "Esperando"], ["nao_lidas", "Não lidas"],
     ["concluidas", "Concluídas"], ["favoritas", "Favoritas"],
     ...(setor === "relacionamento" ? [["no_fin", "💰 No Financeiro"] as [Chip, ReactNode]] : []),
     ...listas.map((l) => [`lista:${l.id}`, l.nome] as [Chip, ReactNode]),
@@ -262,6 +268,7 @@ function Lista({ setor, todas, busca, setBusca, buscaRef, conversas, selecionada
           const quando = [c.ultima_entrada_em, c.ultima_saida_em].filter(Boolean).sort().pop() || c.atualizado_em;
           const nl = naoLida(c);
           const etqs = (c.etiquetas || []).map((id) => etiquetas.get(id)).filter(Boolean) as Etiqueta[];
+          const viajando = c.cliente_id ? emViagem.get(c.cliente_id) : undefined;
           const menu = (e: ReactMouseEvent) => { e.preventDefault(); e.stopPropagation(); onMenu(c, posicaoDoEvento(e)); };
           return (
             <li key={c.id} className="wa-item relative" onContextMenu={menu} aria-current={sel ? "true" : undefined}>
@@ -296,8 +303,13 @@ function Lista({ setor, todas, busca, setBusca, buscaRef, conversas, selecionada
                       <span className="w-5" aria-hidden />
                     </span>
                   </span>
-                  {(c.sem_sla || c.aguardando_desde || !c.cliente_id || c.atendente_nome || etqs.length > 0 || c.setor === "financeiro") && (
+                  {(viajando || c.sem_sla || c.aguardando_desde || !c.cliente_id || c.atendente_nome || etqs.length > 0 || c.setor === "financeiro") && (
                     <span className="flex flex-wrap items-center gap-1 mt-1">
+                      {viajando && (
+                        <EtiquetaUi tom="aviso">
+                          <span title={viajando.volta ? `Volta em ${viajando.volta.split("-").reverse().join("/")}` : "Em viagem agora"}>✈ em viagem · {viajando.destino}</span>
+                        </EtiquetaUi>
+                      )}
                       <Relogio c={c} />
                       {etqs.slice(0, 3).map((e) => (
                         <span key={e.id} className="inline-flex items-center gap-1 h-5 px-1.5 rounded text-[11px] font-semibold" style={{ background: `${e.cor}22`, color: "var(--wa-txt)" }}>
@@ -1275,6 +1287,7 @@ export default function AtendimentoPage({ setor = "relacionamento", extraCabecal
   const [carregando, setCarregando] = useState(true);
   const [numero, setNumero] = useState<NumeroRel | null>(null);
   const [chip, setChip] = useState<Chip>("tudo");
+  const [emViagem, setEmViagem] = useState<Map<string, EmViagem>>(new Map());
   const [verArquivadas, setVerArquivadas] = useState(false);
   const [etiquetas, setEtiquetas] = useState<Etiqueta[]>([]);
   const [listas, setListas] = useState<Lista[]>([]);
@@ -1311,6 +1324,10 @@ export default function AtendimentoPage({ setor = "relacionamento", extraCabecal
     return () => clearTimeout(t);
   }, [carregar, busca]);
   useRepetir(carregar, 10_000);
+  // Quem está viajando muda pouco: carrega ao abrir e a cada 5 min.
+  const carregarViagens = useCallback(() => { clientesEmViagem().then(setEmViagem).catch(() => undefined); }, []);
+  useEffect(() => { carregarViagens(); }, [carregarViagens]);
+  useRepetir(carregarViagens, 300_000);
   useEffect(() => { statusDoNumero().then(setNumero).catch(() => setNumero(null)); carregarOrganizacao(); }, [carregarOrganizacao]);
   useEffect(() => { localStorage.setItem("rel_notas_abertas", notas ? "1" : "0"); }, [notas]);
   useEffect(() => { if (!aviso) return; const t = setTimeout(() => setAviso(null), 3200); return () => clearTimeout(t); }, [aviso]);
@@ -1329,6 +1346,7 @@ export default function AtendimentoPage({ setor = "relacionamento", extraCabecal
         if (c.setor === "financeiro") return false;
       }
       if (verArquivadas || chip === "tudo") return true;
+      if (chip === "em_viagem") return !!c.cliente_id && emViagem.has(c.cliente_id) && c.estado !== "resolvida";
       if (chip === "nao_lidas") return naoLida(c);
       if (chip === "favoritas") return c.favorita;
       if (chip === "esperando") return !!c.aguardando_desde;
@@ -1338,8 +1356,13 @@ export default function AtendimentoPage({ setor = "relacionamento", extraCabecal
       if (chip.startsWith("etq:")) return (c.etiquetas || []).includes(chip.slice(4));
       return true;
     });
+    // Em viagem: quem está esperando resposta há mais tempo vem primeiro.
+    if (chip === "em_viagem" && !verArquivadas) {
+      return [...base].sort((a, b) => (a.aguardando_desde ? 0 : 1) - (b.aguardando_desde ? 0 : 1)
+        || (a.aguardando_desde || "").localeCompare(b.aguardando_desde || ""));
+    }
     return [...base].sort((a, b) => (b.fixada_em || "").localeCompare(a.fixada_em || ""));
-  }, [conversas, verArquivadas, chip, setor]);
+  }, [conversas, verArquivadas, chip, setor, emViagem]);
   // Chip de uma lista/etiqueta que foi apagada volta pro "Tudo".
   useEffect(() => {
     if (chip.startsWith("lista:") && !listas.some((l) => `lista:${l.id}` === chip)) setChip("tudo");
@@ -1479,7 +1502,7 @@ export default function AtendimentoPage({ setor = "relacionamento", extraCabecal
           <Lista setor={setor} todas={conversas}
             busca={busca} setBusca={setBusca} buscaRef={buscaRef}
             conversas={visiveis} selecionada={conversaId} abrir={abrirConversa} carregando={carregando}
-            chip={chip} setChip={setChip} listas={listas} etiquetas={mapaEtq}
+            chip={chip} setChip={setChip} listas={listas} etiquetas={mapaEtq} emViagem={emViagem}
             arquivadas={arquivadas} verArquivadas={verArquivadas} setVerArquivadas={setVerArquivadas}
             onMenu={(c, pos) => setMenuConv({ c, pos })}
             onNova={setor === "relacionamento" ? () => setNova(true) : null} onNotas={() => setNotas((v) => !v)} notasAbertas={notas}
