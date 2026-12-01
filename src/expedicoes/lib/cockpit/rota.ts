@@ -27,7 +27,9 @@ export const ABAS_COCKPIT: readonly { id: AbaCockpit; rotulo: string }[] = [
 ];
 
 /** Seções que dá pra abrir direto (?secao=…). */
-export type SecaoCockpit = "rooming" | "roteiro" | "divisoes" | "checklist" | "drive" | "links" | "docs-lider" | "documentos";
+// 01/12 (Pronto pro app): "editar" abre o Editar da expedição; "app-*" abre a etapa do ExpedAmigo.
+export type SecaoCockpit = "rooming" | "roteiro" | "divisoes" | "checklist" | "drive" | "links" | "docs-lider" | "documentos"
+  | "editar" | "app-acesso" | "app-roteiro" | "app-voos" | "app-hospedagem" | "app-passeios" | "app-info" | "app-avisos";
 
 /** Id antigo (ou novo) de aba → aba nova + seção. */
 export const REDIRECT_ABA: Readonly<Record<string, { aba: AbaCockpit; secao?: SecaoCockpit }>> = {
@@ -51,7 +53,8 @@ export const REDIRECT_ABA: Readonly<Record<string, { aba: AbaCockpit; secao?: Se
   expedamigo: { aba: "portal" },
 };
 
-const SECOES = new Set<string>(["rooming", "roteiro", "divisoes", "checklist", "drive", "links", "docs-lider", "documentos"]);
+const SECOES = new Set<string>(["rooming", "roteiro", "divisoes", "checklist", "drive", "links", "docs-lider", "documentos",
+  "editar", "app-acesso", "app-roteiro", "app-voos", "app-hospedagem", "app-passeios", "app-info", "app-avisos"]);
 
 /** Abas que não existem em pacote (Logística = rooming + roteiro + divisões). O Checklist aparece nos dois (o padrão tem tipo de produto). */
 export const ABAS_FORA_DO_PACOTE: ReadonlySet<AbaCockpit> = new Set(["logistica"]);

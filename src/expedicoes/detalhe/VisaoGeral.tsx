@@ -34,9 +34,11 @@ const TOM_BARRA = { ok: "ok", warn: "warn", danger: "danger" } as const;
 // 03/11 (Bruno: "Avisos da expedição pode tirar [do menu], isso deve ficar dentro da
 // expedição"): a lista de avisos (paginas/Avisos.tsx) só desta viagem, aqui na Visão geral.
 const AvisosDaViagem = lazy(() => import("../paginas/Avisos"));
+// 01/12: "Pronta pro app" — etapas do ciclo e o que falta pro app do viajante (lib/prontidaoApp.ts / 0441).
+const BlocoProntoApp = lazy(() => import("../prontoApp/BlocoProntoApp"));
 
 export default function VisaoGeral({ exp, cockpit }: PropsAba) {
-  const { ir } = useExp();
+  const { ir, somenteLeitura } = useExp();
   const [pessoas, setPessoas] = useState<PessoaAgregada[]>([]);
   useEffect(() => { listPessoas().then(setPessoas).catch(() => setPessoas([])); }, []);
 
@@ -230,6 +232,12 @@ export default function VisaoGeral({ exp, cockpit }: PropsAba) {
           );
         })}
       </section>
+
+      {exp.status !== "Cancelada" && (
+        <Suspense fallback={null}>
+          <BlocoProntoApp exp={exp} irAba={cockpit.irAba} abrirEditar={somenteLeitura ? undefined : cockpit.abrirEditar} />
+        </Suspense>
+      )}
 
       {/* Avisos só existem antes do embarque (prazo de passaporte, visto, vacina, seguro…) */}
       {(fase === "vendendo" || fase === "preparacao" || fase === "embarque") && exp.status !== "Cancelada" && (

@@ -44,6 +44,8 @@ export interface Cockpit {
   secao: SecaoCockpit | null;
   irAba: (aba: AbaCockpit, secao?: SecaoCockpit | null) => void;
   recarregarResumo: () => void;
+  /** 01/12 (Pronto pro app): abre o Editar da expedição (datas, vagas, responsável). */
+  abrirEditar: () => void;
 }
 
 export interface PropsAba {
@@ -137,6 +139,10 @@ export default function ExpedicaoDetalhe({ caminho }: { caminho: string }) {
   // Endereço antigo → reescreve no formato novo (sem navegar). Só depois de saber se é pacote.
   useEffect(() => { if (exp && rota.normalizar) trocarHash(rota.aba, rota.secao); }, [exp, rota, trocarHash]);
   const irAba = useCallback((aba: AbaCockpit, secao?: SecaoCockpit | null) => trocarHash(aba, secao ?? null), [trocarHash]);
+  // 01/12: link "?secao=editar" (painel Pronto pro app) → abre o Editar e limpa a seção do endereço.
+  useEffect(() => {
+    if (exp && rota.secao === "editar") { if (!somenteLeitura) setEditando(true); trocarHash(rota.aba, null); }
+  }, [exp, rota.secao, rota.aba, somenteLeitura, trocarHash]);
 
   // ── derivados ──
   const hoje = dataSP(new Date());
@@ -170,7 +176,7 @@ export default function ExpedicaoDetalhe({ caminho }: { caminho: string }) {
     );
   }
 
-  const cockpit: Cockpit = { hoje, info, resumo, linhas, secao: rota.secao, irAba, recarregarResumo: () => void carregarResumo() };
+  const cockpit: Cockpit = { hoje, info, resumo, linhas, secao: rota.secao, irAba, recarregarResumo: () => void carregarResumo(), abrirEditar: () => setEditando(true) };
   const { base, grupo } = nomeDaExpedicao(exp);
   const meta = META_FASE[info.fase];
   const cancelada = exp.status === "Cancelada";
