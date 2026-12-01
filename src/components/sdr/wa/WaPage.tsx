@@ -35,7 +35,7 @@ import WaDesconhecidos from "./WaDesconhecidos";
 // import { countDesconhecidos } from "@/lib/qs/waDesconhecidos"; // 16/11: triagem "sem lead" desligada
 import { WaAvatar } from "./WaBits";
 import BriefingDoLead from "../agenda/BriefingDoLead";
-import IgThreadList, { useIgThreads, igTitulo, igDono, igJanelaAberta, type IgThread } from "../instagram/IgThreadList";
+import { useIgThreads, igTitulo, igDono, igJanelaAberta, type IgThread } from "../instagram/IgThreadList";
 import IgConversa, { IgIcone, IG_GRADIENTE, restanteJanelaIg } from "../instagram/IgConversa";
 import { urlDoInstagram } from "@/lib/instagram";
 import {
@@ -85,15 +85,15 @@ export default function WaPage({ onOpenLead }: Props) {
   const [users, setUsers] = useState<UserLite[]>([]);
   const [contextoAberto, setContextoAberto] = useState(true);
 
-  // Direct do Instagram ao lado do WhatsApp (01/12). Canal = qual lista está
-  // na tela; cada um guarda a própria conversa aberta, pra ir e voltar sem
-  // perder o lugar.
+  // Conversas (01/12): WhatsApp e Instagram numa lista só. Canal = de qual
+  // canal é a conversa aberta no meio da tela.
   const [canal, setCanal] = useState<"whatsapp" | "instagram">("whatsapp");
   const [igSel, setIgSel] = useState<IgThread | null>(null);
   const ig = useIgThreads();
   // A linha aberta acompanha a lista recarregada (não lidas, janela, prévia).
   const igAtual = igSel ? (ig.threads.find((x) => x.id === igSel.id) ?? igSel) : null;
   const igDoLeadAberto = sel ? ig.threads.find((x) => x.lead_id === sel.leadId) ?? null : null;
+  const aberto = canal === "instagram" ? igAtual : sel;
 
   const [transferindo, setTransferindo] = useState(false);
   const [transferBusy, setTransferBusy] = useState(false);
@@ -130,6 +130,7 @@ export default function WaPage({ onOpenLead }: Props) {
 
   const escolher = useCallback((t: WaThread) => {
     setTransferindo(false);
+    setCanal("whatsapp");
     setSel({
       leadId: t.lead_id,
       nome: threadTitle(t),
@@ -176,49 +177,21 @@ export default function WaPage({ onOpenLead }: Props) {
       {/* Cabeçalho da página. No celular, com uma conversa aberta, ele sai:
           eram DUAS barras de 56 px empilhadas (mais a do menu do QS em cima),
           e com o teclado aberto sobravam poucas linhas de conversa (04/11). */}
-      <header className={`shrink-0 items-center gap-3 px-4 sm:px-6 h-14 ${(canal === "whatsapp" ? sel : igSel) ? "hidden md:flex" : "flex"}`}
+      <header className={`shrink-0 items-center gap-3 px-4 sm:px-6 h-14 ${aberto ? "hidden md:flex" : "flex"}`}
               style={{ background: "var(--card)", borderBottom: "1px solid var(--line)" }}>
-        {canal === "instagram"
-          ? <span style={{ color: "#DD2A7B" }}><IgIcone size={20} /></span>
-          : <span style={{ color: "var(--wa)" }}><Icon d={P.chat} size={20} /></span>}
+        <span style={{ color: "var(--wa)" }}><Icon d={P.chat} size={20} /></span>
         <div className="flex-1 min-w-0">
           <h1 className="text-[16px] font-semibold leading-tight truncate" style={{ color: "var(--ink)" }}>
-            {canal === "instagram" ? "Instagram Direct" : "WhatsApp"}
+            Conversas
           </h1>
           <p className="text-[12px] leading-tight truncate" style={{ color: "var(--ink3)" }}>
-            {canal === "instagram"
-              ? (ig.naoLidas > 0 ? `${ig.naoLidas} conversa${ig.naoLidas > 1 ? "s" : ""} sem resposta` : "Nenhum Direct esperando")
-              : naoLidas > 0
-                ? `${naoLidas} conversa${naoLidas > 1 ? "s" : ""} esperando você`
-                : "Nenhuma conversa esperando"}
+            {naoLidas > 0
+              ? `${naoLidas} conversa${naoLidas > 1 ? "s" : ""} esperando você · WhatsApp e Instagram`
+              : "Nenhuma conversa esperando · WhatsApp e Instagram"}
           </p>
         </div>
 
-        {/* WhatsApp | Instagram — o selo conta quem está esperando em cada um,
-            pra ninguém precisar abrir o outro canal só pra conferir. */}
-        <div role="tablist" aria-label="Canal" className="shrink-0 flex rounded-lg p-0.5"
-             style={{ background: "var(--card2)", border: "1px solid var(--line)" }}>
-          {([
-            ["whatsapp", "WhatsApp", naoLidas, "var(--wa)"],
-            ["instagram", "Instagram", ig.naoLidas, "#DD2A7B"],
-          ] as const).map(([k, rot, n, cor]) => (
-            <button key={k} role="tab" aria-selected={canal === k} type="button"
-                    onClick={() => { setCanal(k); setTriagem(false); }}
-                    className="flex items-center gap-1.5 px-2.5 sm:px-3 h-8 rounded-md text-[12.5px] font-semibold"
-                    style={canal === k
-                      ? { background: "var(--card)", color: "var(--ink)", boxShadow: "0 1px 2px rgba(0,0,0,.08)" }
-                      : { color: "var(--ink3)" }}>
-              <span className="hidden sm:inline">{rot}</span>
-              <span className="sm:hidden">{k === "whatsapp" ? "WA" : "IG"}</span>
-              {n > 0 && (
-                <span className="grid place-items-center min-w-[18px] h-[18px] px-1 rounded-full text-[10.5px] text-white"
-                      style={{ background: cor }}>{n}</span>
-              )}
-            </button>
-          ))}
-        </div>
-
-        {canal === "whatsapp" && desconhecidos > 0 && !triagem && (
+        {desconhecidos > 0 && !triagem && (
           <button onClick={() => setTriagem(true)}
                   title="Números que escreveram e não são lead"
                   className="shrink-0 flex items-center gap-2 px-3 h-9 rounded-lg text-[13px] font-semibold"
@@ -238,7 +211,7 @@ export default function WaPage({ onOpenLead }: Props) {
                 className="wa-icon-btn w-9 h-9 grid place-items-center rounded-lg">
           <Icon d={avisos ? P.bell : P.bellOff} size={17} />
         </button>
-        {(canal === "whatsapp" ? sel : igSel) && (
+        {aberto && (
           <button onClick={() => setContextoAberto((v) => !v)}
                   title={contextoAberto ? "Esconder os dados do cliente" : "Mostrar os dados do cliente"}
                   aria-pressed={contextoAberto}
@@ -257,18 +230,68 @@ export default function WaPage({ onOpenLead }: Props) {
         </div>
       )}
 
-      <div className={`flex-1 min-h-0 ${triagem || canal !== "whatsapp" ? "hidden" : "flex"}`}>
+      <div className={`flex-1 min-h-0 ${triagem ? "hidden" : "flex"}`}>
         {/* ── Lista ─────────────────────────────────────────────────────────
             No celular, lista e conversa se revezam (a lista some ao abrir uma
             conversa). A partir de lg as duas convivem. */}
-        <div className={`${sel ? "hidden lg:block" : "block"} w-full lg:w-[340px] shrink-0 min-h-0`}
+        <div className={`${aberto ? "hidden lg:block" : "block"} w-full lg:w-[360px] shrink-0 min-h-0`}
              style={{ borderRight: "1px solid var(--line)" }}>
-          <WaThreadList selectedLeadId={sel?.leadId ?? null} onPick={escolher} onOpenLead={onOpenLead} />
+          <WaThreadList selectedLeadId={canal === "whatsapp" ? sel?.leadId ?? null : null} onPick={escolher} onOpenLead={onOpenLead}
+                        igThreads={ig.threads} igSelecionadaId={canal === "instagram" ? igSel?.id ?? null : null}
+                        onPickIg={(x) => { setIgSel(x); setCanal("instagram"); setTransferindo(false); }} />
         </div>
 
         {/* ── Conversa ──────────────────────────────────────────────────── */}
-        <div className={`${sel ? "flex" : "hidden lg:flex"} flex-1 min-w-0 flex-col min-h-0`}>
-          {sel ? (
+        <div className={`${aberto ? "flex" : "hidden lg:flex"} flex-1 min-w-0 flex-col min-h-0`}>
+          {canal === "instagram" && igAtual ? (
+              <>
+                <div className="shrink-0 flex items-center gap-2 px-2 sm:px-3 h-14"
+                     style={{ background: "var(--card)", borderBottom: "1px solid var(--line)" }}>
+                  <button onClick={() => { setIgSel(null); setCanal("whatsapp"); }} aria-label="Voltar para as conversas"
+                          className="wa-icon-btn lg:hidden w-10 h-10 md:w-9 md:h-9 grid place-items-center rounded-lg shrink-0">
+                    <Icon d={P.back} />
+                  </button>
+                  <div className="hidden lg:block shrink-0">
+                    <WaAvatar nome={igTitulo(igAtual)} size={36} canal="instagram" />
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <p className="text-[14.5px] font-semibold leading-tight truncate" style={{ color: "var(--ink)" }}>
+                      {igTitulo(igAtual)}
+                    </p>
+                    <p className="text-[11.5px] leading-tight truncate" style={{ color: "var(--ink3)" }}>
+                      {igAtual.username ? `@${igAtual.username}` : "Instagram"}
+                    </p>
+                  </div>
+                  {!igJanelaAberta(igAtual) && (
+                    <span className="xl:hidden shrink-0 px-2 py-1 rounded-lg text-[11px] font-semibold"
+                          style={{ background: "var(--wa-err-bg)", color: "var(--wa-err-ink)" }}
+                          title="O cliente não escreve há mais de 24h — a Meta não deixa responder pelo QS.">
+                      fora da janela
+                    </span>
+                  )}
+                  {igAtual.lead_id && (
+                    <button onClick={() => abrirWhatsDoIg(igAtual)}
+                            title="Abrir a conversa de WhatsApp deste cliente"
+                            className="wa-chip shrink-0 px-2.5 h-8 rounded-lg text-[12px] font-semibold"
+                            style={{ border: "1px solid var(--line)", color: "var(--wa)" }}>
+                      WhatsApp
+                    </button>
+                  )}
+                  {onOpenLead && igAtual.lead_id && (
+                    <button onClick={() => onOpenLead(igAtual.lead_id as string)}
+                            className="wa-chip xl:hidden shrink-0 px-2.5 h-8 rounded-lg text-[12px] font-semibold"
+                            style={{ border: "1px solid var(--line)", color: "var(--ink2)" }}>
+                      Ver card
+                    </button>
+                  )}
+                </div>
+                <div className="flex-1 min-h-0">
+                  <IgConversa key={igAtual.id} leadId={null} conversaId={igAtual.id}
+                              instagram={igAtual.username ?? igAtual.qs_leads?.instagram ?? null}
+                              onMudou={() => void ig.recarregar()} />
+                </div>
+              </>
+          ) : sel ? (
             <>
               {/* Barra da conversa — SEMPRE visível, não só no celular. Entre
                   1024 e 1280px não cabe o painel de contexto, e a
@@ -283,7 +306,7 @@ export default function WaPage({ onOpenLead }: Props) {
                   <Icon d={P.back} />
                 </button>
                 <div className="hidden lg:block shrink-0">
-                  <WaAvatar nome={sel.nome} url={t?.avatar_url} size={36} />
+                  <WaAvatar nome={sel.nome} url={t?.avatar_url} size={36} canal="whatsapp" />
                 </div>
                 <div className="min-w-0 flex-1">
                   <p className="text-[14.5px] font-semibold leading-tight truncate" style={{ color: "var(--ink)" }}>
@@ -357,12 +380,12 @@ export default function WaPage({ onOpenLead }: Props) {
         {/* ── Contexto do cliente ────────────────────────────────────────────
             Some abaixo de xl: espremer três colunas numa tela de notebook
             deixaria a conversa — que é o trabalho — estreita demais. */}
-        {sel && contextoAberto && (
+        {canal === "whatsapp" && sel && contextoAberto && (
           <aside className="hidden xl:flex w-[300px] shrink-0 flex-col overflow-y-auto"
                  style={{ borderLeft: "1px solid var(--line)", background: "var(--card)" }}>
             <div className="p-5 text-center" style={{ borderBottom: "1px solid var(--line)" }}>
               <div className="flex justify-center mb-3">
-                <WaAvatar nome={sel.nome} url={t?.avatar_url} size={64} />
+                <WaAvatar nome={sel.nome} url={t?.avatar_url} size={64} canal="whatsapp" />
               </div>
               <p className="text-[15px] font-semibold leading-tight" style={{ color: "var(--ink)" }}>
                 {sel.nome}
@@ -457,160 +480,78 @@ export default function WaPage({ onOpenLead }: Props) {
             </div>
           </aside>
         )}
-      </div>
 
-      {/* ── Instagram Direct ──────────────────────────────────────────────────
-          Mesmo desenho do WhatsApp (lista · conversa · contexto), com as regras
-          do Instagram: sem modelo, só responde até 24 h depois do cliente, e
-          não dá pra puxar conversa. */}
-      {canal === "instagram" && (
-        <div className="flex-1 min-h-0 flex">
-          <div className={`${igSel ? "hidden lg:block" : "block"} w-full lg:w-[340px] shrink-0 min-h-0`}
-               style={{ borderRight: "1px solid var(--line)" }}>
-            <IgThreadList threads={ig.threads} carregando={ig.carregando}
-                          selecionada={igSel?.id ?? null} onPick={setIgSel} />
-          </div>
-
-          <div className={`${igSel ? "flex" : "hidden lg:flex"} flex-1 min-w-0 flex-col min-h-0`}>
-            {igAtual ? (
-              <>
-                <div className="shrink-0 flex items-center gap-2 px-2 sm:px-3 h-14"
-                     style={{ background: "var(--card)", borderBottom: "1px solid var(--line)" }}>
-                  <button onClick={() => setIgSel(null)} aria-label="Voltar para as conversas"
-                          className="wa-icon-btn lg:hidden w-10 h-10 md:w-9 md:h-9 grid place-items-center rounded-lg shrink-0">
-                    <Icon d={P.back} />
-                  </button>
-                  <span aria-hidden className="hidden lg:grid shrink-0 w-9 h-9 place-items-center rounded-full text-white"
-                        style={{ background: IG_GRADIENTE }}>
-                    <IgIcone size={17} />
-                  </span>
-                  <div className="min-w-0 flex-1">
-                    <p className="text-[14.5px] font-semibold leading-tight truncate" style={{ color: "var(--ink)" }}>
-                      {igTitulo(igAtual)}
-                    </p>
-                    <p className="text-[11.5px] leading-tight truncate" style={{ color: "var(--ink3)" }}>
-                      {igAtual.username ? `@${igAtual.username}` : "Instagram"}
-                    </p>
+        {/* Painel do cliente no Direct */}
+            {canal === "instagram" && igAtual && contextoAberto && (
+              <aside className="hidden xl:flex w-[300px] shrink-0 flex-col overflow-y-auto"
+                     style={{ borderLeft: "1px solid var(--line)", background: "var(--card)" }}>
+                <div className="p-5 text-center" style={{ borderBottom: "1px solid var(--line)" }}>
+                  <div className="flex justify-center mb-3">
+                    <WaAvatar nome={igTitulo(igAtual)} size={64} canal="instagram" />
                   </div>
-                  {!igJanelaAberta(igAtual) && (
-                    <span className="xl:hidden shrink-0 px-2 py-1 rounded-lg text-[11px] font-semibold"
-                          style={{ background: "var(--wa-err-bg)", color: "var(--wa-err-ink)" }}
-                          title="O cliente não escreve há mais de 24h — a Meta não deixa responder pelo QS.">
-                      fora da janela
-                    </span>
-                  )}
-                  {igAtual.lead_id && (
-                    <button onClick={() => abrirWhatsDoIg(igAtual)}
-                            title="Abrir a conversa de WhatsApp deste cliente"
-                            className="wa-chip shrink-0 px-2.5 h-8 rounded-lg text-[12px] font-semibold"
-                            style={{ border: "1px solid var(--line)", color: "var(--wa)" }}>
-                      WhatsApp
-                    </button>
-                  )}
-                  {onOpenLead && igAtual.lead_id && (
-                    <button onClick={() => onOpenLead(igAtual.lead_id as string)}
-                            className="wa-chip xl:hidden shrink-0 px-2.5 h-8 rounded-lg text-[12px] font-semibold"
-                            style={{ border: "1px solid var(--line)", color: "var(--ink2)" }}>
-                      Ver card
-                    </button>
-                  )}
-                </div>
-                <div className="flex-1 min-h-0">
-                  <IgConversa key={igAtual.id} leadId={null} conversaId={igAtual.id}
-                              instagram={igAtual.username ?? igAtual.qs_leads?.instagram ?? null}
-                              onMudou={() => void ig.recarregar()} />
-                </div>
-              </>
-            ) : (
-              <div className="h-full grid place-items-center px-8 text-center" style={{ background: "var(--bg)" }}>
-                <div>
-                  <span className="inline-grid place-items-center w-14 h-14 rounded-2xl mb-3 text-white"
-                        style={{ background: IG_GRADIENTE }}>
-                    <IgIcone size={26} />
-                  </span>
-                  <p className="text-[15px] font-semibold" style={{ color: "var(--ink2)" }}>
-                    Escolha um Direct
+                  <p className="text-[15px] font-semibold leading-tight" style={{ color: "var(--ink)" }}>
+                    {igTitulo(igAtual)}
                   </p>
-                  <p className="text-[13px] mt-1 max-w-[360px]" style={{ color: "var(--ink3)" }}>
-                    Aqui caem as mensagens do seu Instagram do trabalho e as dos seus leads.
-                    Pelo QS só dá pra responder até 24 h depois da última mensagem do cliente.
-                  </p>
+                  {igAtual.username && (
+                    <a href={urlDoInstagram(igAtual.username)} target="_blank" rel="noopener noreferrer"
+                       className="text-[12.5px] mt-0.5 inline-block font-semibold" style={{ color: "#DB2777" }}>
+                      @{igAtual.username}
+                    </a>
+                  )}
                 </div>
-              </div>
-            )}
-          </div>
 
-          {igAtual && contextoAberto && (
-            <aside className="hidden xl:flex w-[300px] shrink-0 flex-col overflow-y-auto"
-                   style={{ borderLeft: "1px solid var(--line)", background: "var(--card)" }}>
-              <div className="p-5 text-center" style={{ borderBottom: "1px solid var(--line)" }}>
-                <div className="flex justify-center mb-3">
-                  <WaAvatar nome={igTitulo(igAtual)} size={64} />
+                <div className="px-4 py-3" style={{ borderBottom: "1px solid var(--line)" }}>
+                  {igJanelaAberta(igAtual) ? (
+                    <div className="rounded-lg px-3 py-2 text-[11.5px] leading-snug"
+                         style={{ background: "var(--card2)", color: "var(--ink2)" }}>
+                      Dá pra responder por mais <b>{restanteJanelaIg(igAtual.ultima_entrada_em)}</b>.
+                    </div>
+                  ) : (
+                    <div className="rounded-lg px-3 py-2 text-[11.5px] leading-snug"
+                         style={{ background: "var(--wa-err-bg)", color: "var(--wa-err-ink)" }}>
+                      <b>Fora da janela de 24h.</b> Responda pelo app do Instagram; quando o cliente
+                      escrever de novo, a conversa volta a abrir aqui.
+                    </div>
+                  )}
                 </div>
-                <p className="text-[15px] font-semibold leading-tight" style={{ color: "var(--ink)" }}>
-                  {igTitulo(igAtual)}
-                </p>
-                {igAtual.username && (
-                  <a href={urlDoInstagram(igAtual.username)} target="_blank" rel="noopener noreferrer"
-                     className="text-[12.5px] mt-0.5 inline-block font-semibold" style={{ color: "#DB2777" }}>
-                    @{igAtual.username}
-                  </a>
-                )}
-              </div>
 
-              <div className="px-4 py-3" style={{ borderBottom: "1px solid var(--line)" }}>
-                {igJanelaAberta(igAtual) ? (
-                  <div className="rounded-lg px-3 py-2 text-[11.5px] leading-snug"
-                       style={{ background: "var(--card2)", color: "var(--ink2)" }}>
-                    Dá pra responder por mais <b>{restanteJanelaIg(igAtual.ultima_entrada_em)}</b>.
-                  </div>
-                ) : (
-                  <div className="rounded-lg px-3 py-2 text-[11.5px] leading-snug"
-                       style={{ background: "var(--wa-err-bg)", color: "var(--wa-err-ink)" }}>
-                    <b>Fora da janela de 24h.</b> Responda pelo app do Instagram; quando o cliente
-                    escrever de novo, a conversa volta a abrir aqui.
-                  </div>
-                )}
-              </div>
-
-              {igAtual.lead_id && <div className="mb-3"><BriefingDoLead leadId={igAtual.lead_id} /></div>}
-              <dl className="px-4 py-3 space-y-3 text-[12.5px]" style={{ borderBottom: "1px solid var(--line)" }}>
-                <div>
-                  <dt className="text-[10.5px] font-bold uppercase tracking-wider" style={{ color: "var(--ink3)" }}>
-                    Atendido por
-                  </dt>
-                  <dd className="mt-0.5" style={{ color: "var(--ink)" }}>{userName(users, igDono(igAtual)) || "sem dono"}</dd>
-                </div>
-                {igAtual.qs_leads?.status && (
+                {igAtual.lead_id && <div className="mb-3"><BriefingDoLead leadId={igAtual.lead_id} /></div>}
+                <dl className="px-4 py-3 space-y-3 text-[12.5px]" style={{ borderBottom: "1px solid var(--line)" }}>
                   <div>
                     <dt className="text-[10.5px] font-bold uppercase tracking-wider" style={{ color: "var(--ink3)" }}>
-                      Situação do lead
+                      Atendido por
                     </dt>
-                    <dd className="mt-0.5" style={{ color: "var(--ink)" }}>{igAtual.qs_leads.status}</dd>
+                    <dd className="mt-0.5" style={{ color: "var(--ink)" }}>{userName(users, igDono(igAtual)) || "sem dono"}</dd>
                   </div>
-                )}
-                {!igAtual.lead_id && (
-                  <div className="rounded-lg px-3 py-2 text-[11.5px] leading-snug"
-                       style={{ background: "rgba(245,130,31,.10)", color: "var(--ink2)" }}>
-                    <b>Ainda não é lead.</b> O @ não bate com nenhum card seu. Cadastre o @ no card do
-                    cliente (campo Instagram) e a conversa se amarra sozinha.
-                  </div>
-                )}
-              </dl>
+                  {igAtual.qs_leads?.status && (
+                    <div>
+                      <dt className="text-[10.5px] font-bold uppercase tracking-wider" style={{ color: "var(--ink3)" }}>
+                        Situação do lead
+                      </dt>
+                      <dd className="mt-0.5" style={{ color: "var(--ink)" }}>{igAtual.qs_leads.status}</dd>
+                    </div>
+                  )}
+                  {!igAtual.lead_id && (
+                    <div className="rounded-lg px-3 py-2 text-[11.5px] leading-snug"
+                         style={{ background: "rgba(245,130,31,.10)", color: "var(--ink2)" }}>
+                      <b>Ainda não é lead.</b> O @ não bate com nenhum card seu. Cadastre o @ no card do
+                      cliente (campo Instagram) e a conversa se amarra sozinha.
+                    </div>
+                  )}
+                </dl>
 
-              {onOpenLead && igAtual.lead_id && (
-                <div className="p-4">
-                  <button onClick={() => onOpenLead(igAtual.lead_id as string)}
-                          className="wa-chip w-full px-3 py-2 rounded-lg text-[12.5px] font-semibold"
-                          style={{ border: "1px solid var(--line)", color: "var(--ink2)" }}>
-                    Abrir o card do cliente
-                  </button>
-                </div>
-              )}
-            </aside>
-          )}
-        </div>
-      )}
+                {onOpenLead && igAtual.lead_id && (
+                  <div className="p-4">
+                    <button onClick={() => onOpenLead(igAtual.lead_id as string)}
+                            className="wa-chip w-full px-3 py-2 rounded-lg text-[12.5px] font-semibold"
+                            style={{ border: "1px solid var(--line)", color: "var(--ink2)" }}>
+                      Abrir o card do cliente
+                    </button>
+                  </div>
+                )}
+              </aside>
+            )}
+      </div>
     </div>
   );
 }

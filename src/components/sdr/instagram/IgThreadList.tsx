@@ -36,6 +36,11 @@ export const igDono = (t: IgThread) => t.qs_leads?.owner_id ?? t.mkt_ig_contas?.
 export const igJanelaAberta = (t: IgThread) =>
   !!t.ultima_entrada_em && Date.parse(t.ultima_entrada_em) + IG_JANELA_MS > Date.now();
 
+/** O cliente falou por último (ou tem não lida) — o "esperando resposta" do Direct. */
+export const igEsperando = (t: IgThread) =>
+  (t.nao_lidas || 0) > 0 ||
+  (!!t.ultima_entrada_em && Date.parse(t.ultima_entrada_em) >= (Date.parse(t.ultima_mensagem_em || "") || 0) - 1000);
+
 export async function listarIgThreads(): Promise<IgThread[]> {
   const { data, error } = await supabase
     .from("mkt_ig_conversas" as never)

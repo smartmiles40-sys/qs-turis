@@ -30,11 +30,47 @@ function iniciais(nome: string): string {
   return s.toUpperCase() || "?";
 }
 
+/** Selo do canal no canto da foto (01/12): saber de relance se a conversa é
+ *  WhatsApp ou Instagram, numa lista que mistura os dois. */
+function SeloCanal({ canal, size }: { canal: "whatsapp" | "instagram"; size: number }) {
+  const d = Math.max(14, Math.round(size * 0.42));
+  const ig = canal === "instagram";
+  return (
+    <span className="absolute grid place-items-center rounded-full text-white"
+          title={ig ? "Instagram" : "WhatsApp"}
+          style={{
+            width: d, height: d, right: -2, bottom: -2,
+            background: ig ? "linear-gradient(45deg,#F58529,#DD2A7B,#8134AF)" : "#25D366",
+            boxShadow: "0 0 0 2px var(--card)",
+          }}>
+      {ig ? (
+        <svg width={d * 0.62} height={d * 0.62} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" aria-hidden>
+          <rect x="3" y="3" width="18" height="18" rx="5" /><circle cx="12" cy="12" r="4" />
+        </svg>
+      ) : (
+        <svg width={d * 0.66} height={d * 0.66} viewBox="0 0 24 24" fill="currentColor" aria-hidden>
+          <path d="M12 2a10 10 0 0 0-8.6 15.1L2 22l5-1.3A10 10 0 1 0 12 2zm5.3 14.1c-.2.6-1.3 1.2-1.8 1.2-.5.1-1 .2-3.3-.7-2.8-1.1-4.6-4-4.7-4.2-.1-.2-1.1-1.5-1.1-2.9s.7-2 1-2.3c.2-.3.5-.3.7-.3h.5c.2 0 .4 0 .6.5l.8 2c.1.2.1.3 0 .5l-.3.5-.4.4c-.1.1-.3.3-.1.6.2.3.7 1.2 1.6 2 1.1 1 2 1.3 2.3 1.4.3.1.4.1.6-.1l.8-1c.2-.3.4-.2.6-.1l1.9.9c.3.1.5.2.5.3.1.2.1.7-.2 1.3z" />
+        </svg>
+      )}
+    </span>
+  );
+}
+
 export function WaAvatar({
-  nome, url, size = 40,
-}: { nome: string; url?: string | null; size?: number }) {
+  nome, url, size = 40, canal,
+}: { nome: string; url?: string | null; size?: number; canal?: "whatsapp" | "instagram" }) {
   const [quebrou, setQuebrou] = useState(false);
   const mostraFoto = Boolean(url) && !quebrou;
+  // Com selo, a foto vai num invólucro: o círculo tem overflow-hidden (corta a
+  // foto) e o selo precisa sair um pouco pra fora dele.
+  if (canal) {
+    return (
+      <span className="relative shrink-0 inline-block" style={{ width: size, height: size }}>
+        <WaAvatar nome={nome} url={url} size={size} />
+        <SeloCanal canal={canal} size={size} />
+      </span>
+    );
+  }
   return (
     <span
       className="relative shrink-0 grid place-items-center rounded-full overflow-hidden select-none"

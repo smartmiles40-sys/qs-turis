@@ -30,6 +30,11 @@ import { WaAvatar, WaLinhaEsqueleto } from "./WaBits";
 import { waPlain } from "./waFormat";
 import WaMenuContexto, { IconeMenu, PATHS, useToqueLongo, type ItemMenu, type PosMenu } from "./WaMenuContexto";
 import { notifyError, notifySuccess } from "@/lib/qs/notify";
+import { igTitulo, igDono, igEsperando, type IgThread } from "../instagram/IgThreadList";
+
+type CanalFiltro = "todos" | "whatsapp" | "instagram";
+/** Uma linha da lista: as conversas de WhatsApp e de Instagram andam juntas (01/12). */
+type Item = { tipo: "wa"; t: WaThread; quando: number } | { tipo: "ig"; t: IgThread; quando: number };
 
 type Aba = "meus" | "closers" | "todos";
 
@@ -38,6 +43,10 @@ interface Props {
   onPick: (t: WaThread) => void;
   /** Abrir o card do cliente — vira um item do menu do botão direito. */
   onOpenLead?: (leadId: string) => void;
+  /** Directs do Instagram, misturados na mesma lista (01/12). */
+  igThreads?: IgThread[];
+  igSelecionadaId?: string | null;
+  onPickIg?: (t: IgThread) => void;
 }
 
 function IconPin({ size = 13, filled = false }: { size?: number; filled?: boolean }) {
@@ -49,7 +58,7 @@ function IconPin({ size = 13, filled = false }: { size?: number; filled?: boolea
   );
 }
 
-export default function WaThreadList({ selectedLeadId, onPick, onOpenLead }: Props) {
+export default function WaThreadList({ selectedLeadId, onPick, onOpenLead, igThreads = [], igSelecionadaId = null, onPickIg }: Props) {
   const { currentUser } = useQsAuth();
   const ehGestor = coordena(currentUser, "comercial");
   // O closer atende a empresa inteira (0050): pra ele "Meus" nunca teve
@@ -70,6 +79,7 @@ export default function WaThreadList({ selectedLeadId, onPick, onOpenLead }: Pro
   const [busca, setBusca] = useState("");
   const [soNaoRespondidas, setSoNaoRespondidas] = useState(false);
   const [donoFiltro, setDonoFiltro] = useState<string>("todos");   // só gestor
+  const [canalFiltro, setCanalFiltro] = useState<CanalFiltro>("todos");
 
   const carregar = useCallback(async () => {
     const [ts, ps] = await Promise.all([listMyThreads(), listPinnedLeadIds()]);
@@ -206,17 +216,102 @@ export default function WaThreadList({ selectedLeadId, onPick, onOpenLead }: Pro
     });
   }, [threads, aba, busca, soNaoRespondidas, donoFiltro, fixadas, users, visaoDeEquipe, currentUser?.id]);
 
+  // Instagram: mesmas abas e filtros, com o dono = dono do lead ou dona da conta.
+  const listaIg = useMemo(() => {
+    const q = busca.trim().toLowerCase().replace(/^@/, "");
+    return igThreads.filter((t) => {
+      const dono = igDono(t);
+      if (aba === "meus") {
+        if (visaoDeEquipe ? isCloser(users, dono) : dono !== currentUser?.id) return false;
+      } else if (aba === "closers") {
+        if (!isCloser(users, dono)) return false;
+      }
+      if (visaoDeEquipe && donoFiltro !== "todos" && dono !== donoFiltro) return false;
+      if (soNaoRespondidas && !igEsperando(t)) return false;
+      if (q && ![igTitulo(t), t.username, t.nome].some((x) => (x ?? "").toLowerCase().includes(q))) return false;
+      return true;
+    });
+  }, [igThreads, aba, busca, soNaoRespondidas, donoFiltro, users, visaoDeEquipe, currentUser?.id]);
+
+  // As duas listas viram uma só: fixadas (WhatsApp) no topo, o resto pela
+  // mensagem mais recente — não importa por onde o cliente escreveu.
+  const itens = useMemo<Item[]>(() => {
+    const wa: Item[] = canalFiltro === "instagram" ? [] : lista.map((t) => ({ tipo: "wa", t, quando: new Date(t.last_at || 0).getTime() }));
+    const ig: Item[] = canalFiltro === "whatsapp" ? [] : listaIg.map((t) => ({ tipo: "ig", t, quando: Date.parse(t.ultima_mensagem_em || "") || 0 }));
+    const topo = wa.filter((i) => i.tipo === "wa" && fixadas.has(i.t.lead_id));
+    const resto = [...wa.filter((i) => !(i.tipo === "wa" && fixadas.has(i.t.lead_id))), ...ig].sort((a, b) => b.quando - a.quando);
+    return [...topo, ...resto];
+  }, [lista, listaIg, canalFiltro, fixadas]);
+
   const contarAba = useCallback((a: Aba) => {
-    return threads.filter((t) => {
-      const dono = t.lead?.owner_id ?? null;
+    const passa = (dono: string | null) => {
       if (a === "meus") return visaoDeEquipe ? !isCloser(users, dono) : dono === currentUser?.id;
       if (a === "closers") return isCloser(users, dono);
       return true;
-    }).length;
-  }, [threads, users, visaoDeEquipe, currentUser?.id]);
+    };
+    const nWa = canalFiltro === "instagram" ? 0 : threads.filter((t) => passa(t.lead?.owner_id ?? null)).length;
+    const nIg = canalFiltro === "whatsapp" ? 0 : igThreads.filter((t) => passa(igDono(t))).length;
+    return nWa + nIg;
+  }, [threads, igThreads, canalFiltro, users, visaoDeEquipe, currentUser?.id]);
 
-  const naoRespondidas = useMemo(() => threads.filter((t) => esperandoDesde(t)).length, [threads]);
-  const temFiltro = Boolean(busca) || soNaoRespondidas || donoFiltro !== "todos";
+  const naoRespondidasWa = useMemo(() => threads.filter((t) => esperandoDesde(t)).length, [threads]);
+  const naoRespondidasIg = useMemo(() => igThreads.filter(igEsperando).length, [igThreads]);
+  const naoRespondidas =
+    (canalFiltro === "instagram" ? 0 : naoRespondidasWa) + (canalFiltro === "whatsapp" ? 0 : naoRespondidasIg);
+  const temFiltro = Boolean(busca) || soNaoRespondidas || donoFiltro !== "todos" || canalFiltro !== "todos";
+
+  // Linha de um Direct: mesma régua visual da do WhatsApp (avatar, 2 linhas +
+  // meta), com o selo do Instagram na foto. Sem alfinete/menu: isso mora no
+  // WhatsApp (qs_wa_pins é por lead) e não vale a confusão de meia função.
+  const linhaIg = (t: IgThread) => {
+    const ativa = t.id === igSelecionadaId;
+    const naoLidas = t.nao_lidas || 0;
+    const espera = igEsperando(t);
+    const donoId = igDono(t);
+    const dono = userName(users, donoId);
+    const mostraDono = Boolean(dono) && donoId !== currentUser?.id;
+    const nome = igTitulo(t);
+    return (
+      <div key={`ig-${t.id}`} className="wa-row"
+           data-ativa={ativa} data-esperando={espera} data-nao-lida={naoLidas > 0}>
+        <button onClick={() => onPickIg?.(t)}
+                className="wa-row-btn w-full text-left flex items-start gap-3 pl-3 pr-3 py-2.5">
+          <WaAvatar nome={nome} size={40} canal="instagram" />
+          <span className="flex-1 min-w-0">
+            <span className="flex items-baseline gap-2">
+              <span className="wa-row-nome flex-1 min-w-0 truncate text-[14px] font-medium" style={{ color: "var(--ink)" }}>
+                {nome}
+              </span>
+              <span className="shrink-0 text-[11px] tabular-nums" style={{ color: espera ? "var(--red)" : "var(--ink3)" }}>
+                {shortWhen(t.ultima_mensagem_em)}
+              </span>
+            </span>
+            <span className="flex items-center gap-2 mt-0.5">
+              <span className="wa-row-preview flex-1 min-w-0 truncate text-[12px]" style={{ color: "var(--ink2)" }}>
+                {t.ultima_previa || (t.username ? `@${t.username}` : "—")}
+              </span>
+              {naoLidas > 0 && (
+                <span className="shrink-0 min-w-[19px] h-[19px] px-1.5 rounded-full text-white text-[11px] font-semibold grid place-items-center tabular-nums"
+                      style={{ background: "#DD2A7B" }}>
+                  {naoLidas > 99 ? "99+" : naoLidas}
+                </span>
+              )}
+            </span>
+            <span className="flex items-center gap-2 mt-1 min-w-0 text-[11px]">
+              {espera && t.ultima_entrada_em && (
+                <span className="shrink-0 font-semibold" style={{ color: "var(--red)" }}>
+                  esperando {humanizarEspera(t.ultima_entrada_em)}
+                </span>
+              )}
+              {!t.lead_id && <span className="shrink-0 font-semibold" style={{ color: "var(--orange)" }}>sem lead</span>}
+              {t.username && <span className="min-w-0 truncate" style={{ color: "var(--ink3)" }}>@{t.username}</span>}
+              {mostraDono && <span className="min-w-0 truncate" style={{ color: "var(--ink3)" }}>· {dono}</span>}
+            </span>
+          </span>
+        </button>
+      </div>
+    );
+  };
 
   const ABAS: { key: Aba; label: string }[] = [
     { key: "meus", label: visaoDeEquipe ? "Da equipe" : "Meus leads" },
@@ -266,7 +361,7 @@ export default function WaThreadList({ selectedLeadId, onPick, onOpenLead }: Pro
           <input
             value={busca}
             onChange={(e) => setBusca(e.target.value)}
-            placeholder="Buscar nome ou telefone"
+            placeholder="Buscar nome, telefone ou @"
             aria-label="Buscar conversa"
             className="w-full rounded-lg pl-9 pr-3 py-2 text-[13px] outline-none"
             style={{ border: "1px solid var(--line)", background: "var(--card2)", color: "var(--ink)" }}
@@ -286,6 +381,20 @@ export default function WaThreadList({ selectedLeadId, onPick, onOpenLead }: Pro
             Esperando resposta
             {naoRespondidas > 0 && <span className="ml-1 tabular-nums">{naoRespondidas}</span>}
           </button>
+
+          {/* Canal: por padrão os dois juntos; dá pra olhar só um. */}
+          <span role="group" aria-label="Canal" className="inline-flex rounded-lg overflow-hidden"
+                style={{ border: "1px solid var(--line)" }}>
+            {([["todos", "Todos"], ["whatsapp", "WhatsApp"], ["instagram", "Instagram"]] as const).map(([k, rot]) => (
+              <button key={k} type="button" onClick={() => setCanalFiltro(k)} aria-pressed={canalFiltro === k}
+                      className="px-2 py-1 text-[11px] font-semibold"
+                      style={canalFiltro === k
+                        ? { background: k === "instagram" ? "#DD2A7B" : k === "whatsapp" ? "#25D366" : "var(--ink)", color: k === "todos" ? "var(--card)" : "#fff" }
+                        : { background: "transparent", color: "var(--ink3)" }}>
+                {rot}
+              </button>
+            ))}
+          </span>
 
           {visaoDeEquipe && (
             <select
@@ -308,7 +417,7 @@ export default function WaThreadList({ selectedLeadId, onPick, onOpenLead }: Pro
       <div className="flex-1 min-h-0 overflow-y-auto" style={{ background: "var(--bg)" }}>
         {loading ? (
           Array.from({ length: 7 }).map((_, i) => <WaLinhaEsqueleto key={i} />)
-        ) : lista.length === 0 ? (
+        ) : itens.length === 0 ? (
           <div className="text-center py-12 px-6">
             <p className="text-[14px] font-semibold" style={{ color: "var(--ink2)" }}>
               {temFiltro ? "Nada com esse filtro" : "Nenhuma conversa ainda"}
@@ -322,7 +431,7 @@ export default function WaThreadList({ selectedLeadId, onPick, onOpenLead }: Pro
             </p>
             {temFiltro && (
               <button
-                onClick={() => { setBusca(""); setSoNaoRespondidas(false); setDonoFiltro("todos"); }}
+                onClick={() => { setBusca(""); setSoNaoRespondidas(false); setDonoFiltro("todos"); setCanalFiltro("todos"); }}
                 className="wa-chip mt-3 px-3 py-1.5 rounded-lg text-[12px] font-semibold"
                 style={{ border: "1px solid var(--line)", color: "var(--ink2)" }}
               >
@@ -331,8 +440,11 @@ export default function WaThreadList({ selectedLeadId, onPick, onOpenLead }: Pro
             )}
           </div>
         ) : (
-          lista.map((t) => {
-            const ativa = t.lead_id === selectedLeadId;
+          itens.map((it) => {
+            if (it.tipo === "ig") return linhaIg(it.t);
+            const t = it.t;
+            // Com um Direct aberto, nenhuma linha de WhatsApp fica marcada.
+            const ativa = !igSelecionadaId && t.lead_id === selectedLeadId;
             const naoLidas = t.unread || 0;
             const fixada = fixadas.has(t.lead_id);
             const espera = esperandoDesde(t);
@@ -343,7 +455,7 @@ export default function WaThreadList({ selectedLeadId, onPick, onOpenLead }: Pro
             const mostraDono = Boolean(dono) && t.lead?.owner_id !== currentUser?.id;
 
             return (
-              <div key={t.lead_id} className="wa-row"
+              <div key={`wa-${t.lead_id}`} className="wa-row"
                    data-ativa={ativa} data-fixada={fixada}
                    data-esperando={Boolean(espera)} data-nao-lida={naoLidas > 0}
                    onContextMenu={(e) => { e.preventDefault(); setMenu({ pos: { x: e.clientX, y: e.clientY }, t }); }}
@@ -355,7 +467,7 @@ export default function WaThreadList({ selectedLeadId, onPick, onOpenLead }: Pro
                   onClick={() => onPick(t)}
                   className="wa-row-btn w-full text-left flex items-start gap-3 pl-3 pr-10 py-2.5"
                 >
-                  <WaAvatar nome={nome} url={t.avatar_url} size={40} />
+                  <WaAvatar nome={nome} url={t.avatar_url} size={40} canal="whatsapp" />
 
                   <span className="flex-1 min-w-0">
                     {/* linha 1 — nome + hora */}

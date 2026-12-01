@@ -149,7 +149,7 @@ export default function CloserApp() {
     { id: "vendas", rotulo: "Vendas", icone: ICONES_AREA.dinheiro, itens: [
       { id: "pipeline", rotulo: "Pipeline" },
       { id: "agenda", rotulo: "Agenda" },
-      { id: "whatsapp", rotulo: "WhatsApp" },
+      { id: "whatsapp", rotulo: "Conversas" },
     ] },
     { id: "demandas", rotulo: "Demandas", icone: ICONES_AREA.pedidos, itens: [
       { id: "propostas", rotulo: "Propostas", badge: aprovacoes || undefined, selo: SELO_PROPOSTAS },
@@ -188,7 +188,7 @@ export default function CloserApp() {
         {tela === "whatsapp" && (
           // O WhatsApp cuida da própria rolagem: ocupa a altura da tela inteira.
           <div className="qs-closer-wa -mx-4 sm:-mx-6 lg:-mx-8 -my-6 lg:-my-8 h-[calc(calc(100dvh/var(--qs-zoom,1))-56px)] lg:h-dvh">
-            <Cerca nome="o WhatsApp"><WaPage onOpenLead={abrirLead} /></Cerca>
+            <Cerca nome="as Conversas"><WaPage onOpenLead={abrirLead} /></Cerca>
           </div>
         )}
         {tela === "agenda" && abaAgenda && (

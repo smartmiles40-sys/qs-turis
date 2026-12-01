@@ -168,7 +168,7 @@ const MENU: (MenuGroup | MenuItem)[] = [
       { id: "painel", label: "Painel de Atividades", description: "Fila de tarefas do dia" },
       // Tela cheia pra quem atende o dia inteiro. Quem só conversa entre uma
       // atividade e outra continua com o dock lateral, sem sair da fila.
-      { id: "whatsapp", label: "WhatsApp", description: "Atendimento em tela cheia" },
+      { id: "whatsapp", label: "Conversas", description: "WhatsApp e Instagram em tela cheia" },
       // O id continua "cobertura" de proposito: trocar o id do item quebraria
       // o MENU_ACCESS de todos os papeis e a ORDEM_EXECUCAO de uma vez, por uma
       // mudanca que e de rotulo. O que o usuario ve e o label.
@@ -430,7 +430,7 @@ export default function SdrLayout() {
     solicitacoes: Icon.inbox, propostas: Icon.doc, cotacoes: Icon.aviao, dashboard: Icon.grafico, configuracoes: Icon.config, comissoes: Icon.dinheiro,
   };
   const ROTULO_NAV: Partial<Record<SdrNav, string>> = {
-    painel: "Fila de hoje", "minha-agenda": "Minha agenda", cobertura: "Minha carteira", reunioes: "Reuniões", whatsapp: "WhatsApp",
+    painel: "Fila de hoje", "minha-agenda": "Minha agenda", cobertura: "Minha carteira", reunioes: "Reuniões", whatsapp: "Conversas",
   };
   const item = (id: SdrNav, label: string): ShellItem | null => {
     if (!permitido.has(id)) return null;
@@ -619,7 +619,7 @@ export default function SdrLayout() {
           </PageErrorBoundary>
         )}
         {activeNav === "whatsapp" && (
-          <PageErrorBoundary pageName="WhatsApp">
+          <PageErrorBoundary pageName="Conversas">
             <WaPage onOpenLead={openLeadDetail} />
           </PageErrorBoundary>
         )}
