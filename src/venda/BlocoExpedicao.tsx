@@ -34,7 +34,7 @@ import { QUARTOS_EXPEDICAO } from "@/propostas/lib";
 import type { ItemVenda } from "@/closer/vendaItens";
 import { brl, dataBr } from "@/closer/lib";
 import { lerValor, passageirosAtivos, passageirosParaQuarto, viajanteNovo, type ExpedicaoVaga, type GrupoExpedicao, type PaxParaQuarto, type Viajante } from "./api";
-import { mostrarValor, precoTabela, sugerirValor, trocarAereo, valorAjustado } from "./vendaRegras";
+import { CONDICOES_VENDA, ROTULO_CONDICAO, condicaoDe, mostrarValor, precoTabela, sugerirValor, temPreco, trocarCondicao, valorAjustado } from "./vendaRegras";
 import DadosDoViajante from "./DadosDoViajante";
 import { alguemJaNaExpedicao, jaOcupamVaga, pessoasQueOcupamVaga, textoNaFila, type PaxAtivo } from "./vendaFinal";
 
@@ -44,7 +44,7 @@ const mesAno = (iso: string | null) => (iso ? `${MESES[Number(iso.slice(5, 7)) -
 const rotuloTurma = (g: GrupoExpedicao) =>
   `${g.nome}${g.data_embarque ? ` — ${dataBr(g.data_embarque)}${g.data_retorno ? ` a ${dataBr(g.data_retorno)}` : ""}` : ""}${g.pax_planejados ? ` · ${g.ocupados} de ${g.pax_planejados} lugares` : g.ocupados ? ` · ${g.ocupados} já vendidos` : ""}`;
 
-export default function BlocoExpedicao({ item, viajantes, expedicoes, carregandoExp, nomeComprador, onItem, onViajantes, podeAbrirVaga,
+export default function BlocoExpedicao({ item, viajantes, expedicoes, carregandoExp, nomeComprador, onItem, onViajantes, podeAbrirVaga, podeAjustarPreco,
   vendaId = null, compradorClienteId = null, internacional = false, onAtivos }: {
   item: ItemVenda;
   viajantes: Viajante[];
@@ -55,6 +55,8 @@ export default function BlocoExpedicao({ item, viajantes, expedicoes, carregando
   onViajantes: (v: Viajante[]) => void;
   /** Ops vê o atalho pra tela de vagas. */
   podeAbrirVaga?: boolean;
+  /** 01/12 (0439): só o Operacional muda o valor da tabela. */
+  podeAjustarPreco?: boolean;
   /** 30/11: a venda gravada e a ficha de quem comprou — quem já está ativo na expedição não conta contra a vaga. */
   vendaId?: string | null;
   compradorClienteId?: string | null;
@@ -215,15 +217,19 @@ export default function BlocoExpedicao({ item, viajantes, expedicoes, carregando
           {jaNaLista > 0 && <Etiqueta tom="neutro">{jaNaLista} já na lista da expedição (não ocupa vaga nova)</Etiqueta>}
           {naFila && <Etiqueta tom="neutro">{naFila}</Etiqueta>}
           {exp.codigo} · embarque {dataBr(exp.data_embarque)}{exp.data_retorno ? ` · volta ${dataBr(exp.data_retorno)}` : ""}
-          {exp.preco_venda_brl || exp.preco_sem_aereo_brl
-            ? ` · tabela do Operacional: ${exp.preco_venda_brl ? `${brl(exp.preco_venda_brl)} com aéreo` : "com aéreo não cadastrado"}${exp.preco_sem_aereo_brl ? ` / ${brl(exp.preco_sem_aereo_brl)} sem aéreo` : ""}`
+          {temPreco(exp)
+            ? ` · tabela do Operacional: ${CONDICOES_VENDA.map((c) => `${c.rotulo.toLowerCase()} ${precoTabela(exp, c.id) != null ? brl(precoTabela(exp, c.id)!) : "—"}`).join(" · ")}`
             : ""}
         </p>
       )}
       {/* 01/12 (Bruno: "puxar os valores automáticos"): com a tabela cadastrada, o valor de cada
           pessoa já vem preenchido. Sem ela, não tem de onde puxar — avisa à vista. */}
-      {exp && !exp.preco_venda_brl && !exp.preco_sem_aereo_brl && (
-        <Aviso>O <b>Operacional ainda não cadastrou o preço</b> de {exp.nome} — por isso o valor não veio sozinho. Digite o valor combinado de cada pessoa e peça pro Operacional cadastrar na expedição, <b>aba Financeiro</b> (aí as próximas vendas já vêm preenchidas).</Aviso>
+      {exp && !temPreco(exp) && (
+        <Aviso tom={podeAjustarPreco ? undefined : "erro"}>O <b>Operacional ainda não precificou</b> {exp.nome}.{" "}
+          {podeAjustarPreco
+            ? <>Cadastre os 3 preços (padrão, fechamento em call e sem aéreo) na expedição, <b>aba Financeiro</b> — sem eles o comercial não consegue subir a venda.</>
+            : <>Sem o preço não dá pra subir a venda: peça pro Operacional cadastrar os 3 preços (padrão, fechamento em call e sem aéreo) na expedição, <b>aba Financeiro</b>.</>}
+        </Aviso>
       )}
       {exp && grupos.length > 0 && (
         <Campo rotulo="Qual turma?" dica={grupos.length > 1
@@ -249,7 +255,9 @@ export default function BlocoExpedicao({ item, viajantes, expedicoes, carregando
       <div className="space-y-3">
         {viajantes.map((v, n) => {
           const outros = viajantes.filter((x) => x.chave !== v.chave);
-          const tab = precoTabela(exp, v.aereo_incluso);
+          const cond = condicaoDe(v);
+          const tab = precoTabela(exp, cond);
+          const travado = !!exp && !podeAjustarPreco;
           const ajustado = valorAjustado(v, exp);
           return (
             <div key={v.chave} className="rounded-xl p-3" style={{ border: "1px solid var(--line)", background: "var(--bg, transparent)" }}>
@@ -265,13 +273,15 @@ export default function BlocoExpedicao({ item, viajantes, expedicoes, carregando
                   <Campo rotulo="WhatsApp" dica="Ajuda a achar a ficha dela."><Entrada inputMode="tel" value={v.telefone} onChange={(e) => mudar(v.chave, { telefone: e.target.value })} /></Campo>
                 </>}
                 <Campo rotulo="Valor que esta pessoa paga *"
-                  dica={exp ? <>
-                    Valor do Operacional: {exp.preco_venda_brl ? brl(exp.preco_venda_brl) : "—"} (com aéreo) / {exp.preco_sem_aereo_brl ? brl(exp.preco_sem_aereo_brl) : "—"} (sem aéreo).
-                    {!v.aereo_incluso && !exp.preco_sem_aereo_brl && " Sem o preço sem aéreo cadastrado: digite o combinado."}
-                  </> : "Preço dela (sem aéreo costuma ser outro)."}>
+                  dica={!exp ? "Preço dela." : tab == null
+                    ? <span style={{ color: "var(--err-ink)" }}>O Operacional não cadastrou o preço "{ROTULO_CONDICAO[cond]}" desta expedição. Escolha outro preço ou peça pra cadastrar.</span>
+                    : podeAjustarPreco ? `Tabela: ${brl(tab)} (${ROTULO_CONDICAO[cond]}). Você é do Operacional: pode ajustar.`
+                    : `Vem da tabela do Operacional (${ROTULO_CONDICAO[cond]}). Valor diferente, só o Operacional ajusta.`}>
                   <div className="flex items-center gap-2">
-                    <Entrada inputMode="decimal" placeholder="R$ 0,00" value={v.valor_contratado} onChange={(e) => mudar(v.chave, { valor_contratado: e.target.value })}
-                      style={ajustado ? { borderColor: "var(--aviso, #d97706)" } : undefined} />
+                    <Entrada inputMode="decimal" placeholder="R$ 0,00" value={v.valor_contratado} readOnly={travado} aria-readonly={travado}
+                      onChange={(e) => { if (!travado) mudar(v.chave, { valor_contratado: e.target.value }); }}
+                      title={travado ? "O valor vem da tabela do Operacional" : undefined}
+                      style={{ ...(ajustado ? { borderColor: "var(--aviso, #d97706)" } : {}), ...(travado ? { background: "var(--card2)", cursor: "not-allowed" } : {}) }} />
                     {ajustado === true && (
                       <span className="shrink-0 flex items-center gap-1">
                         <Etiqueta tom="aviso">Ajustado</Etiqueta>
@@ -289,18 +299,26 @@ export default function BlocoExpedicao({ item, viajantes, expedicoes, carregando
                 <Campo rotulo="Já pagou" dica="Entrada/sinal já recebido. Pode ficar 0.">
                   <Entrada inputMode="decimal" placeholder="R$ 0,00" value={v.valor_pago} onChange={(e) => mudar(v.chave, { valor_pago: e.target.value })} />
                 </Campo>
-                <Campo rotulo="Aéreo incluso?">
-                  <div className="flex gap-2">
-                    {[true, false].map((b) => (
-                      <button key={String(b)} type="button" aria-pressed={v.aereo_incluso === b}
-                        onClick={() => onViajantes(viajantes.map((x) => (x.chave === v.chave ? trocarAereo(x, b, exp) : x)))}
-                        className="flex-1 rounded-lg px-3 py-2 text-[13px] font-semibold"
-                        style={{ border: `2px solid ${v.aereo_incluso === b ? "var(--rel)" : "var(--line)"}`, background: v.aereo_incluso === b ? "var(--rel-soft)" : "var(--card)", color: "var(--ink)" }}>
-                        {b ? "Sim, com aéreo" : "Não, só terrestre"}
-                      </button>
-                    ))}
+                <div className="sm:col-span-2">
+                <Campo rotulo="Qual preço? *" dica="Os 3 preços são do Operacional. Escolha o que foi ofertado pra esta pessoa.">
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                    {CONDICOES_VENDA.map((c) => {
+                      const on = cond === c.id;
+                      const pc = precoTabela(exp, c.id);
+                      return (
+                        <button key={c.id} type="button" aria-pressed={on}
+                          onClick={() => onViajantes(viajantes.map((x) => (x.chave === v.chave ? trocarCondicao(x, c.id, exp) : x)))}
+                          className="rounded-lg px-3 py-2 text-left"
+                          style={{ border: `2px solid ${on ? "var(--rel)" : "var(--line)"}`, background: on ? "var(--rel-soft)" : "var(--card)", color: "var(--ink)" }}>
+                          <span className="block text-[13px] font-semibold">{on && <span aria-hidden>✓ </span>}{c.rotulo}</span>
+                          <span className="block text-[12.5px]" style={{ color: pc != null ? "var(--ink2)" : "var(--ink3)" }}>{pc != null ? brl(pc) : "não cadastrado"}</span>
+                        </button>
+                      );
+                    })}
                   </div>
+                  {cond === "expedamigo" && <p className="text-[12px] mt-1" style={{ color: "var(--ink3)" }}>Está como ExpedAmigo (definido pelo Operacional).</p>}
                 </Campo>
+                </div>
                 <Campo rotulo="Quarto">
                   <select className="rel-input" value={v.quarto_desejado} onChange={(e) => mudar(v.chave, { quarto_desejado: e.target.value })}>
                     {["", ...QUARTOS_EXPEDICAO].map((o) => <option key={o} value={o}>{o || "Escolha…"}</option>)}

@@ -34,6 +34,8 @@ export interface Viajante {
   valor_contratado: string;
   valor_pago: string;
   aereo_incluso: boolean;
+  /** 01/12 (0439): qual preço da tabela vale pra esta pessoa. Ausente (rascunho antigo) = pelo aéreo. */
+  condicao?: CondicaoPreco;
   quarto_desejado: string;
   /** "" = não divide · "v:<chave>" = outro viajante desta venda · "p:<id>" = quem já comprou · "t" = só o nome */
   divide: string;
@@ -71,40 +73,72 @@ const num = (v: unknown): number | null => (v == null || v === "" ? null : Numbe
 const txt = (v: unknown): string => (v == null ? "" : String(v));
 
 // ── Preço do Operacional (0220) ────────────────────────────────────────────
-export interface PrecosExpedicao { preco_venda_brl: number | null; preco_sem_aereo_brl?: number | null }
+/** 01/12 (Bruno, 0439): a expedição tem 3 preços, todos definidos pelo Operacional:
+ *  padrão (preco_venda_brl) · fechamento em call / condição especial (preco_call_brl) ·
+ *  sem aéreo (preco_sem_aereo_brl). O closer escolhe QUAL vale pra cada pessoa; o valor
+ *  vem da tabela e só o Operacional ajusta (trava também no banco). */
+export interface PrecosExpedicao { preco_venda_brl: number | null; preco_sem_aereo_brl?: number | null; preco_call_brl?: number | null }
 
-/** Preço de tabela por pessoa: com aéreo = preco_venda_brl; só terrestre = preco_sem_aereo_brl (null se o Ops não cadastrou). */
-export function precoTabela(exp: PrecosExpedicao | null | undefined, aereo: boolean): number | null {
+/** = passageiros.condicao_pagamento. "expedamigo" só o Operacional define. */
+export type CondicaoPreco = "padrao" | "especial" | "sem_aereo" | "expedamigo";
+export const CONDICOES_VENDA: { id: Exclude<CondicaoPreco, "expedamigo">; rotulo: string; ajuda: string }[] = [
+  { id: "padrao", rotulo: "Preço padrão", ajuda: "Com aéreo, o preço de tabela." },
+  { id: "especial", rotulo: "Fechamento em call", ajuda: "Condição especial de quem fecha na call." },
+  { id: "sem_aereo", rotulo: "Sem aéreo", ajuda: "Só a parte terrestre." },
+];
+export const ROTULO_CONDICAO: Record<CondicaoPreco, string> = {
+  padrao: "Preço padrão", especial: "Fechamento em call", sem_aereo: "Sem aéreo", expedamigo: "ExpedAmigo",
+};
+const CONDS = new Set<string>(["padrao", "especial", "sem_aereo", "expedamigo"]);
+export function lerCondicao(c: string | null | undefined, aereo: boolean): CondicaoPreco {
+  return c && CONDS.has(c) ? (c as CondicaoPreco) : aereo ? "padrao" : "sem_aereo";
+}
+export const condicaoDe = (v: Pick<Viajante, "aereo_incluso" | "condicao">): CondicaoPreco => v.condicao ?? (v.aereo_incluso ? "padrao" : "sem_aereo");
+
+/** Preço de tabela por pessoa na condição (true/false = padrão/sem aéreo, compat). null = o Ops não cadastrou. */
+export function precoTabela(exp: PrecosExpedicao | null | undefined, cond: boolean | CondicaoPreco): number | null {
   if (!exp) return null;
-  const v = aereo ? exp.preco_venda_brl : exp.preco_sem_aereo_brl;
+  const c: CondicaoPreco = cond === true ? "padrao" : cond === false ? "sem_aereo" : cond;
+  const v = c === "padrao" ? exp.preco_venda_brl : c === "sem_aereo" ? exp.preco_sem_aereo_brl : c === "especial" ? exp.preco_call_brl : null;
   return v == null || !(Number(v) > 0) ? null : Number(v);
 }
 
-/** O closer mudou o valor da tabela? (null = não dá pra comparar: sem tabela ou sem valor). */
-export function valorAjustado(v: Pick<Viajante, "valor_contratado" | "aereo_incluso">, exp: PrecosExpedicao | null | undefined): boolean | null {
-  const tab = precoTabela(exp, v.aereo_incluso);
+/** A expedição tem algum preço cadastrado? */
+export const temPreco = (exp: PrecosExpedicao | null | undefined) =>
+  !!exp && [exp.preco_venda_brl, exp.preco_call_brl, exp.preco_sem_aereo_brl].some((x) => Number(x) > 0);
+
+/** O valor saiu da tabela? (null = não dá pra comparar: sem tabela ou sem valor). */
+export function valorAjustado(v: Pick<Viajante, "valor_contratado" | "aereo_incluso" | "condicao">, exp: PrecosExpedicao | null | undefined): boolean | null {
+  const tab = precoTabela(exp, condicaoDe(v));
   const val = lerValor(v.valor_contratado);
   if (tab == null || val == null) return null;
   return Math.abs(tab - val) > 0.009;
 }
 
 /** Valor sugerido pra quem ainda não tem valor (ou está no preço da tabela antiga). */
-export function sugerirValor(v: Viajante, exp: PrecosExpedicao | null | undefined, aereoAntes = v.aereo_incluso): string {
-  const novo = precoTabela(exp, v.aereo_incluso);
+export function sugerirValor(v: Viajante, exp: PrecosExpedicao | null | undefined, antes: boolean | CondicaoPreco = condicaoDe(v)): string {
+  const novo = precoTabela(exp, condicaoDe(v));
   const atual = lerValor(v.valor_contratado);
-  const antigo = precoTabela(exp, aereoAntes);
-  // Só troca o que é "da tabela": vazio, ou igual à tabela de antes. Valor ajustado pelo closer fica.
-  // Se a tabela nova não existe (ex.: Ops sem preço sem aéreo), o valor da tabela antiga sai — enganaria.
+  const antigo = precoTabela(exp, antes);
+  // Só troca o que é "da tabela": vazio, ou igual à tabela de antes. Valor ajustado pelo Ops fica.
+  // Se a tabela nova não existe, o valor da tabela antiga sai — enganaria.
   const daTabela = atual == null || (antigo != null && Math.abs(atual - antigo) < 0.01);
   if (!daTabela) return v.valor_contratado;
   return novo != null ? mostrarValor(novo) : "";
 }
 
-/** Marca/desmarca "aéreo incluso" e acompanha o preço da tabela (se o valor não foi ajustado à mão). */
+/** Escolhe o preço (padrão / em call / sem aéreo) e o valor acompanha a tabela. */
+export function trocarCondicao(v: Viajante, cond: CondicaoPreco, exp: PrecosExpedicao | null | undefined): Viajante {
+  const antes = condicaoDe(v);
+  if (antes === cond && v.condicao) return v;
+  const novo: Viajante = { ...v, condicao: cond, aereo_incluso: cond !== "sem_aereo" };
+  return { ...novo, valor_contratado: sugerirValor(novo, exp, antes) };
+}
+
+/** Compat: marca/desmarca "aéreo incluso" = padrão / sem aéreo. */
 export function trocarAereo(v: Viajante, aereo: boolean, exp: PrecosExpedicao | null | undefined): Viajante {
   if (v.aereo_incluso === aereo) return v;
-  const novo = { ...v, aereo_incluso: aereo };
-  return { ...novo, valor_contratado: sugerirValor(novo, exp, v.aereo_incluso) };
+  return trocarCondicao(v, aereo ? "padrao" : "sem_aereo", exp);
 }
 
 // ── Pagamento gravado (qs_vendas.pagamento) → tela ─────────────────────────
@@ -179,6 +213,7 @@ export interface PaxJson {
   valor_contratado?: number | null;
   valor_pago?: number | null;
   aereo_incluso?: boolean | null;
+  condicao?: string | null;
   quarto_desejado?: string | null;
   divide?: string | null;
   divide_nome?: string | null;
@@ -201,7 +236,7 @@ export function viajantesParaJson(vs: Viajante[], nomeComprador: string): PaxJso
     passaporte: vazio(v.passaporte ?? ""), passaporte_validade: vazio(v.passaporte_validade ?? ""),
     vinculo: v.comprador ? null : v.vinculo || null,
     valor_contratado: lerValor(v.valor_contratado), valor_pago: lerValor(v.valor_pago),
-    aereo_incluso: v.aereo_incluso, quarto_desejado: vazio(v.quarto_desejado),
+    aereo_incluso: v.aereo_incluso, condicao: condicaoDe(v), quarto_desejado: vazio(v.quarto_desejado),
     divide: v.divide || null, divide_nome: v.divide === "t" ? vazio(v.divide_nome) : null,
     responsavel_chave: v.comprador ? null : v.responsavel || null,
     grupo_id: v.grupo_id || null,
@@ -220,6 +255,7 @@ export interface PaxLinha {
   valor_contratado_brl?: number | string | null;
   valor_pago_brl?: number | string | null;
   aereo_incluso?: boolean | null;
+  condicao_pagamento?: string | null;
   quarto_desejado?: string | null;
   quarto_par_id?: string | null;
   acompanhante_dividir_com?: string | null;
@@ -297,6 +333,7 @@ export function restaurarViajantes(p: {
       valor_contratado: mostrarValor(valor),
       valor_pago: pago ? mostrarValor(pago) : "",
       aereo_incluso: (l?.aereo_incluso ?? j?.aereo_incluso) ?? true,
+      condicao: lerCondicao(l?.condicao_pagamento ?? j?.condicao, (l?.aereo_incluso ?? j?.aereo_incluso) ?? true),
       quarto_desejado: txt(l?.quarto_desejado ?? j?.quarto_desejado),
       divide: txt(j?.divide), divide_nome: txt(j?.divide_nome),
       responsavel: txt(j?.responsavel_chave),

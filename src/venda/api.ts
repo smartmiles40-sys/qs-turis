@@ -22,6 +22,7 @@ import {
   lerValor, pagamentoDaVenda, viajanteVazio,
   type PagamentoVenda, type PaxLinha, type PessoaVenda, type Viajante,
 } from "./vendaRegras";
+import { condicaoDe } from "./vendaRegras";
 import { familiaParaPayload, lerCancelamento, lerVendaDoContrato, linhasParaPayload, type PaxAtivo, type ResultadoCancelamento, type VendaDoContrato } from "./vendaFinal";
 import { comTrechos, dadosParaBanco, lerTrechos } from "./iata";
 
@@ -39,6 +40,8 @@ export interface ExpedicaoVaga {
   preco_venda_brl: number | null;
   /** Preço de tabela por pessoa SEM aéreo (0220). A exp_vagas_para_venda ainda não devolve: ver listarExpedicoesParaVenda. */
   preco_sem_aereo_brl?: number | null;
+  /** 0439: preço de fechamento em call (condição especial). */
+  preco_call_brl?: number | null;
   pax_planejados: number;
   ocupados: number;
   vagas: number;
@@ -96,6 +99,7 @@ export async function listarExpedicoesParaVenda(vendaId?: string | null): Promis
   for (const e of lista) {
     e.preco_venda_brl = e.preco_venda_brl != null ? Number(e.preco_venda_brl) : null;
     e.preco_sem_aereo_brl = e.preco_sem_aereo_brl != null ? Number(e.preco_sem_aereo_brl) : null;
+    e.preco_call_brl = e.preco_call_brl != null ? Number(e.preco_call_brl) : null;
   }
   return lista;
 }
@@ -218,7 +222,7 @@ export async function fichaDoComprador(p: { clienteId?: string | null; leadId?: 
 export async function passageirosDosItens(itemIds: string[]): Promise<Record<string, PaxLinha[]>> {
   if (!itemIds.length) return {};
   const { data, error } = await supabase.from("passageiros")
-    .select("id, venda_item_id, cliente_id, nome_completo, telefone, email, cpf, data_nascimento, valor_contratado_brl, valor_pago_brl, aereo_incluso, quarto_desejado, quarto_par_id, acompanhante_dividir_com, status_reserva, grupo_id")
+    .select("id, venda_item_id, cliente_id, nome_completo, telefone, email, cpf, data_nascimento, valor_contratado_brl, valor_pago_brl, aereo_incluso, condicao_pagamento, quarto_desejado, quarto_par_id, acompanhante_dividir_com, status_reserva, grupo_id")
     .in("venda_item_id", itemIds);
   if (error) return {};
   const out: Record<string, PaxLinha[]> = {};
@@ -373,6 +377,8 @@ export function montarPayload(p: PayloadVenda, nomeDoItem: (i: ItemVenda) => str
     vinculo: v.comprador ? null : v.vinculo || null, cliente_id: v.comprador ? null : v.cliente_id || null,
     valor_contratado: lerValor(v.valor_contratado), valor_pago: lerValor(v.valor_pago) ?? 0,
     aereo_incluso: i.tipo === "expedicao" ? v.aereo_incluso : null, quarto_desejado: v.quarto_desejado || null,
+    // 0439: qual preço da tabela (padrão / em call / sem aéreo) — a venda_subir grava em condicao_pagamento.
+    condicao: i.tipo === "expedicao" ? condicaoDe(v) : null,
     divide_com_chave: v.divide.startsWith("v:") ? v.divide.slice(2) : null,
     divide_com_passageiro_id: v.divide.startsWith("p:") ? v.divide.slice(2) : null,
     divide_com_nome: v.divide === "t" ? v.divide_nome : null,

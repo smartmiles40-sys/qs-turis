@@ -96,16 +96,18 @@ export async function salvarValores(paxId: string, patch: PatchValor) {
   return data;
 }
 
-/** Preço de referência da expedição (com aéreo = preco_venda_brl; sem aéreo = preco_sem_aereo_brl). */
-export async function salvarPrecoReferencia(expId: string, campo: "preco_venda_brl" | "preco_sem_aereo_brl", valor: number | null) {
-  const patch = campo === "preco_venda_brl" ? { preco_venda_brl: valor ?? 0 } : { preco_sem_aereo_brl: valor };
+/** Os 3 preços da expedição (0439): padrão = preco_venda_brl · em call = preco_call_brl · sem aéreo = preco_sem_aereo_brl. */
+export type CampoPreco = "preco_venda_brl" | "preco_call_brl" | "preco_sem_aereo_brl";
+export async function salvarPrecoReferencia(expId: string, campo: CampoPreco, valor: number | null) {
+  const patch = campo === "preco_venda_brl" ? { preco_venda_brl: valor ?? 0 } : { [campo]: valor };
   erroOuDados(await supabase.from("expedicoes").update(patch).eq("id", expId));
 }
 
-/** Referência sugerida pra condição (só padrão e sem aéreo têm preço de tabela). */
-export function precoSugerido(c: CondicaoPagamento | null | undefined, comAereo: number | null | undefined, semAereo: number | null | undefined): number | null {
+/** Referência sugerida pra condição (ExpedAmigo não tem preço de tabela). */
+export function precoSugerido(c: CondicaoPagamento | null | undefined, comAereo: number | null | undefined, semAereo: number | null | undefined, call?: number | null): number | null {
   if ((c ?? "padrao") === "padrao") return comAereo && comAereo > 0 ? comAereo : null;
   if (c === "sem_aereo") return semAereo && semAereo > 0 ? semAereo : null;
+  if (c === "especial") return call && Number(call) > 0 ? Number(call) : null;
   return null;
 }
 

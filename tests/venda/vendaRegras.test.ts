@@ -3,7 +3,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   completarPessoa, menorDeIdade, pagamentoDaVenda, pessoaVazia, precoTabela, restaurarViajantes, sugerirValor,
-  trocarAereo, valorAjustado, viajanteVazio, viajantesParaJson, type PaxLinha, type Viajante,
+  trocarAereo, trocarCondicao, condicaoDe, temPreco, lerCondicao, valorAjustado, viajanteVazio, viajantesParaJson, type PaxLinha, type Viajante,
 } from "../../src/venda/vendaRegras.ts";
 
 const EXP = { preco_venda_brl: 20000, preco_sem_aereo_brl: 14000 };
@@ -175,4 +175,28 @@ test("viajantesParaJson leva a turma da pessoa", () => {
   const js = viajantesParaJson([{ ...viajanteVazio(true, "", "k1"), grupo_id: "g2" }, viajanteVazio(false, "Beto", "k2")], "Ana");
   assert.equal(js[0].grupo_id, "g2");
   assert.equal(js[1].grupo_id, null);
+});
+
+test("01/12 (0439): 3 preços da expedição — padrão, fechamento em call, sem aéreo", () => {
+  const E3 = { preco_venda_brl: 20000, preco_call_brl: 18000, preco_sem_aereo_brl: 14000 };
+  assert.equal(precoTabela(E3, "padrao"), 20000);
+  assert.equal(precoTabela(E3, "especial"), 18000);
+  assert.equal(precoTabela(E3, "sem_aereo"), 14000);
+  assert.equal(precoTabela(E3, "expedamigo"), null);
+  assert.equal(precoTabela({ preco_venda_brl: 20000 }, "especial"), null);
+  const v = { ...viajanteVazio(true), valor_contratado: "20000" };
+  assert.equal(condicaoDe(v), "padrao");
+  const call = trocarCondicao(v, "especial", E3);
+  assert.equal(call.valor_contratado, "18000");
+  assert.equal(call.aereo_incluso, true);
+  const sem = trocarCondicao(call, "sem_aereo", E3);
+  assert.equal(sem.valor_contratado, "14000");
+  assert.equal(sem.aereo_incluso, false);
+  assert.equal(valorAjustado(call, E3), false);
+  assert.equal(valorAjustado({ ...call, valor_contratado: "17000" }, E3), true);
+  assert.equal(temPreco({ preco_venda_brl: 0, preco_call_brl: null }), false);
+  assert.equal(temPreco(E3), true);
+  assert.equal(lerCondicao("especial", true), "especial");
+  assert.equal(lerCondicao(null, false), "sem_aereo");
+  assert.equal(viajantesParaJson([call], "Ana")[0].condicao, "especial");
 });

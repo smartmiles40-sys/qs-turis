@@ -15,7 +15,7 @@ import { useExp } from "../contexto";
 import { formatBRL, formatDate } from "../lib/utils";
 import type { CondicaoPagamento, ExpedicaoComAgregados, ExpedicaoRow } from "../lib/database";
 import {
-  CONDICOES, TOM_STATUS, carregarValores, nomeCampo, precoSugerido, rotuloCondicao, salvarPrecoReferencia, salvarValores,
+  CONDICOES, TOM_STATUS, carregarValores, nomeCampo, precoSugerido, rotuloCondicao, salvarPrecoReferencia, salvarValores, type CampoPreco,
   pagoDe, statusFin, totais, type Historico, type PaxValor, type PlanoFin, type StatusFin,
 } from "./dados";
 import { pagoEfetivo } from "./fontePago";
@@ -49,7 +49,7 @@ export default function PainelValores({ exp, onMudou }: { exp: ExpedicaoComAgreg
   if (!dados) return <Carregando />;
   const editavel = !somenteLeitura && dados.migracao;
 
-  const salvarPreco = (campo: "preco_venda_brl" | "preco_sem_aereo_brl") => async (v: string | number | null) => {
+  const salvarPreco = (campo: CampoPreco) => async (v: string | number | null) => {
     await salvarPrecoReferencia(exp.id, campo, v == null ? null : n(v));
     onMudou();
   };
@@ -60,12 +60,12 @@ export default function PainelValores({ exp, onMudou }: { exp: ExpedicaoComAgreg
 
   /** Lança o preço de referência em quem está sem valor — só com clique + confirmação. */
   async function definirPrecoPadrao() {
-    const alvo = semValor.map((p) => ({ p, v: precoSugerido(p.condicao_pagamento, n(exp.preco_venda_brl), exp.preco_sem_aereo_brl) }));
+    const alvo = semValor.map((p) => ({ p, v: precoSugerido(p.condicao_pagamento, n(exp.preco_venda_brl), exp.preco_sem_aereo_brl, exp.preco_call_brl) }));
     const comPreco = alvo.filter((a): a is { p: PaxValor; v: number } => a.v != null);
     if (!comPreco.length) { avisar("Defina antes o preço por pessoa (com aéreo e, se precisar, sem aéreo) no cartão ao lado.", "erro"); return; }
     const pulados = alvo.length - comPreco.length;
     const msg = `Lançar o preço de referência em ${comPreco.length} passageiro${comPreco.length === 1 ? "" : "s"} sem valor?`
-      + `\n\nCom aéreo: ${formatBRL(n(exp.preco_venda_brl))} · Sem aéreo: ${exp.preco_sem_aereo_brl ? formatBRL(n(exp.preco_sem_aereo_brl)) : "—"}`
+      + `\n\nPadrão: ${formatBRL(n(exp.preco_venda_brl))} · Em call: ${exp.preco_call_brl ? formatBRL(n(exp.preco_call_brl)) : "—"} · Sem aéreo: ${exp.preco_sem_aereo_brl ? formatBRL(n(exp.preco_sem_aereo_brl)) : "—"}`
       + (pulados ? `\n${pulados} fica${pulados === 1 ? "" : "m"} de fora (ExpedAmigo/especial ou sem preço pra condição) — lance à mão.` : "")
       + "\n\nCada mudança fica no histórico com o seu nome.";
     if (!window.confirm(msg)) return;
@@ -110,12 +110,28 @@ export default function PainelValores({ exp, onMudou }: { exp: ExpedicaoComAgreg
         <StatCard label="Vendido" value={formatBRL(t.vendido)} sub={`${t.ativos - t.porStatus["Sem valor"]} de ${t.ativos} com valor`} />
         <StatCard label="Recebido" value={formatBRL(t.recebido)} tone="ok" sub={t.vendido ? `${Math.round((t.recebido / t.vendido) * 100)}% do vendido` : "—"} />
         <StatCard label="A receber" value={formatBRL(t.aReceber)} tone={t.aReceber > 0 ? "warn" : "default"} sub={`${t.porStatus["Em aberto"] + t.porStatus.Parcial} com saldo`} />
-        <StatCard label="Preço por pessoa"
-          value={<CelulaEditavel tipo="number" valor={n(exp.preco_venda_brl) || null} onSalvar={salvarPreco("preco_venda_brl")} formatar={(v) => formatBRL(n(v))} placeholder="definir" />}
-          sub={<span style={{ display: "inline-flex", gap: 4, alignItems: "center", flexWrap: "wrap" }}>com aéreo · sem aéreo:{" "}
-            {dados.migracao
-              ? <CelulaEditavel tipo="number" valor={exp.preco_sem_aereo_brl ?? null} onSalvar={salvarPreco("preco_sem_aereo_brl")} formatar={(v) => formatBRL(n(v))} placeholder="definir" />
-              : <span>—</span>}</span>} />
+      </div>
+
+      {/* 01/12 (Bruno, 0439): os 3 preços que o comercial pode ofertar. O closer só escolhe
+          qual vale pra cada pessoa; o valor vem daqui e só o Operacional ajusta. */}
+      <div className="rounded-xl p-3" style={{ border: "1px solid var(--line)", background: "var(--card)" }}>
+        <p className="text-[13px] font-bold mb-2" style={{ color: "var(--ink)" }}>Preços por pessoa <span className="font-normal text-[12px]" style={{ color: "var(--ink3)" }}>— o comercial só vende nestes valores</span></p>
+        <div style={{ display: "grid", gap: 12, gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 180px), 1fr))" }}>
+          {([
+            ["preco_venda_brl", "Preço padrão", "com aéreo"],
+            ["preco_call_brl", "Fechamento em call", "condição especial"],
+            ["preco_sem_aereo_brl", "Sem aéreo", "só terrestre"],
+          ] as [CampoPreco, string, string][]).map(([campo, rotulo, sub]) => (
+            <div key={campo}>
+              <div className="text-[12px] font-semibold" style={{ color: "var(--ink2)" }}>{rotulo} <span className="font-normal" style={{ color: "var(--ink3)" }}>· {sub}</span></div>
+              <div className="text-[16px] font-bold">
+                {campo === "preco_venda_brl" || dados.migracao
+                  ? <CelulaEditavel tipo="number" valor={n(exp[campo]) || null} onSalvar={salvarPreco(campo)} formatar={(v) => formatBRL(n(v))} placeholder="definir" />
+                  : <span>—</span>}
+              </div>
+            </div>
+          ))}
+        </div>
       </div>
 
       <div className="flex flex-wrap items-center gap-2">
@@ -208,7 +224,7 @@ function EditoresValor({ p, exp, plano, editavel, onSalvo, modo }: {
   const ef = pagoEfetivo(p.valor_pago_brl, plano);
   const contratado = n(p.valor_contratado_brl), pago = ef.valor;
   const st = statusFin(contratado, pago);
-  const sugerido = precoSugerido(p.condicao_pagamento, n(exp.preco_venda_brl), exp.preco_sem_aereo_brl);
+  const sugerido = precoSugerido(p.condicao_pagamento, n(exp.preco_venda_brl), exp.preco_sem_aereo_brl, exp.preco_call_brl);
 
   const salvar = async (patch: Parameters<typeof salvarValores>[1]) => {
     await salvarValores(p.id, patch);

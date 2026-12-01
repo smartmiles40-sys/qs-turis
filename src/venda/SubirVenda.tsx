@@ -1107,7 +1107,7 @@ A regra é subir a venda com a maior parte já emitida. Consolidar mesmo assim? 
                   </div>
                   {i.tipo === "expedicao" ? (
                     <BlocoExpedicao item={i} viajantes={viajantes[i.k] ?? []} expedicoes={expedicoes} carregandoExp={expedicoes === null}
-                      nomeComprador={pessoa.nome} podeAbrirVaga={origem === "ops"}
+                      nomeComprador={pessoa.nome} podeAbrirVaga={origem === "ops"} podeAjustarPreco={origem === "ops"}
                       vendaId={vendaId} compradorClienteId={pessoa.id || null} internacional={internacional}
                       onAtivos={(id, l) => setAtivosPorExp((m) => ({ ...m, [id]: l }))}
                       onItem={(p) => mudarItem(i.k, p)} onViajantes={(v) => mudarViajantesExp(i.k, v)} />
