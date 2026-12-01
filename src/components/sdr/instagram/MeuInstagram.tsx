@@ -20,6 +20,9 @@ export default function MeuInstagram({ userId }: { userId: string | null }) {
   const [conta, setConta] = useState<MinhaConta | null>(null);
   const [carregando, setCarregando] = useState(false);
   const [ocupado, setOcupado] = useState(false);
+  // Motivo da última volta do Instagram que falhou — fica visível na janela,
+  // não só no aviso que some (01/12: o Hugo achou que tinha conectado).
+  const [erroVolta, setErroVolta] = useState<string | null>(null);
 
   const carregar = useCallback(async () => {
     if (!userId) return;
@@ -42,7 +45,8 @@ export default function MeuInstagram({ userId }: { userId: string | null }) {
     const volta = p.get("ig");
     if (volta) {
       if (volta === "ok") notifySuccess("Instagram conectado! As DMs dessa conta agora chegam no QS.");
-      else notifyError(p.get("ig_msg") || "Não consegui conectar o Instagram.");
+      else { const m = p.get("ig_msg") || "Não consegui conectar o Instagram."; setErroVolta(m); notifyError(m); }
+      if (volta === "ok") setErroVolta(null);
       p.delete("ig"); p.delete("ig_msg");
       const qs = p.toString();
       history.replaceState(null, "", window.location.pathname + (qs ? `?${qs}` : "") + window.location.hash);
@@ -107,6 +111,12 @@ export default function MeuInstagram({ userId }: { userId: string | null }) {
               </div>
             )}
         </div>
+
+        {erroVolta && (
+          <div role="alert" className="mt-3 rounded-xl p-3 text-[13px]" style={{ background: "var(--card2)", border: "1px solid var(--red)", color: "var(--red)" }}>
+            <b>Não conectou:</b> {erroVolta}
+          </div>
+        )}
 
         <ul className="mt-3 list-disc pl-5 text-[12.5px]" style={{ color: "var(--ink3)" }}>
           <li>Precisa ser conta <b>profissional</b> (comercial ou criador de conteúdo). Pelo app: Configurações → Tipo de conta.</li>

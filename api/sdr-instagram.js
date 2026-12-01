@@ -53,6 +53,8 @@ export function lerState(state, segredo, agora = Date.now()) {
 }
 
 function voltarPraTela(res, req, status, msg = '') {
+  // Rastro no log da Vercel: a volta do Instagram não tem outro registro (01/12).
+  if (status === 'ok') console.log('[sdr-ig] conectou'); else console.warn('[sdr-ig] falhou:', String(msg).slice(0, 300));
   const q = status === 'ok' ? 'ig=ok' : `ig=erro&ig_msg=${enc(String(msg).slice(0, 200))}`;
   res.setHeader('Cache-Control', 'no-store');
   res.writeHead(302, { Location: `https://${host(req)}/?${q}#comercial/painel` });
