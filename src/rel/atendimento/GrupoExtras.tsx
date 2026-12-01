@@ -22,8 +22,10 @@ export function FotoGrupo({ grupo, tamanho = 49 }: { grupo: Pick<Grupo, "nome" |
   useEffect(() => setQuebrou(false), [grupo.foto_url]);
   if (!grupo.foto_url || quebrou) return <AvatarWa nome={nomeDoGrupo(grupo)} tamanho={tamanho} />;
   return (
-    <img src={grupo.foto_url} alt="" aria-hidden onError={() => setQuebrou(true)} referrerPolicy="no-referrer"
-      className="rounded-full object-cover flex-shrink-0" style={{ width: tamanho, height: tamanho }} />
+    <span className="qs-touca inline-block flex-shrink-0" style={{ width: tamanho, height: tamanho }}>
+      <img src={grupo.foto_url} alt="" aria-hidden onError={() => setQuebrou(true)} referrerPolicy="no-referrer"
+        className="rounded-full object-cover block" style={{ width: tamanho, height: tamanho }} />
+    </span>
   );
 }
 

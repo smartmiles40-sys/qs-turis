@@ -57,17 +57,26 @@ function SeloCanal({ canal, size }: { canal: "whatsapp" | "instagram"; size: num
 }
 
 export function WaAvatar({
-  nome, url, size = 40, canal,
-}: { nome: string; url?: string | null; size?: number; canal?: "whatsapp" | "instagram" }) {
+  nome, url, size = 40, canal, touca = true,
+}: { nome: string; url?: string | null; size?: number; canal?: "whatsapp" | "instagram"; touca?: boolean }) {
   const [quebrou, setQuebrou] = useState(false);
   const mostraFoto = Boolean(url) && !quebrou;
   // Com selo, a foto vai num invólucro: o círculo tem overflow-hidden (corta a
   // foto) e o selo precisa sair um pouco pra fora dele.
   if (canal) {
     return (
-      <span className="relative shrink-0 inline-block" style={{ width: size, height: size }}>
-        <WaAvatar nome={nome} url={url} size={size} />
+      <span className={`${touca ? "qs-touca " : ""}relative shrink-0 inline-block`} style={{ width: size, height: size }}>
+        <WaAvatar nome={nome} url={url} size={size} touca={false} />
         <SeloCanal canal={canal} size={size} />
+      </span>
+    );
+  }
+  // 01/12 (Bruno): toquinha de Natal em todas as conversas — por fora do círculo (o
+  // overflow-hidden cortaria). Só aparece com html.natal (src/natal/natal.css).
+  if (touca) {
+    return (
+      <span className="qs-touca relative shrink-0 inline-block" style={{ width: size, height: size }}>
+        <WaAvatar nome={nome} url={url} size={size} touca={false} />
       </span>
     );
   }

@@ -213,10 +213,14 @@ function Marcador({ marcado, onClick, rotulo }: { marcado: boolean; onClick: () 
 }
 
 export function Avatar({ grupo, tamanho = 36 }: { grupo: Pick<Grupo, "nome" | "foto_url">; tamanho?: number }) {
-  if (grupo.foto_url) return <img src={grupo.foto_url} alt="" width={tamanho} height={tamanho} className="shrink-0 rounded-full object-cover" style={{ width: tamanho, height: tamanho }} />;
+  if (grupo.foto_url) return (
+    <span className="qs-touca inline-block shrink-0" style={{ width: tamanho, height: tamanho }}>
+      <img src={grupo.foto_url} alt="" width={tamanho} height={tamanho} className="block rounded-full object-cover" style={{ width: tamanho, height: tamanho }} />
+    </span>
+  );
   const ini = (grupo.nome || "?").trim().charAt(0).toUpperCase();
   return (
-    <span aria-hidden className="flex shrink-0 items-center justify-center rounded-full text-[14px] font-semibold"
+    <span aria-hidden className="qs-touca flex shrink-0 items-center justify-center rounded-full text-[14px] font-semibold"
       style={{ width: tamanho, height: tamanho, background: cor.relSoft, color: cor.relInk }}>{ini}</span>
   );
 }
