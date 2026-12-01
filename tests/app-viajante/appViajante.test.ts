@@ -22,11 +22,15 @@ const RELV = "66666666-6666-4666-8666-666666666666";
 
 describe("ref", () => {
   test("aceita exp/rel com uuid e normaliza", () => {
-    assert.deepEqual(validarRef(`EXP:${PAX.toUpperCase()}`), { tipo: "exp", id: PAX, ref: `exp:${PAX}` });
+    assert.deepEqual(validarRef(`EXP:${PAX.toUpperCase()}`), { tipo: "exp", id: PAX, sub: null, ref: `exp:${PAX}`, base: `exp:${PAX}` });
     assert.equal(validarRef(`rel:${RELV}`)?.tipo, "rel");
   });
+  test("aceita a ref do personalizado com o viajante (0440: rel:<viagem>:<cliente>)", () => {
+    assert.deepEqual(validarRef(`rel:${RELV}:${CLI.toUpperCase()}`), { tipo: "rel", id: RELV, sub: CLI, ref: `rel:${RELV}:${CLI}`, base: `rel:${RELV}` });
+  });
   test("recusa lixo", () => {
-    for (const r of [null, "", "exp:", `xyz:${PAX}`, `exp:${PAX}x`, `exp:${PAX};drop`, `exp:../${PAX}`, "exp:1", `exp: ${PAX}`])
+    for (const r of [null, "", "exp:", `xyz:${PAX}`, `exp:${PAX}x`, `exp:${PAX};drop`, `exp:../${PAX}`, "exp:1", `exp: ${PAX}`,
+      `exp:${PAX}:${CLI}`, `rel:${RELV}:`, `rel:${RELV}:nao-uuid`, `rel:${RELV}:${CLI}:${PAX}`])
       assert.equal(validarRef(r), null, String(r));
   });
   test("refsDaResposta acha ref em qualquer formato e ignora inválida", () => {
@@ -133,9 +137,18 @@ describe("identificador", () => {
 
 describe("lista branca da ficha", () => {
   test("aceita e normaliza", () => {
-    const r = limparFicha({ passaporte: " fz123456 ", validade_passaporte: "2030-02-28", endereco_estado: "sp", endereco_cep: "01310-100", pref_marcar_assento: true, paises_visitados: ["Peru", " "], email: null });
+    const r = limparFicha({ passaporte: " fz123456 ", passaporte_validade: "2030-02-28", endereco_estado: "sp", endereco_cep: "01310-100", pref_marcar_assento: true, paises_visitados: " Peru, Chile ", email: null });
     assert.equal(r.ok, true);
-    assert.deepEqual(r.dados, { passaporte: "FZ123456", validade_passaporte: "2030-02-28", endereco_estado: "SP", endereco_cep: "01310100", pref_marcar_assento: true, paises_visitados: ["Peru"], email: null });
+    assert.deepEqual(r.dados, { passaporte: "FZ123456", passaporte_validade: "2030-02-28", endereco_estado: "SP", endereco_cep: "01310100", pref_marcar_assento: true, paises_visitados: "Peru, Chile", email: null });
+  });
+  test("usa os mesmos nomes da app_ficha_salvar (0440): pessoa, perfil, saúde, milhas e viagem", () => {
+    const r = limparFicha({ nascimento: "1990-05-01", camiseta: "M", saude: { problema_saude: "nao", medicamento_diario: false },
+      milhas: [{ programa: "Smiles", numero: "123" }], quarto_desejado: "Twin", dividir_quarto_com: "Ana", pref_upgrade_classe: "executiva" });
+    assert.equal(r.ok, true);
+    assert.equal(limparFicha({ data_nascimento: "1990-05-01" }).erro, "campo-nao-permitido");
+    assert.equal(limparFicha({ saude: { "x-y": "1" } }).erro, "dados-invalidos");
+    assert.equal(limparFicha({ saude: { a: { b: 1 } } }).erro, "dados-invalidos");
+    assert.equal(limparFicha({ milhas: "Smiles" }).erro, "dados-invalidos");
   });
   test("recusa campo fora da lista sem ecoar valor", () => {
     const r = limparFicha({ cpf: "52998224725", nome_completo: "X", cliente_id: CLI, email: "a@b.co" });
@@ -145,9 +158,9 @@ describe("lista branca da ficha", () => {
     assert.ok(!JSON.stringify(r).includes("52998224725"));
   });
   test("recusa valor inválido", () => {
-    const r = limparFicha({ validade_passaporte: "2030-02-30", pref_upgrade_classe: "sim", condicoes_medicas: "x".repeat(2000) });
+    const r = limparFicha({ passaporte_validade: "2030-02-30", pref_marcar_assento: "sim", condicoes_medicas: "x".repeat(2000) });
     assert.equal(r.erro, "dados-invalidos");
-    assert.deepEqual(r.campos.sort(), ["condicoes_medicas", "pref_upgrade_classe", "validade_passaporte"]);
+    assert.deepEqual(r.campos.sort(), ["condicoes_medicas", "passaporte_validade", "pref_marcar_assento"]);
   });
   test("recusa __proto__ / vazio / array", () => {
     assert.equal(limparFicha(JSON.parse('{"__proto__": {"x": 1}}')).ok, false);
@@ -330,6 +343,30 @@ describe("roteador api/app-viajante.js", () => {
     assert.equal(r.status, 400);
     assert.equal(r.body.erro, "campo-nao-permitido");
     assert.ok(!chamadas.some((c) => /app_ficha_salvar/.test(c)));
+  });
+
+  test("viagem do personalizado com a ref de 3 partes (0440) passa na checagem de dono", async () => {
+    const ref = `rel:${RELV}:${CLI}`;
+    rotas.push(sessaoOk(), [/rpc\/app_viagens_da_pessoa/, () => ({ status: 200, body: [{ ref }] })], [/rpc\/app_viagem$/, () => ({ status: 200, body: { ok: 1 } })]);
+    const h = await carregar();
+    assert.equal((await chamar(h, { query: { acao: "viagem", ref }, headers: { authorization: `Bearer ${tokenDe()}` } })).status, 200);
+  });
+
+  test("marcar-lido usa a RPC da 0442 com os ids (e todos: true lê os eventos)", async () => {
+    const EV = "77777777-7777-4777-8777-777777777777";
+    const corpos: unknown[] = [];
+    rotas.push(sessaoOk(), [/rpc\/app_viagens_da_pessoa/, () => ({ status: 200, body: [{ ref: `exp:${PAX}` }] })],
+      [/rpc\/app_viagem_eventos_marcar_lidos/, (_u, init) => { corpos.push(JSON.parse(String(init.body))); return { status: 200, body: 1 }; }],
+      [/rpc\/app_viagem_eventos$/, () => ({ status: 200, body: { ok: true, eventos: [{ id: EV }, { id: "lixo" }] } })]);
+    const h = await carregar();
+    const auth = { authorization: `Bearer ${tokenDe()}` };
+    const r = await chamar(h, { method: "POST", query: { acao: "marcar-lido" }, body: { ref: `exp:${PAX}`, ids: [EV] }, headers: auth });
+    assert.deepEqual([r.status, r.body.marcados], [200, 1]);
+    const t = await chamar(h, { method: "POST", query: { acao: "marcar-lido" }, body: { ref: `exp:${PAX}`, todos: true }, headers: auth });
+    assert.equal(t.status, 200);
+    assert.deepEqual(corpos, [{ p_ref: `exp:${PAX}`, p_ids: [EV] }, { p_ref: `exp:${PAX}`, p_ids: [EV] }]);
+    const ruim = await chamar(h, { method: "POST", query: { acao: "marcar-lido" }, body: { ref: `exp:${PAX}`, ids: ["x"] }, headers: auth });
+    assert.equal(ruim.status, 400);
   });
 
   test("entrar responde igual com ou sem cadastro e não devolve código em produção", async () => {

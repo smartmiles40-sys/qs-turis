@@ -73,7 +73,7 @@ App                         API                                Banco (service_ro
 
 ## 2. Rotas
 
-`ref` = `exp:<passageiro_id>` (expedição) ou `rel:<rel_viagem_id>` (pacote/serviço do Relacionamento). O app só
+`ref` = `exp:<passageiro_id>` (expedição/pacote de grupo) ou `rel:<rel_viagem_id>:<cliente_id>` (pacote personalizado do Relacionamento: cada viajante tem a sua; `rel:<rel_viagem_id>` sozinho = o titular). Use a `ref` exatamente como vier de `minhas-viagens`. O app só
 recebe refs de `minhas-viagens`. **Toda rota com `ref` confere que a ref é da pessoa da sessão.** Ref de outra pessoa
 (ou que não existe) responde `404 nao-encontrado`.
 
@@ -89,7 +89,7 @@ recebe refs de `minhas-viagens`. **Toda rota com `ref` confere que a ref é da p
 | `viagem` | GET | 🔒 | `&ref=` | `{ ok, ref, viagem }` (o jsonb de `app_viagem`) |
 | `ficha-salvar` | POST | 🔒 | `{ ref, dados: {...} }` | `{ ok, ref, resultado }` (retorno de `app_ficha_salvar`) |
 | `eventos` | GET | 🔒 | `&ref=&desde=<ISO>` (desde opcional) | `{ ok, ref, eventos }` (de `app_viagem_eventos`) |
-| `marcar-lido` | POST | 🔒 | `{ ref, ate?: <ISO> }` (padrão: agora) | `{ ok, ref, lido_ate }` |
+| `marcar-lido` | POST | 🔒 | `{ ref, ids: [<id do evento>…] }` (até 200) ou `{ ref, todos: true }` | `{ ok, ref, marcados }` |
 | `upload-url` | POST | 🔒 | `{ ref, tipo, mime, tamanho, nome }` | `{ ok, ref, tipo, path, url, metodo:"PUT", cabecalhos, expira_em_segundos }` |
 | `upload-confirmar` | POST | 🔒 | `{ ref, tipo, mime, tamanho, nome, path, validade? }` | `{ ok, ref, arquivo_id, repetido? }` |
 
@@ -121,29 +121,31 @@ Authorization: Bearer eyJ...
 ```http
 POST /api/app-viajante?acao=ficha-salvar
 Authorization: Bearer eyJ...
-{ "ref": "exp:4b1c...", "dados": { "passaporte": "FZ123456", "validade_passaporte": "2031-05-10",
+{ "ref": "exp:4b1c...", "dados": { "passaporte": "FZ123456", "passaporte_validade": "2031-05-10",
   "contato_emergencia_nome": "João", "contato_emergencia_fone": "11988887777" } }
 
 400 { "ok": false, "erro": "campo-nao-permitido", "mensagem": "...", "campos": ["cpf"] }
 ```
 
 ### Ficha: lista branca (servidor recusa qualquer outro campo)
-| campo | tipo / regra |
-|---|---|
-| `email` | e-mail válido |
-| `telefone`, `contato_emergencia_fone` | 10–15 dígitos (guardado só com dígitos) |
-| `data_nascimento`, `validade_passaporte` | `AAAA-MM-DD` (data real) |
-| `passaporte` | 5–12 letras/números (maiúsculas) |
-| `endereco_cep` | 8 dígitos · `endereco_estado`: UF (2 letras) |
-| `endereco_rua` (160), `endereco_numero` (20), `endereco_complemento` (80), `endereco_bairro` (80), `endereco_cidade` (80) | texto até N caracteres |
-| `contato_emergencia_nome` (120), `contato_emergencia_vinculo` (40), `acompanhante_nome` (120), `acompanhante_vinculo` (40) | texto |
-| `restricoes_alimentares` (500), `condicoes_medicas` (1000) | texto |
-| `pref_marcar_assento`, `pref_upgrade_classe`, `ja_viajou_internacional`, `acompanhante_divide_quarto` | booleano |
-| `paises_visitados` | lista de até 80 textos (60 cada) |
+Os nomes são os mesmos da `app_ficha_salvar` (0440), que decide onde cada um grava e valida de novo.
 
-`null` ou `""` apaga o campo. **CPF e nome não entram**: são a identidade da ficha; troca é com a equipe.
-A RPC `app_ficha_salvar` (0440) confere de novo no banco. Se a 0440 usar outros nomes de campo, ajustar
-`FICHA_CAMPOS` em `api/_appViajante.js`.
+| grupo | campo | tipo / regra |
+|---|---|---|
+| pessoa (ficha única, vale pra todas as viagens) | `email` | e-mail válido |
+| | `telefone` | 10–15 dígitos |
+| | `nascimento`, `passaporte_validade` | `AAAA-MM-DD` (data real) |
+| | `passaporte` | 5–12 letras/números (maiúsculas) · `rg` (30) |
+| | `endereco_cep` (8 dígitos), `endereco_estado` (UF), `endereco_rua` (160), `endereco_numero` (20), `endereco_complemento` (80), `endereco_bairro` (80), `endereco_cidade` (80) | texto |
+| perfil (copiado pras viagens futuras) | `nome_passaporte` (120), `sexo` (20), `nacionalidade` (60), `camiseta` (10), `profissao` (80), `instagram` (60), `pref_upgrade_classe` (40), `paises_visitados` (500) | texto |
+| | `contato_emergencia_nome` (120), `contato_emergencia_fone` (10–15 dígitos), `contato_emergencia_vinculo` (40), `restricoes_alimentares` (500) | texto |
+| | `pref_marcar_assento`, `ja_viajou_internacional` | booleano |
+| | `milhas` | lista (até 20) de `{ programa, numero }` |
+| | `saude` | objeto plano (até 40 chaves `a-z0-9_`; valores texto/booleano/número) — questionário de saúde |
+| viagem (só esta viagem) | `quarto_desejado` (40), `dividir_quarto_com` (120), `condicoes_medicas` (1000) | texto |
+
+Campo de pessoa vazio **não apaga** o que já existe (o banco devolve em `rejeitados`); no perfil, `null`/`""` apaga.
+**CPF e nome não entram**: são a identidade da ficha; troca é com a equipe.
 
 ### Upload de documento (foto do passaporte etc.)
 O arquivo **não passa pela Vercel** (teto de 4,5 MB): vai direto para o Storage por URL assinada.
@@ -241,7 +243,7 @@ O token já carrega `papel` (`viajante` | `responsavel` | `master`) e a sessão 
 | `app_viagem(p_ref text) → jsonb` | 0440 | `viagem` |
 | `app_ficha_salvar(p_ref text, p_dados jsonb) → jsonb` | 0440 | `ficha-salvar` |
 | `app_viagem_eventos(p_ref text, p_desde timestamptz) → jsonb` | 0442 | `eventos` |
-| `viagem_eventos_lidos` (upsert `cliente_id, ref, lido_ate`, único em `cliente_id, ref`) | 0442 | `marcar-lido` — **conferir com a 0442** |
+| `app_viagem_eventos_marcar_lidos(p_ref text, p_ids uuid[]) → int` | 0442 | `marcar-lido` (lido por evento e por viajante) |
 | `app_viajante_codigos`, `app_viajante_sessoes`, `app_viajante_conferir_codigo`, `app_viajante_usar_link`, `app_viajante_renovar` | 0443 | login/sessão |
 | `qs_lp_rate_bump(p_chave, p_teto)` | já existe | rate limit |
 | `app_cliente_acessos.bloqueado_em` | já existe | bloqueio |

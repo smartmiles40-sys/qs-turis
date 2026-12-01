@@ -23,13 +23,19 @@ import { createHmac, randomBytes, randomInt, timingSafeEqual, randomUUID } from 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 export const ehUuid = (v) => UUID_RE.test(String(v ?? '').toLowerCase());
 
-/** 'exp:<uuid>' | 'rel:<uuid>' → { tipo, id, ref } (normalizada em minúsculas) ou null. */
+/**
+ * 'exp:<passageiro_id>' | 'rel:<rel_viagem_id>' | 'rel:<rel_viagem_id>:<cliente_id>' (0440: no
+ * personalizado cada viajante tem a sua ref) → { tipo, id, sub, ref, base } ou null (minúsculas).
+ * base = 'tipo:id' = a viagem.
+ */
 export function validarRef(ref) {
   const s = String(ref ?? '').trim().toLowerCase();
-  if (s.length > 40) return null;
-  const m = /^(exp|rel):([0-9a-f-]{36})$/.exec(s);
+  if (s.length > 80) return null;
+  const m = /^(exp|rel):([0-9a-f-]{36})(?::([0-9a-f-]{36}))?$/.exec(s);
   if (!m || !UUID_RE.test(m[2])) return null;
-  return { tipo: m[1], id: m[2], ref: `${m[1]}:${m[2]}` };
+  if (m[3] && (m[1] !== 'rel' || !UUID_RE.test(m[3]))) return null;
+  const base = `${m[1]}:${m[2]}`;
+  return { tipo: m[1], id: m[2], sub: m[3] || null, ref: m[3] ? `${base}:${m[3]}` : base, base };
 }
 
 /**
@@ -200,18 +206,31 @@ const email = (v) => (v === null || v === '' ? { ok: true, v: null } : typeof v 
 const uf = (v) => (v === null || v === '' ? { ok: true, v: null } : typeof v === 'string' && /^[A-Za-z]{2}$/.test(v.trim()) ? { ok: true, v: v.trim().toUpperCase() } : { ok: false });
 const cep = (v) => (v === null || v === '' ? { ok: true, v: null } : typeof v === 'string' && soDig(v).length === 8 ? { ok: true, v: soDig(v) } : { ok: false });
 const passaporte = (v) => (v === null || v === '' ? { ok: true, v: null } : typeof v === 'string' && /^[A-Za-z0-9]{5,12}$/.test(v.trim()) ? { ok: true, v: v.trim().toUpperCase() } : { ok: false });
-const listaTxt = (maxItens, maxCada) => (v) => {
+// 01/12 (junção): nomes IGUAIS aos da app_ficha_salvar (0440). O banco decide
+// pessoa × perfil × viagem e valida de novo; aqui é só a 1ª barreira de tipo/tamanho.
+const objPlano = (maxChaves, maxTxt) => (v) => {
   if (v === null) return { ok: true, v: null };
-  if (!Array.isArray(v) || v.length > maxItens || v.some((x) => typeof x !== 'string' || x.length > maxCada)) return { ok: false };
-  return { ok: true, v: v.map((x) => x.trim()).filter(Boolean) };
+  if (!v || typeof v !== 'object' || Array.isArray(v)) return { ok: false };
+  const ks = Object.keys(v);
+  if (ks.length > maxChaves || ks.some((k) => !/^[a-z0-9_]{1,40}$/.test(k))) return { ok: false };
+  const okVal = (x) => x === null || typeof x === 'boolean' || typeof x === 'number' || (typeof x === 'string' && x.length <= maxTxt);
+  return ks.every((k) => okVal(v[k])) ? { ok: true, v } : { ok: false };
+};
+const listaObj = (maxItens, maxChaves, maxTxt) => (v) => {
+  if (v === null) return { ok: true, v: null };
+  if (!Array.isArray(v) || v.length > maxItens) return { ok: false };
+  const o = objPlano(maxChaves, maxTxt);
+  return v.every((x) => x !== null && o(x).ok) ? { ok: true, v } : { ok: false };
 };
 
 export const FICHA_CAMPOS = Object.freeze({
+  // PESSOA (ficha única; CPF e nome ficam de fora de propósito — são a identidade)
   email,
   telefone: fone,
-  data_nascimento: data,
+  nascimento: data,
+  rg: txt(30),
   passaporte,
-  validade_passaporte: data,
+  passaporte_validade: data,
   endereco_cep: cep,
   endereco_rua: txt(160),
   endereco_numero: txt(20),
@@ -219,18 +238,27 @@ export const FICHA_CAMPOS = Object.freeze({
   endereco_bairro: txt(80),
   endereco_cidade: txt(80),
   endereco_estado: uf,
+  // PERFIL
+  nome_passaporte: txt(120),
+  sexo: txt(20),
+  nacionalidade: txt(60),
   contato_emergencia_nome: txt(120),
   contato_emergencia_fone: fone,
   contato_emergencia_vinculo: txt(40),
   restricoes_alimentares: txt(500),
-  condicoes_medicas: txt(1000),
+  camiseta: txt(10),
+  profissao: txt(80),
+  instagram: txt(60),
   pref_marcar_assento: bool,
-  pref_upgrade_classe: bool,
+  pref_upgrade_classe: txt(40),
   ja_viajou_internacional: bool,
-  paises_visitados: listaTxt(80, 60),
-  acompanhante_nome: txt(120),
-  acompanhante_vinculo: txt(40),
-  acompanhante_divide_quarto: bool,
+  paises_visitados: txt(500), // texto no banco (lista viraria "apagar")
+  milhas: listaObj(20, 4, 80),
+  saude: objPlano(40, 1000),
+  // VIAGEM (vale só pra esta viagem)
+  quarto_desejado: txt(40),
+  dividir_quarto_com: txt(120),
+  condicoes_medicas: txt(1000),
 });
 
 /**

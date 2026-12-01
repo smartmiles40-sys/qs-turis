@@ -695,13 +695,16 @@ create or replace function public.app_viagem_eventos(p_ref text, p_desde timesta
 language plpgsql stable security definer set search_path = public as $$
 declare
   v_tipo text; v_id uuid; v_out jsonb;
+  v_base text;               -- 'tipo:id' = a viagem (01/12 junção: a ref do personalizado pode vir 'rel:<viagem>:<cliente>', 0440)
   v_pax uuid[] := '{}';      -- passageiros (tabela passageiros) cobertos pela ref
   v_rel uuid := null;
 begin
-  if p_ref is null or p_ref !~ '^(exp|rel):[0-9a-fA-F-]{36}$' then
+  if p_ref is null or p_ref !~ '^(exp:[0-9a-fA-F-]{36}|rel:[0-9a-fA-F-]{36}(:[0-9a-fA-F-]{36})?)$' then
     return jsonb_build_object('ok', false, 'erro', 'ref inválida');
   end if;
+  p_ref := lower(p_ref);     -- "lido" fica por esta ref (por viajante); eventos vêm pela viagem (v_base)
   v_tipo := split_part(p_ref, ':', 1); v_id := split_part(p_ref, ':', 2)::uuid;
+  v_base := v_tipo || ':' || v_id::text;
 
   if v_tipo = 'exp' then
     if not exists (select 1 from passageiros where id = v_id) then return jsonb_build_object('ok', false, 'erro', 'não encontrado'); end if;
@@ -721,7 +724,7 @@ begin
      where e.visivel_viajante is not false
        and (p_desde is null or e.criado_em > p_desde)
        and (
-            e.viagem_ref = p_ref
+            e.viagem_ref in (p_ref, v_base)
          or (v_rel is not null and e.rel_viagem_id = v_rel)
          or e.passageiro_id = any(v_pax)
          or exists (
@@ -754,13 +757,27 @@ create or replace function public.app_viagem_eventos_marcar_lidos(p_ref text, p_
 language plpgsql security definer set search_path = public as $$
 declare n int;
 begin
-  if p_ref is null or p_ref !~ '^(exp|rel):[0-9a-fA-F-]{36}$' then return 0; end if;
+  if p_ref is null or p_ref !~ '^(exp:[0-9a-fA-F-]{36}|rel:[0-9a-fA-F-]{36}(:[0-9a-fA-F-]{36})?)$' then return 0; end if;
+  p_ref := lower(p_ref);     -- 01/12 junção: lido é por viajante (ref do personalizado traz o cliente)
   insert into viagem_eventos_lidos (ref, evento_id)
   select p_ref, e.id from viagem_eventos e where e.id = any(coalesce(p_ids, '{}'))
   on conflict do nothing;
   get diagnostics n = row_count;
   return n;
 end $$;
+
+-- 01/12 (junção): a 0440 lê eventos em app_viagem() por um _app_eventos simples (sem
+-- turma/extensão). Agora que a tabela existe, ele passa a usar a mesma regra do app.
+create or replace function public._app_eventos(p_ref text, p_expedicao uuid, p_pax uuid, p_rel uuid)
+returns jsonb language plpgsql stable security definer set search_path = public as $$
+declare r jsonb;
+begin
+  r := public.app_viagem_eventos(p_ref, null);
+  return case when coalesce((r->>'ok')::boolean, false) then coalesce(r->'eventos', '[]'::jsonb) else '[]'::jsonb end;
+exception when others then
+  return '[]'::jsonb;
+end $$;
+revoke all on function public._app_eventos(text, uuid, uuid, uuid) from public, anon, authenticated;
 
 revoke all on function public.app_viagem_eventos(text, timestamptz) from public, anon, authenticated;
 grant execute on function public.app_viagem_eventos(text, timestamptz) to service_role;

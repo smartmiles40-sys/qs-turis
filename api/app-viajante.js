@@ -13,7 +13,7 @@
 //   GET  ?acao=viagem&ref=       → app_viagem(ref)              (ref precisa ser da pessoa)
 //   POST ?acao=ficha-salvar      → app_ficha_salvar(ref, dados)  (lista branca aqui E no banco)
 //   GET  ?acao=eventos&ref=&desde= → app_viagem_eventos(ref, desde)
-//   POST ?acao=marcar-lido       → viagem_eventos_lidos (cliente, ref, lido_ate)
+//   POST ?acao=marcar-lido       → app_viagem_eventos_marcar_lidos(ref, ids) (0442)
 //   POST ?acao=upload-url        → URL assinada pra subir documento direto no Storage
 //   POST ?acao=upload-confirmar  → confere que subiu e registra (arquivos / rel_documentos)
 //
@@ -330,15 +330,20 @@ async function eventos(req, _body, sessao) {
 }
 
 async function marcarLido(_req, body, sessao) {
+  // 01/12 (junção): marca por evento, pela RPC da 0442 (viagem_eventos_lidos(ref, evento_id)).
+  // body: { ref, ids: [uuid…] } ou { ref, todos: true } (tudo que o app está vendo agora).
   const r = await exigirRef(sessao, body.ref);
-  const agora = new Date();
-  let ate = dataIso(body.ate) || agora.toISOString();
-  if (new Date(ate) > agora) ate = agora.toISOString();
-  await db('viagem_eventos_lidos?on_conflict=cliente_id,ref', {
-    method: 'POST', prefer: 'resolution=merge-duplicates,return=minimal',
-    body: [{ cliente_id: sessao.clienteId, ref: r.ref, lido_ate: ate }],
-  });
-  return { ok: true, ref: r.ref, lido_ate: ate };
+  let ids;
+  if (body.todos === true) {
+    const ev = await rpc('app_viagem_eventos', { p_ref: r.ref, p_desde: null });
+    ids = Array.isArray(ev?.eventos) ? ev.eventos.map((x) => String(x?.id ?? '').toLowerCase()).filter((x) => A.ehUuid(x)) : [];
+  } else {
+    if (!Array.isArray(body.ids) || body.ids.length === 0 || body.ids.length > 200) falhar('dados-invalidos', 'Envie ids (até 200) ou todos: true.');
+    ids = body.ids.map((x) => String(x ?? '').toLowerCase());
+    if (!ids.every((x) => A.ehUuid(x))) falhar('dados-invalidos', 'id inválido.');
+  }
+  const marcados = ids.length ? await rpc('app_viagem_eventos_marcar_lidos', { p_ref: r.ref, p_ids: ids }) : 0;
+  return { ok: true, ref: r.ref, marcados: Number(marcados) || 0 };
 }
 
 // ── Upload de documento ─────────────────────────────────────────────────────
