@@ -38,6 +38,7 @@ import { TOM_FASE } from "./ViagensDoCliente";
 import { BotaoPedirOutroSetor, BotaoPedirPagamento, PedidosSobre } from "@/solicitacoes/PedirOutroSetor";
 import ConferirVoos from "./ConferirVoos";
 import AlteracoesVoo from "./AlteracoesVoo";
+import AtualizacoesViajante from "@/viagem-eventos/AtualizacoesViajante";
 import { HistoricoViagem } from "./DonoViagem";
 import PreferenciasViagem from "./PreferenciasViagem";
 import FichaFechamentoResumo from "@/closer/FichaFechamentoResumo";
@@ -599,6 +600,9 @@ export default function ViagemPage({ id, onVoltar, onAbrirCliente, onAbrirConver
           </div>
 
           {/* 24/11 (Bruno): saiu o "Tudo da viagem" — o Roteiro já mostra tudo; o que falta emitir está na aba Emissão futura */}
+          {/* 0442: o que o app do viajante mostra (voos/itens mudados sozinhos + o que o Rel publica) */}
+          <AtualizacoesViajante alvo={{ relViagemId: v.id }} />
+
           {/* vouchers, bilhetes, apólices — os arquivos DA VIAGEM (os documentos das pessoas estão na aba Passageiros) */}
           <section id="vf-arquivos" className="vf-card flex flex-col gap-3" aria-label="Arquivos da viagem">
             <h2 className="vf-h2">Arquivos da viagem</h2>

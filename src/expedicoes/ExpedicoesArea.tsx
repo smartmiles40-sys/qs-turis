@@ -35,6 +35,8 @@ const PAGINAS: Partial<Record<TelaExp, React.LazyExoticComponent<ComponentType>>
   painel: lazy(() => import("./lista/painel/PainelViagens")),
   // 05/11: fila de vendas novas vindas da sync do Bitrix (antigo: /novas-vendas)
   "novas-vendas": lazy(() => import("./paginas/NovasVendas")),
+  // 01/12: painel "Pronto pro app" — todas as futuras, embarque mais próximo e pior % primeiro
+  "pronto-app": lazy(() => import("./prontoApp/PainelProntoApp")),
 };
 
 export default function ExpedicoesArea({ tela, caminho, ir, setorRelacionamento = false }: {

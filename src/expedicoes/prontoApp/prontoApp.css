@@ -1,0 +1,45 @@
+/* src/expedicoes/prontoApp/prontoApp.css — "Pronta pro app" (01/12). Só tokens do tema (modo escuro junto). */
+
+.pa-selo { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 700; border-radius: 999px; padding: 4px 10px;
+  white-space: nowrap; font-variant-numeric: tabular-nums; background: var(--surface-2); color: var(--muted); }
+.pa-selo__p { width: 7px; height: 7px; border-radius: 50%; background: currentColor; flex: none; }
+
+/* Bloco do cockpit */
+.pa-etapas { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 10px; }
+.pa-etapa { text-align: left; background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 12px 14px;
+  display: flex; flex-direction: column; gap: 8px; cursor: pointer; color: var(--text); font: inherit; }
+.pa-etapa:hover { background: var(--surface-2); }
+.pa-etapa:focus-visible { outline: 2px solid var(--text); outline-offset: 2px; }
+.pa-etapa[aria-expanded="true"] { border-color: var(--text); }
+.pa-etapa--off { opacity: .55; cursor: default; }
+.pa-etapa--off:hover { background: var(--surface); }
+.pa-etapa__l { display: flex; justify-content: space-between; align-items: center; gap: 8px; font-size: 13px; font-weight: 600; }
+.pa-etapa__s { font-size: 12px; color: var(--muted); }
+.pa-itens { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; border: 1px solid var(--border); border-radius: 12px; overflow: hidden; }
+.pa-item { display: grid; grid-template-columns: 22px 1fr auto auto; gap: 10px; align-items: center; padding: 10px 14px; border-top: 1px solid var(--border); font-size: 13.5px; }
+.pa-item:first-child { border-top: 0; }
+.pa-item__ic { width: 20px; height: 20px; border-radius: 50%; display: grid; place-items: center; font-size: 11px; font-weight: 700; }
+.pa-item__ic--ok { background: var(--ok-bg); color: var(--ok); }
+.pa-item__ic--no { background: var(--warn-bg); color: var(--warn); }
+.pa-item__t { display: flex; flex-direction: column; min-width: 0; }
+.pa-item__t b { font-weight: 600; }
+.pa-item__t span { font-size: 12px; color: var(--muted); }
+.pa-item__d { font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.pa-vazio { font-size: 13px; padding: 10px 12px; border-radius: 10px; background: var(--danger-bg); color: var(--danger); margin: 0; }
+
+/* Painel (menu Pronto pro app) */
+.pa-mini { display: grid; grid-template-columns: repeat(9, 14px); gap: 3px; }
+.pa-mini span { width: 14px; height: 14px; border-radius: 4px; background: var(--surface-2); }
+.pa-mini .pa-mini--ok { background: var(--ok); }
+.pa-mini .pa-mini--quase { background: var(--warn); }
+.pa-mini .pa-mini--falta { background: var(--danger); }
+.pa-faltas { display: flex; flex-direction: column; gap: 4px; }
+.pa-falta { all: unset; cursor: pointer; font-size: 12.5px; color: var(--text); display: inline-flex; gap: 6px; align-items: baseline; }
+.pa-falta:hover { text-decoration: underline; }
+.pa-falta:focus-visible { outline: 2px solid var(--text); }
+.pa-falta em { font-style: normal; color: var(--muted); }
+.pa-resumo { display: flex; flex-wrap: wrap; gap: 10px; }
+@media (max-width: 640px) {
+  .pa-item { grid-template-columns: 22px 1fr; }
+  .pa-item__d, .pa-item > button { grid-column: 2; justify-self: start; }
+}
