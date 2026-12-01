@@ -23,6 +23,7 @@
 // cartão mostra "Reenviar ao Bitrix".
 // -----------------------------------------------------------------------------
 import { useEffect, useMemo, useState } from "react";
+import { ROTULO_FORMA, type FormaLinha } from "@/venda/vendaFinal";
 import { supabase } from "@/lib/supabase";
 import { Aviso, Botao, Campo, Entrada, Modal } from "@/rel/ui";
 import { carregarProposta, tipoVendaBitrix, totaisDaOpcao, TIPOS, type TipoItem } from "@/propostas/lib";
@@ -338,7 +339,7 @@ export default function FichaFechamento({ negocio, aberto, onFechar, onConsolida
           <div className="flex flex-wrap items-center gap-2">
             <p className="text-[12.5px] flex-1 min-w-[220px]" style={{ color: "var(--ink2)" }}>
               Montado pelo pagamento da venda: <b>{CONDICAO_TXT[String(pagVenda?.condicao)] ?? "—"}</b>
-              {pagVenda?.forma ? <> · {FORMAS_PAGAMENTO[pagVenda.forma as FormaPagamento] ?? pagVenda.forma}</> : null}.
+              {pagVenda?.forma ? <> · {ROTULO_FORMA[pagVenda.forma as FormaLinha] ?? FORMAS_PAGAMENTO[pagVenda.forma as FormaPagamento] ?? pagVenda.forma}</> : null}.
               Confira os vencimentos; valor, entrada e nº de parcelas se mudam na venda.
             </p>
             <Botao variante="fantasma" onClick={remontarPelaVenda}>Remontar pela venda</Botao>

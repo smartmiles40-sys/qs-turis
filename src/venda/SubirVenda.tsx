@@ -57,7 +57,7 @@ import {
 } from "./api";
 import { completarPessoa, normNome, restaurarViajantes, viajantesParaJson, type AcompFicha, type PaxJson } from "./vendaRegras";
 import {
-  ESTADOS_VENDA, PASSO, VERSAO_RASCUNHO, chaveRascunho, escolherRascunho, estadoDaVenda, faltasDePassaporteNaTela, faltasParaConsolidar, juntarPessoas,
+  ESTADOS_VENDA, PASSO, VERSAO_RASCUNHO, chaveRascunho, escolherRascunho, estadoDaVenda, faltasDePassaporteNaTela, faltasParaConsolidar, faltasParaReservar, juntarPessoas,
   lerRascunho, linhaVazia, linhasDoBanco, linhasDoLegado, linhasParaPayload, pagamentoLegadoDasLinhas, pessoasQueOcupamVaga, primeiroPassoDasFaltas,
   problemaDaLinha, problemaParaSalvar, quemSaiu, tirarPessoas, vagasParaEstaVenda, vendaInternacional,
   type EstadoVenda, type LinhaPagamento, type PaxAtivo, type RascunhoTela,
@@ -83,6 +83,10 @@ import { CampoPropostaVenda } from "./PropostasAnexadas";
 import { celebrarNatal } from "@/natal/natal";
 
 const PASSOS = ["Quem comprou", "O que vendeu", "Detalhes", "Pagamento", "Análise"] as const;
+/** 01/12 (Bruno): "O que vendeu" só com 3 opções — Expedição, Pacote e Outros. Dentro de
+ *  Outros a pessoa especifica (aéreo, hotel, seguro…): cada um segue sendo um item próprio,
+ *  pra emissão/Relacionamento/Bitrix continuarem sabendo o que é. */
+const OUTROS_TIPOS: TipoItem[] = ORDEM_TIPOS_VENDA.filter((t) => t !== "expedicao" && t !== "pacote");
 const PASSO_ANALISE = PASSO.analise;
 
 // localStorage pode não existir / estar cheio / bloqueado (aba anônima): nunca derruba a tela.
@@ -153,6 +157,9 @@ export default function SubirVenda({ origem, aberto, onFechar, onSalvo, negocio,
   const [erro, setErro] = useState<string | null>(null);
   const [info, setInfo] = useState<{ tom: "ok" | "aviso"; t: string; lista?: string[] } | null>(null);
   const [faltas, setFaltas] = useState<string[] | null>(null);
+  const [verOutros, setVerOutros] = useState(false);
+  /** De onde vieram as faltas da caixa vermelha (o título muda). */
+  const [faltasDe, setFaltasDe] = useState<"reservar" | "consolidar">("consolidar");
   const arquivo = useRef<HTMLInputElement>(null);
   // Venda gravada: id, estado (negociação/reservada/consolidada) e se o banco já tem o modelo da sprint final.
   const [vendaId, setVendaId] = useState<string | null>(null);
@@ -217,7 +224,7 @@ export default function SubirVenda({ origem, aberto, onFechar, onSalvo, negocio,
   useEffect(() => {
     if (!aberto) return;
     let vivo = true;
-    setCarregando(true); setPronto(false); setErro(null); setInfo(null); setFaltas(null); setPasso(0);
+    setCarregando(true); setPronto(false); setErro(null); setInfo(null); setFaltas(null); setPasso(0); setVerOutros(false);
     setLinhas([linhaVazia()]); setObsFin(""); setEspecial(false); setEspecialObs(""); setObs(""); setRelResp("");
     setAnalise(null); setErroAnalise(null); setRestaurado(null);
     setPropostasJa([]); setPropostasNovas([]); setDaFicha([]); setOutros([]); setVendaId(null); setAcompsFicha([]);
@@ -769,6 +776,22 @@ export default function SubirVenda({ origem, aberto, onFechar, onSalvo, negocio,
     if (acao === "salvar") {
       const e = problemaMinimo();
       if (e) { setErro(e); return; }
+    } else if (acao === "reservar") {
+      // 01/12 (Bruno): reservar = só expedição e só o essencial — quem vai, o valor de cada
+      // um e a entrada com data. CPF, nascimento e o pagamento fechando ficam pro Consolidar.
+      const e = conferir(2);
+      if (e) {
+        setErro(e);
+        const ondeFalta = [0, 1, 2].find((s) => conferir(s) !== null);
+        if (ondeFalta != null && ondeFalta !== passo) irPara(ondeFalta);
+        return;
+      }
+      const f = faltasParaReservar({
+        temExpedicao: temExpedicaoNaVenda,
+        expedicaoEscolhida: itens.filter((i) => i.tipo === "expedicao").every((i) => !!i.dados.expedicao_id),
+        linhas, total,
+      });
+      if (f.length) { setFaltasDe("reservar"); setFaltas(f); setErro(null); if (passo !== PASSO.pagamento) irPara(PASSO.pagamento); return; }
     } else {
       const e = conferir(3);
       if (e) {
@@ -795,7 +818,7 @@ export default function SubirVenda({ origem, aberto, onFechar, onSalvo, negocio,
         });
         // 0362 → 30/11: viagem internacional (expedição fora ou aéreo pra fora) → passaporte + validade de todos.
         f.push(...await faltasDePassaporteAgora());
-        if (f.length) { setFaltas(f); irPara(primeiroPassoDasFaltas(f)); return; }
+        if (f.length) { setFaltasDe("consolidar"); setFaltas(f); irPara(primeiroPassoDasFaltas(f)); return; }
         // 26/11 (Bruno): "tem que subir com a maior parte emitida". O que só abre depois
         // (regra de emissão, ex. trem-bala) não conta contra; o resto que ficou pra
         // depois, se for a maioria, pede confirmação. Toda pendência vai pra rotina do Rel.
@@ -842,7 +865,7 @@ A regra é subir a venda com a maior parte já emitida. Consolidar mesmo assim? 
         // Idempotente: em venda já consolidada refaz Financeiro/Rel com o que mudou (e quem entrou/saiu).
         const c = await consolidarVenda(r.venda_id);
         if (!c.ok) {
-          setFaltas(c.faltas);
+          setFaltasDe("consolidar"); setFaltas(c.faltas);
           setInfo({ tom: "aviso", t: `A venda foi salva${eraNegociacao ? " e a vaga ficou reservada" : ""}, mas ainda não dá pra ${reconsolidar ? "atualizar o Financeiro e o Relacionamento" : "consolidar"}. Complete o que falta e tente de novo.` });
           irPara(primeiroPassoDasFaltas(c.faltas));
           return;
@@ -924,9 +947,10 @@ A regra é subir a venda com a maior parte já emitida. Consolidar mesmo assim? 
             {salvando === "salvar" ? "Salvando…" : "Salvar"}
           </Botao>
         )}
-        {!cancelada && estado === "negociacao" && (
+        {/* 01/12 (Bruno): "Reservar vaga" só existe pra expedição. Pacote/outros vão direto pro Consolidar. */}
+        {!cancelada && estado === "negociacao" && temExpedicaoNaVenda && (
           <Botao variante="secundario" onClick={() => void executar("reservar")} disabled={ocupado || analisando || carregando}
-            title={ehCloser ? `${temExpedicaoNaVenda ? "Ocupa a vaga, c" : "C"}onta como venda no Dashboard e o Bitrix vai pra Em emissão` : temExpedicaoNaVenda ? "Ocupa a vaga e grava a venda" : "Grava como venda (ainda não consolidada)"}>
+            title="Segura a vaga na expedição (o Operacional vê como vaga reservada) e já conta o valor no Dashboard. Pede só quem vai, o valor de cada um e a entrada. Não consolida.">
             {salvando === "reservar" ? "Reservando…" : rotuloReservar}
           </Botao>
         )}
@@ -975,7 +999,7 @@ A regra é subir a venda com a maior parte já emitida. Consolidar mesmo assim? 
         {faltas && faltas.length > 0 && (
           <div className="mb-3">
             <Aviso tom="erro">
-              <b>Pra consolidar, falta:</b>
+              <b>{faltasDe === "reservar" ? "Pra reservar a vaga, falta:" : "Pra consolidar, falta:"}</b>
               <ul className="list-disc pl-5 mt-1">
                 {faltas.map((f) => <li key={f}>{f}</li>)}
               </ul>
@@ -999,14 +1023,39 @@ A regra é subir a venda com a maior parte já emitida. Consolidar mesmo assim? 
         {passo === 1 && (
           <>
             <p className="text-[14px] mb-3" style={{ color: "var(--ink)" }}>
-              <b>O que o cliente comprou?</b> <span style={{ color: "var(--ink2)" }}>Toque em tudo que entrou na venda — pode ser mais de um.</span>
+              <b>O que o cliente comprou?</b> <span style={{ color: "var(--ink2)" }}>Toque no que entrou na venda — pode ser mais de um.</span>
             </p>
-            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-2.5">
-              {ORDEM_TIPOS_VENDA.map((t) => {
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+              {([
+                ["expedicao", "🧭", "Expedição", "Grupo com data marcada — o valor já vem da tabela do Operacional."],
+                ["pacote", "🧳", "Pacote", "Viagem montada sob medida (com ou sem aéreo)."],
+                ["outros", "📌", "Outros", "Aéreo, hotel, seguro, passeio, transfer… você especifica."],
+              ] as const).map(([k, emoji, rotulo, ajuda]) => {
+                const on = k === "outros" ? verOutros || itens.some((i) => OUTROS_TIPOS.includes(i.tipo)) : tiposMarcados.has(k);
+                return (
+                  <button key={k} type="button" aria-pressed={on}
+                    onClick={() => (k === "outros" ? setVerOutros((x) => !x || itens.some((i) => OUTROS_TIPOS.includes(i.tipo))) : alternarTipo(k))}
+                    className="text-left rounded-xl px-4 py-4 transition-colors min-h-[104px]"
+                    style={{ border: `2px solid ${on ? "var(--rel)" : "var(--line)"}`, background: on ? "var(--rel-soft)" : "var(--card)" }}>
+                    <span className="flex items-center gap-2">
+                      <span className="text-[26px] leading-none" aria-hidden>{emoji}</span>
+                      <span className="text-[16px] font-bold flex-1" style={{ color: "var(--ink)" }}>{rotulo}</span>
+                      {on && <span className="text-[14px] font-bold" style={{ color: "var(--rel-ink)" }} aria-hidden>✓</span>}
+                    </span>
+                    <span className="block text-[12.5px] mt-2 leading-snug" style={{ color: "var(--ink3)" }}>{ajuda}</span>
+                  </button>
+                );
+              })}
+            </div>
+            {(verOutros || itens.some((i) => OUTROS_TIPOS.includes(i.tipo))) && (
+              <div className="mt-4 rel-card p-4">
+                <p className="text-[13.5px] font-bold mb-2" style={{ color: "var(--ink)" }}>Outros: o que foi vendido? <span className="font-normal" style={{ color: "var(--ink3)" }}>Marque tudo o que entrou.</span></p>
+            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-2">
+              {OUTROS_TIPOS.map((t) => {
                 const on = tiposMarcados.has(t);
                 return (
                   <button key={t} type="button" aria-pressed={on} onClick={() => alternarTipo(t)}
-                    className="text-left rounded-xl px-3.5 py-3 transition-colors min-h-[88px]"
+                    className="text-left rounded-xl px-3 py-2.5 transition-colors min-h-[72px]"
                     style={{ border: `2px solid ${on ? "var(--rel)" : "var(--line)"}`, background: on ? "var(--rel-soft)" : "var(--card)" }}>
                     <span className="flex items-center gap-2">
                       <span className="text-[22px] leading-none" aria-hidden>{TIPOS[t].emoji}</span>
@@ -1018,6 +1067,8 @@ A regra é subir a venda com a maior parte já emitida. Consolidar mesmo assim? 
                 );
               })}
             </div>
+              </div>
+            )}
           </>
         )}
 
@@ -1259,7 +1310,7 @@ A regra é subir a venda com a maior parte já emitida. Consolidar mesmo assim? 
             <BlocosDaVenda vendaId={vendaId} />
             <div className="rel-card p-3 text-[12.5px] space-y-1" style={{ color: "var(--ink2)" }}>
               <p><b>Salvar</b>: guarda tudo{estado === "negociacao" ? " — ainda não ocupa vaga nem conta como venda" : ""}.</p>
-              {estado === "negociacao" && <p><b>{rotuloReservar}</b>: {temExpedicaoNaVenda ? "ocupa a vaga" : "grava como venda"}{ehCloser ? ", conta como venda no Dashboard e o Bitrix vai pra Em emissão" : ""}. Não expira.</p>}
+              {estado === "negociacao" && temExpedicaoNaVenda && <p><b>Reservar vaga</b> (só expedição): segura a vaga — o Operacional vê como vaga reservada —{ehCloser ? " e o valor já entra no Dashboard (Bitrix em Em emissão)" : ""}. Pede só quem vai, o valor de cada um e a entrada. Não consolida e não expira.</p>}
               {!consolidada && <p><b>Consolidar venda</b>: só com tudo preenchido (pessoas com vínculo, itens, detalhes e pagamento que fecha com o total). Gera a viagem no Relacionamento e as contas no Financeiro.</p>}
               {consolidada && <p><b>Salvar e atualizar Financeiro/Rel</b>: grava o que mudou (inclusive quem entrou ou saiu) e refaz a viagem e as contas a receber.</p>}
             </div>

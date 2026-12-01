@@ -18,6 +18,9 @@ export const STATUS_RESERVA = [
   "Cancelado",
 ] as const;
 export type StatusReserva = (typeof STATUS_RESERVA)[number];
+/** 01/12 (Bruno): como o status aparece na tela. "Pré-reserva" = a venda reservou a vaga
+ *  (Subir venda → Reservar vaga); no banco continua "Pré-reserva". */
+export const ROTULO_RESERVA: Record<StatusReserva, string> = { Lead: "Lead", "Pré-reserva": "Vaga reservada", Confirmado: "Confirmado", Cancelado: "Cancelado" };
 
 export const TIPO_PASSAGEIRO = ["Pagante", "Cortesia", "Líder"] as const;
 export type TipoPassageiro = (typeof TIPO_PASSAGEIRO)[number];

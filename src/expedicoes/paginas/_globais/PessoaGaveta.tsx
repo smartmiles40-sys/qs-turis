@@ -14,6 +14,7 @@ import { formatDate } from "../../lib/utils";
 import { mascaraCpf } from "../../lib/cpf";
 import type { PessoaAgregada } from "../../lib/pessoas";
 import type { ArquivoRow, StatusReserva } from "../../lib/database";
+import { ROTULO_RESERVA } from "../../lib/constants";
 import { idadeDe } from "./excel";
 import BlocoFichaCliente from "@/clientes/BlocoFichaCliente";
 import { SaudeCampos } from "./SaudeCampos";
@@ -229,7 +230,7 @@ export function ListaExpedicoes({ pessoa, abrirExp }: { pessoa: PessoaAgregada; 
               <span className="block text-[13px] font-semibold truncate" style={{ color: "var(--ink)" }}>{e.nome}</span>
               <span className="block text-[11.5px]" style={{ color: "var(--ink3)" }}>{e.destino} · {formatDate(e.data_embarque)}{e.tipo !== "Pagante" && ` · ${e.tipo}`}</span>
             </span>
-            <Selo tom={TOM_RESERVA[e.status_reserva] ?? "neutro"}>{e.status_reserva}</Selo>
+            <Selo tom={TOM_RESERVA[e.status_reserva] ?? "neutro"}>{ROTULO_RESERVA[e.status_reserva] ?? e.status_reserva}</Selo>
           </button>
         </li>
       ))}

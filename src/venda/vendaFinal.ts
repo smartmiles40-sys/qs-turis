@@ -25,11 +25,32 @@ const r2 = (n: number) => Math.round(n * 100) / 100;
 const txt = (v: unknown): string => (v == null ? "" : String(v));
 
 // ── Pagamento em linhas ─────────────────────────────────────────────────────
-export type FormaLinha = "pix" | "cartao" | "boleto" | "transferencia" | "dinheiro" | "link" | "outro";
-export const FORMAS_LINHA: Record<FormaLinha, string> = {
-  pix: "Pix", cartao: "Cartão", boleto: "Boleto", transferencia: "Transferência", dinheiro: "Dinheiro", link: "Link de pagamento", outro: "Outro",
+// 01/12 (Bruno, 0438): "Pix entrada, Pix, Crédito, Crédito recorrente, Link de pagamento,
+// Transferência bancária e só!". As antigas (cartão, boleto, dinheiro, outro) só aparecem
+// em venda já gravada com elas — a pessoa troca pra uma das 6.
+export type FormaNova = "pix_entrada" | "pix" | "credito" | "credito_recorrente" | "link" | "transferencia";
+export type FormaLegado = "cartao" | "boleto" | "dinheiro" | "outro";
+export type FormaLinha = FormaNova | FormaLegado;
+/** As 6 que a tela oferece, nesta ordem. */
+export const FORMAS_LINHA: Record<FormaNova, string> = {
+  pix_entrada: "Pix entrada", pix: "Pix", credito: "Crédito", credito_recorrente: "Crédito recorrente",
+  link: "Link de pagamento", transferencia: "Transferência bancária",
 };
-const FORMAS_OK = new Set(Object.keys(FORMAS_LINHA));
+/** Nome de qualquer forma (inclusive as antigas), pra mostrar. */
+export const ROTULO_FORMA: Record<FormaLinha, string> = {
+  ...FORMAS_LINHA, cartao: "Cartão (antigo)", boleto: "Boleto (antigo)", dinheiro: "Dinheiro (antigo)", outro: "Outro (antigo)",
+};
+export const formaLegada = (f: string): f is FormaLegado => f === "cartao" || f === "boleto" || f === "dinheiro" || f === "outro";
+/** Explica pro Financeiro o que cada forma pede (link a criar, cobrança recorrente…). */
+export const AJUDA_FORMA: Record<FormaNova, string> = {
+  pix_entrada: "Sinal no Pix — sempre 1 parcela.",
+  pix: "Pix à vista ou em parcelas mensais.",
+  credito: "Parcelado no cartão (a operadora cobra as parcelas).",
+  credito_recorrente: "Cobrança todo mês no cartão — o Financeiro cadastra a recorrência.",
+  link: "O Financeiro gera o link e manda pro cliente.",
+  transferencia: "TED/DOC na conta da agência.",
+};
+const FORMAS_OK = new Set(Object.keys(ROTULO_FORMA));
 
 export interface LinhaPagamento {
   /** Chave só da tela. */
@@ -64,11 +85,13 @@ export function conferirPagamento(ls: LinhaPagamento[], total: number): Conferen
 /** Problema de uma linha (null = ok). `n` começa em 1. Linha em branco não tem problema (é ignorada). */
 export function problemaDaLinha(l: LinhaPagamento, n: number): string | null {
   if (linhaEmBranco(l)) return null;
-  if (!l.forma) return `Pagamento ${n}: escolha a forma (Pix, cartão, boleto…).`;
+  if (!l.forma) return `Pagamento ${n}: escolha a forma (Pix entrada, Pix, Crédito, Crédito recorrente, Link ou Transferência).`;
+  if (formaLegada(l.forma)) return `Pagamento ${n}: "${ROTULO_FORMA[l.forma]}" não é mais usada — escolha uma das 6 formas.`;
   const v = lerValor(l.valor);
   if (v == null || v <= 0) return `Pagamento ${n}: coloque o valor (só números, ex.: 2.500,00).`;
   const p = Number(l.parcelas || "1");
   if (!Number.isInteger(p) || p < 1 || p > 48) return `Pagamento ${n}: nº de parcelas de 1 a 48.`;
+  if (l.forma === "pix_entrada" && p !== 1) return `Pagamento ${n}: Pix entrada é sempre 1 parcela.`;
   return null;
 }
 
@@ -76,7 +99,7 @@ export function problemaDaLinha(l: LinhaPagamento, n: number): string | null {
 export function linhasParaPayload(ls: LinhaPagamento[]) {
   return ls.filter((l) => !linhaEmBranco(l)).map((l, i) => ({
     ordem: i + 1, forma: l.forma || "outro", valor: lerValor(l.valor) ?? 0, data: l.data || null,
-    parcelas: Math.max(1, Number(l.parcelas || "1") || 1), obs: l.obs.trim() || null,
+    parcelas: l.forma === "pix_entrada" ? 1 : Math.max(1, Number(l.parcelas || "1") || 1), obs: l.obs.trim() || null,
   }));
 }
 
@@ -359,6 +382,23 @@ export function faltasParaConsolidar(e: EntradaFaltas): string[] {
   });
   if (!e.linhas.some((l) => !linhaEmBranco(l))) f.push("Pagamento: lance pelo menos uma linha (forma, valor e data).");
   else if (c.total > 0 && !c.bate) f.push(`Pagamento: soma ${brl(c.soma)} ≠ total ${brl(c.total)}.`);
+  return f;
+}
+
+/**
+ * 01/12 (Bruno): "Reservar vaga" é SÓ pra expedição e só guarda o essencial — quem vai,
+ * o valor de cada um e a ENTRADA (forma, valor e data). Não precisa do pagamento fechar
+ * com o total nem de CPF/nascimento (isso é do Consolidar). Vazio = pode reservar.
+ */
+export function faltasParaReservar(e: { temExpedicao: boolean; expedicaoEscolhida: boolean; linhas: LinhaPagamento[]; total: number }): string[] {
+  const f: string[] = [];
+  if (!e.temExpedicao) f.push("Reservar vaga é só pra expedição. Em pacote ou outros, use \"Consolidar venda\".");
+  else if (!e.expedicaoEscolhida) f.push("Escolha qual expedição foi vendida.");
+  if (e.total <= 0) f.push("Coloque o valor de cada pessoa na expedição.");
+  const preenchidas = e.linhas.filter((l) => !linhaEmBranco(l));
+  e.linhas.forEach((l, i) => { const p = problemaDaLinha(l, i + 1); if (p) f.push(p); });
+  const entrada = preenchidas.find((l) => l.forma && (lerValor(l.valor) ?? 0) > 0 && !vazio(l.data));
+  if (!entrada) f.push("Pagamento: lance a entrada (forma, valor e data) — é ela que segura a vaga.");
   return f;
 }
 

@@ -442,7 +442,7 @@ export default function PainelPassageiros({ exp, sub, onMudou }: { exp: Expedica
           <Segmented label="Visão" value={vista} onChange={setVista}
             options={[{ value: "matriz", label: "Matriz" }, { value: "planilha", label: "Planilha" }]} />
           <span className="w-px h-5" style={{ background: "var(--line)" }} />
-          {[["Total", kpi.total], ["Confirmados", kpi.confirmados], ["Pré-reserva", kpi.pre], ["Leads", kpi.leads]].map(([r, n]) => (
+          {[["Total", kpi.total], ["Confirmados", kpi.confirmados], ["Vaga reservada", kpi.pre], ["Leads", kpi.leads]].map(([r, n]) => (
             <span key={r} className="px-2.5 py-1 rounded-lg" style={{ background: "var(--card)", border: "1px solid var(--line)", color: "var(--ink2)" }}><b style={{ color: "var(--ink)" }}>{n}</b> {r}</span>
           ))}
           <span className="w-px h-5" style={{ background: "var(--line)" }} />

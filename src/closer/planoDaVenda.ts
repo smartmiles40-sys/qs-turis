@@ -45,7 +45,10 @@ const centavos = (v: number) => Math.round(v * 100);
 
 /** Forma da venda → forma do plano (desconhecida vira "outro"). */
 export function formaDoPlano(forma: string | null | undefined): FormaPlano {
-  const f = String(forma ?? "").trim().toLowerCase();
+  let f = String(forma ?? "").trim().toLowerCase();
+  // 01/12 (0438): formas novas da venda → as que o Financeiro conhece.
+  if (f === "pix_entrada") f = "pix";
+  if (f === "credito" || f === "credito_recorrente") f = "cartao";
   return (FORMAS_PLANO as string[]).includes(f) ? (f as FormaPlano) : f ? "outro" : "pix";
 }
 

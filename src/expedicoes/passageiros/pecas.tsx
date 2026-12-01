@@ -12,7 +12,7 @@ import { MARCOS_FIDELIDADE } from "../lib/fidelidade";
 import type { ArquivoRow, Prontidao, StatusReserva, TipoPassageiro } from "../lib/database";
 import type { Semaforo } from "../lib/prontidao/regras";
 import { urlArquivo } from "./dados";
-import { CATEGORIA_ARQUIVO } from "../lib/constants";
+import { CATEGORIA_ARQUIVO, ROTULO_RESERVA } from "../lib/constants";
 
 /** Pastas do Drive do passageiro (como no antigo: sem "Documentos pessoais" — passaporte tem anexo próprio). */
 export const PASTAS_PAX = CATEGORIA_ARQUIVO.filter((c) => c !== "Documentos pessoais");
@@ -22,7 +22,7 @@ const TOM_TIPO: Record<TipoPassageiro, Tom> = { Líder: "lista", Cortesia: "neut
 export const TOM_PRONTIDAO: Record<Prontidao, Tom> = { Apto: "ok", Atenção: "aviso", Bloqueado: "erro" };
 export const COR_SEMAFORO: Record<Semaforo, string> = { ok: "#16A34A", atencao: "#EA580C", bloqueio: "#DC2626", na: "#9CA3AF" };
 
-export const SeloStatus = ({ s }: { s: StatusReserva }) => <Selo tom={TOM_STATUS[s] ?? "neutro"}>{s}</Selo>;
+export const SeloStatus = ({ s }: { s: StatusReserva }) => <Selo tom={TOM_STATUS[s] ?? "neutro"}>{ROTULO_RESERVA[s] ?? s}</Selo>;
 export const SeloTipo = ({ t }: { t: TipoPassageiro }) => <Selo tom={TOM_TIPO[t] ?? "neutro"}>{t}</Selo>;
 export const SeloProntidao = ({ p }: { p: Prontidao }) => <Selo tom={TOM_PRONTIDAO[p]}>{p}</Selo>;
 

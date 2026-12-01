@@ -217,8 +217,13 @@ export default function BlocoExpedicao({ item, viajantes, expedicoes, carregando
           {exp.codigo} · embarque {dataBr(exp.data_embarque)}{exp.data_retorno ? ` · volta ${dataBr(exp.data_retorno)}` : ""}
           {exp.preco_venda_brl || exp.preco_sem_aereo_brl
             ? ` · tabela do Operacional: ${exp.preco_venda_brl ? `${brl(exp.preco_venda_brl)} com aéreo` : "com aéreo não cadastrado"}${exp.preco_sem_aereo_brl ? ` / ${brl(exp.preco_sem_aereo_brl)} sem aéreo` : ""}`
-            : " · o Operacional ainda não cadastrou o preço"}
+            : ""}
         </p>
+      )}
+      {/* 01/12 (Bruno: "puxar os valores automáticos"): com a tabela cadastrada, o valor de cada
+          pessoa já vem preenchido. Sem ela, não tem de onde puxar — avisa à vista. */}
+      {exp && !exp.preco_venda_brl && !exp.preco_sem_aereo_brl && (
+        <Aviso>O <b>Operacional ainda não cadastrou o preço</b> de {exp.nome} — por isso o valor não veio sozinho. Digite o valor combinado de cada pessoa e peça pro Operacional cadastrar na expedição, <b>aba Financeiro</b> (aí as próximas vendas já vêm preenchidas).</Aviso>
       )}
       {exp && grupos.length > 0 && (
         <Campo rotulo="Qual turma?" dica={grupos.length > 1

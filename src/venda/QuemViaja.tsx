@@ -86,13 +86,18 @@ export default function QuemViaja({ viajantes, nomeComprador, dataViagem, totalV
           </div>
         </div>
       )}
-      <p className="text-[13px]" style={{ color: "var(--ink)" }}>
-        <b>{nomeComprador || "Quem comprou"}</b> (titular){acomp.length > 0 && totalVenda > 0 ? <> — fica com {brl(titular)}</> : null}
+      {/* Todos que vão, à vista: o titular também aparece como pessoa da viagem. */}
+      <div className="rounded-xl px-3 py-2.5 flex flex-wrap items-center gap-2" style={{ border: "1px solid var(--line)", background: "var(--card2)" }}>
+        <span className="text-[13.5px] font-bold flex-1 min-w-0" style={{ color: "var(--ink)" }}>1. {nomeComprador || "Quem comprou"}</span>
+        <span className="text-[12px]" style={{ color: "var(--ink3)" }}>titular · dados acima{acomp.length > 0 && totalVenda > 0 ? <> · fica com {brl(titular)}</> : null}</span>
+      </div>
+      <p className="text-[12.5px] font-semibold" style={{ color: "var(--ink2)" }}>
+        {acomp.length ? `Vão ${acomp.length + 1} pessoas nesta viagem.` : "Por enquanto só o titular vai."}
       </p>
       {acomp.map((v, n) => (
         <div key={v.chave} className="rounded-xl p-3" style={{ border: "1px solid var(--line)" }}>
           <div className="flex items-center gap-2 mb-2">
-            <span className="text-[13.5px] font-bold flex-1" style={{ color: "var(--ink)" }}>Acompanhante {n + 1}</span>
+            <span className="text-[13.5px] font-bold flex-1" style={{ color: "var(--ink)" }}>{n + 2}. {v.nome.trim() || "Acompanhante"}</span>
             <Botao variante="fantasma" onClick={() => tirar(v.chave)}>Tirar</Botao>
           </div>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -116,9 +121,11 @@ export default function QuemViaja({ viajantes, nomeComprador, dataViagem, totalV
           </div>
         </div>
       ))}
-      <button type="button" className="text-[13px] font-semibold" style={{ color: "var(--rel-ink)" }}
-        onClick={() => onViajantes([...lista, viajanteNovo(false)])}>
-        + Vai acompanhado? Adicionar quem viaja junto
+      {/* 01/12 (Bruno): o link de texto ninguém via — agora é um botão grande. */}
+      <button type="button" onClick={() => onViajantes([...lista, viajanteNovo(false)])}
+        className="w-full rounded-xl py-3 text-[14px] font-bold transition-colors"
+        style={{ border: "2px dashed var(--rel)", background: "var(--rel-soft)", color: "var(--rel-ink)" }}>
+        {acomp.length ? "+ Adicionar mais alguém que viaja junto" : "+ Vai acompanhado? Adicionar quem viaja junto"}
       </button>
       {somaAcomp > totalVenda + 0.009 && (
         <p className="text-[12.5px]" style={{ color: "var(--err-ink)" }}>Os valores dos acompanhantes ({brl(somaAcomp)}) passam do total da venda ({brl(totalVenda)}).</p>

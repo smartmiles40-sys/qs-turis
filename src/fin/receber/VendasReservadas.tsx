@@ -8,9 +8,11 @@
 // -----------------------------------------------------------------------------
 import { useEffect, useState } from "react";
 import { Aviso, Botao, Etiqueta } from "../ui";
+import { ROTULO_FORMA } from "@/venda/vendaFinal";
 import { AVISO_0437, ROTULO_ORIGEM, vendasReservadasFin, type PagamentoPrevisto, type VendaReservadaFin } from "@/venda/apiExtra";
 
-const FORMA: Record<string, string> = { pix: "Pix", boleto: "Boleto", cartao: "Cartão", link: "Link", transferencia: "Transferência", dinheiro: "Dinheiro", outro: "Outra" };
+// 01/12 (0438): Pix entrada, Pix, Crédito, Crédito recorrente, Link de pagamento, Transferência bancária.
+const FORMA: Record<string, string> = { ...ROTULO_FORMA };
 const brl = (v: number | null | undefined) => Number(v || 0).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
 const dataBr = (iso: string | null | undefined) => (iso ? iso.slice(0, 10).split("-").reverse().join("/") : "—");
 
@@ -21,6 +23,8 @@ function textoPagamento(p: PagamentoPrevisto): string {
     p.parcelas && p.parcelas > 1 ? `${p.parcelas}x` : null,
     p.data ? `em ${dataBr(p.data)}` : null,
     p.obs || null,
+    // 01/12: o que o Financeiro precisa fazer com esta linha.
+    p.forma === "link" ? "👉 criar o link de pagamento" : p.forma === "credito_recorrente" ? "👉 cadastrar a recorrência no cartão" : null,
   ].filter(Boolean);
   return partes.join(" · ") || "—";
 }

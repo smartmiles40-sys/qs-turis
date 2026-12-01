@@ -3,10 +3,18 @@
 // PAGAMENTO EM LINHAS (sprint final, 11/11/2026 — docs/SUBIR-VENDA-FINAL.md):
 // cada linha = forma, valor, data e nº de parcelas. Embaixo, "Soma R$ X = Total
 // R$ Y ✓" ou a diferença em vermelho. Regras puras: ./vendaFinal.
+//
+// 01/12 (Bruno): só 6 formas — Pix entrada, Pix, Crédito, Crédito recorrente, Link de
+// pagamento, Transferência bancária — em BOTÕES à vista (o select escondia). "Outra forma
+// de pagamento" virou botão grande (o link de texto ninguém via). Tudo isto vai pro
+// Financeiro (Vendas reservadas / contas a receber), com o que cada forma pede.
 // -----------------------------------------------------------------------------
 import { useEffect } from "react";
 import { Botao, Campo, Entrada } from "@/rel/ui";
-import { FORMAS_LINHA, brl, conferirPagamento, linhaVazia, problemaDaLinha, type FormaLinha, type LinhaPagamento } from "./vendaFinal";
+import {
+  AJUDA_FORMA, FORMAS_LINHA, ROTULO_FORMA, brl, conferirPagamento, formaLegada, linhaVazia, problemaDaLinha,
+  type FormaNova, type LinhaPagamento,
+} from "./vendaFinal";
 
 export default function PagamentoLinhas({ linhas, total, onLinhas }: {
   linhas: LinhaPagamento[];
@@ -25,35 +33,51 @@ export default function PagamentoLinhas({ linhas, total, onLinhas }: {
   }, [unicaVazia, total]); // eslint-disable-line react-hooks/exhaustive-deps
   // Nova linha já vem com o que falta pra fechar o total (a pessoa só ajusta).
   const adicionar = () => onLinhas([...lista, { ...linhaVazia(), valor: c.diferenca > 0 ? String(c.diferenca).replace(".", ",") : "" }]);
+  const escolher = (chave: string, f: FormaNova) => mudar(chave, f === "pix_entrada" ? { forma: f, parcelas: "1" } : { forma: f });
 
   return (
     <div className="space-y-3">
       {lista.map((l, n) => {
         const prob = problemaDaLinha(l, n + 1);
+        const entrada = l.forma === "pix_entrada";
         return (
           <div key={l.chave} className="rounded-xl p-3" style={{ border: `1px solid ${prob ? "var(--red, #dc2626)" : "var(--line)"}` }}>
             <div className="flex items-center gap-2 mb-2">
               <span className="text-[13px] font-bold flex-1" style={{ color: "var(--ink)" }}>Pagamento {n + 1}</span>
               {(lista.length > 1 || l.valor || l.forma) && <Botao variante="fantasma" onClick={() => tirar(l.chave)}>Tirar</Botao>}
             </div>
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-              <Campo rotulo="Forma">
-                <select className="rel-input" value={l.forma} onChange={(e) => mudar(l.chave, { forma: e.target.value as FormaLinha | "" })}>
-                  <option value="">Escolha…</option>
-                  {Object.entries(FORMAS_LINHA).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
-                </select>
-              </Campo>
+            <div role="radiogroup" aria-label={`Forma do pagamento ${n + 1}`} className="grid grid-cols-2 sm:grid-cols-3 gap-1.5 mb-2">
+              {(Object.keys(FORMAS_LINHA) as FormaNova[]).map((f) => {
+                const on = l.forma === f;
+                return (
+                  <button key={f} type="button" role="radio" aria-checked={on} onClick={() => escolher(l.chave, f)}
+                    className="rounded-lg px-2.5 py-2 text-[13px] font-semibold text-left transition-colors"
+                    style={{ border: `2px solid ${on ? "var(--rel)" : "var(--line)"}`, background: on ? "var(--rel-soft)" : "var(--card)", color: "var(--ink)" }}>
+                    {on && <span aria-hidden>✓ </span>}{FORMAS_LINHA[f]}
+                  </button>
+                );
+              })}
+            </div>
+            {l.forma && formaLegada(l.forma) && (
+              <p className="text-[12px] mb-2" style={{ color: "var(--err-ink)" }}>Estava como "{ROTULO_FORMA[l.forma]}" — escolha uma das formas acima.</p>
+            )}
+            {l.forma && !formaLegada(l.forma) && (
+              <p className="text-[12px] mb-2" style={{ color: "var(--ink3)" }}>{AJUDA_FORMA[l.forma]}</p>
+            )}
+            <div className={`grid gap-2 ${entrada ? "grid-cols-2" : "grid-cols-2 sm:grid-cols-3"}`}>
               <Campo rotulo="Valor (R$)">
                 <Entrada inputMode="decimal" placeholder="0,00" value={l.valor} onChange={(e) => mudar(l.chave, { valor: e.target.value })} />
               </Campo>
-              <Campo rotulo={Number(l.parcelas) > 1 ? "1ª parcela em" : "Data"}>
+              <Campo rotulo={entrada ? "Data da entrada" : Number(l.parcelas) > 1 ? "1ª parcela em" : "Data"}>
                 <Entrada type="date" value={l.data} onChange={(e) => mudar(l.chave, { data: e.target.value })} />
               </Campo>
-              <Campo rotulo="Parcelas">
-                <Entrada type="number" min={1} max={48} value={l.parcelas} onChange={(e) => mudar(l.chave, { parcelas: e.target.value })} />
-              </Campo>
-              <div className="col-span-2 sm:col-span-4">
-                <Entrada value={l.obs} placeholder="Detalhe (opcional): ex.: cartão da mãe, sinal já caiu" aria-label={`Detalhe do pagamento ${n + 1}`}
+              {!entrada && (
+                <Campo rotulo="Parcelas">
+                  <Entrada type="number" min={1} max={48} value={l.parcelas} onChange={(e) => mudar(l.chave, { parcelas: e.target.value })} />
+                </Campo>
+              )}
+              <div className={entrada ? "col-span-2" : "col-span-2 sm:col-span-3"}>
+                <Entrada value={l.obs} placeholder="Detalhe pro Financeiro (opcional): ex.: cartão da mãe, sinal já caiu" aria-label={`Detalhe do pagamento ${n + 1}`}
                   onChange={(e) => mudar(l.chave, { obs: e.target.value })} />
               </div>
             </div>
@@ -61,8 +85,10 @@ export default function PagamentoLinhas({ linhas, total, onLinhas }: {
           </div>
         );
       })}
-      <button type="button" className="text-[13px] font-semibold" style={{ color: "var(--rel-ink)" }} onClick={adicionar}>
-        + Outra forma de pagamento
+      <button type="button" onClick={adicionar}
+        className="w-full rounded-xl py-3 text-[14px] font-bold transition-colors"
+        style={{ border: "2px dashed var(--rel)", background: "var(--rel-soft)", color: "var(--rel-ink)" }}>
+        + Outra forma de pagamento{c.diferenca > 0 && c.soma > 0 ? ` (faltam ${brl(c.diferenca)})` : ""}
       </button>
       <div className="rounded-lg px-3 py-2 text-[13.5px] font-semibold" role="status"
         style={{ background: c.bate ? "var(--rel-soft)" : "var(--card2)", color: c.bate ? "var(--rel-ink)" : c.soma > 0 ? "var(--err-ink)" : "var(--ink2)" }}>

@@ -110,7 +110,7 @@ test("12/11: a tela confere o mesmo que o banco (CPF, nascimento, contato, data 
     acompanhantes: [{ nome: "teste 1", vinculo: "amigo", cpf: "11111111111", nascimento: "" }],
     itens: [{ tipo: "expedicao", rotulo: "Expedição", expedicaoEscolhida: true }],
     total: 20,
-    linhas: [L({ forma: "pix", valor: "5" }), L({ forma: "cartao", valor: "15" })],
+    linhas: [L({ forma: "pix", valor: "5" }), L({ forma: "credito", valor: "15" })],
   });
   assert.ok(f.includes("TESTE CLAUDE: falta o CPF."), f.join(" | "));
   assert.ok(f.includes("TESTE CLAUDE: falta a data de nascimento."));
@@ -186,4 +186,22 @@ test("quem sai de uma lista sai da outra (e solta quarto/responsável)", () => {
   assert.ok(r[0].comprador, "comprador nunca sai");
   assert.equal(r[1].divide, "");
   assert.equal(r[1].responsavel, "");
+});
+
+test("01/12: só 6 formas de pagamento; antiga não passa; Pix entrada é 1 parcela", () => {
+  assert.deepEqual(Object.keys(F.FORMAS_LINHA), ["pix_entrada", "pix", "credito", "credito_recorrente", "link", "transferencia"]);
+  assert.equal(F.problemaDaLinha(L({ forma: "credito_recorrente", valor: "100", data: "2026-12-10", parcelas: "10" }), 1), null);
+  assert.match(F.problemaDaLinha(L({ forma: "cartao", valor: "100" }), 1) ?? "", /não é mais usada/);
+  assert.match(F.problemaDaLinha(L({ forma: "pix_entrada", valor: "100", parcelas: "3" }), 2) ?? "", /Pix entrada é sempre 1 parcela/);
+  assert.equal(F.linhasParaPayload([L({ forma: "pix_entrada", valor: "500", data: "2026-12-01", parcelas: "4" })])[0].parcelas, 1);
+  // venda antiga gravada com "cartao" reabre com a forma antiga (a pessoa troca)
+  assert.equal(F.linhasDoBanco([{ ordem: 1, forma: "cartao", valor: 10 }])[0].forma, "cartao");
+});
+
+test("01/12: reservar vaga = só expedição, pede a entrada com data, não exige o total fechar", () => {
+  const ok = F.faltasParaReservar({ temExpedicao: true, expedicaoEscolhida: true, total: 20000, linhas: [L({ forma: "pix_entrada", valor: "2000", data: "2026-12-01" })] });
+  assert.deepEqual(ok, []);
+  assert.match(F.faltasParaReservar({ temExpedicao: false, expedicaoEscolhida: false, total: 5000, linhas: [L({ forma: "pix", valor: "5000", data: "2026-12-01" })] }).join(" "), /só pra expedição/);
+  assert.match(F.faltasParaReservar({ temExpedicao: true, expedicaoEscolhida: true, total: 20000, linhas: [L({ forma: "pix_entrada", valor: "2000" })] }).join(" "), /lance a entrada/);
+  assert.match(F.faltasParaReservar({ temExpedicao: true, expedicaoEscolhida: false, total: 20000, linhas: [] }).join(" "), /Escolha qual expedição/);
 });

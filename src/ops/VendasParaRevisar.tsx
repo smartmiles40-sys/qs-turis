@@ -23,6 +23,7 @@ import { useCallback, useEffect, useState } from "react";
 import { supabase } from "@/lib/supabase";
 import { Aviso, Botao, Entrada, Etiqueta, Vazio } from "@/rel/ui";
 import { TIPOS, type TipoItem } from "@/propostas/lib";
+import { ROTULO_FORMA, type FormaLinha } from "@/venda/vendaFinal";
 import { FORMAS_PAGAMENTO, brl, dataBr, dataHoraBr, type FormaPagamento } from "@/closer/lib";
 import type { ResultadoPreVenda } from "@/closer/vendaItens";
 import AbrirVenda from "@/venda/AbrirVenda";
@@ -255,7 +256,7 @@ function CartaoVenda({ v, onMarcar, onAbrirExpedicao, onAbrirVenda }: {
       <div className="text-[13px] space-y-0.5" style={{ color: "var(--ink2)" }}>
         <p>
           <b>Pagamento:</b> {CONDICAO[String(pg.condicao)] ?? "—"}
-          {pg.forma ? ` · ${FORMAS_PAGAMENTO[pg.forma as FormaPagamento] ?? pg.forma}` : ""}
+          {pg.forma ? ` · ${ROTULO_FORMA[pg.forma as FormaLinha] ?? FORMAS_PAGAMENTO[pg.forma as FormaPagamento] ?? pg.forma}` : ""}
           {pg.condicao === "entrada" && pg.entrada ? ` · entrada ${brl(Number(pg.entrada))}${pg.entrada_data ? ` em ${dataBr(pg.entrada_data)}` : ""}` : ""}
           {pg.condicao !== "avista" && pg.parcelas ? ` · ${pg.parcelas}x` : ""}
           {pg.primeira_parcela ? ` · 1ª em ${dataBr(pg.primeira_parcela)}` : ""}
