@@ -17,9 +17,21 @@
 // Envs: EXP_ESPELHO_LIGADO=1 (sem ela não faz nada), EXPEDICOES_SECRET_KEY
 // (sb_secret_... do antigo: só no header apikey), SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY.
 // Além da env, a flag do banco (ops_config 'exp_espelho'.ligado) tem que estar true.
+//
+// RODADA ÚNICA (0439, Fase 0 da troca — docs/ops-troca-dia-D.md): rodarEspelho({ rodadaUnica: true })
+// roda MESMO com a env e a flag desligadas (quem chama já conferiu o segredo
+// EXP_RECUPERAR_SEGREDO em api/expedicoes.js). Diferenças da rodada normal:
+//   · lê o corte de ops_config 'exp_recuperar' (recusa sem ele ou com encerrada = true);
+//   · aplica por exp_recuperar_aplicar / exp_recuperar_apagar: linha que o QS mexeu
+//     depois do corte NÃO é sobrescrita nem apagada — vai pra exp_recuperar_conflitos;
+//   · sempre faz a limpeza de apagados (se a rodada leu tudo sem erro);
+//   · registra recuperacao_em / recuperacao_ok (não mexe em sincronizado_em).
+// Pode ser chamada de novo até voltar completo: true (o cursor continua de onde parou).
 // -----------------------------------------------------------------------------
 
-export const ORIGEM_URL = 'https://bnbpsuenlokhljrkvlke.supabase.co';
+import { timingSafeEqual } from 'node:crypto';
+
+export const ORIGEM_URL ='https://bnbpsuenlokhljrkvlke.supabase.co';
 export const BUCKET = 'arquivos-expedicoes';
 const SOBREPOSICAO_S = 120;          // relê os últimos 2 min (transação que gravou atrasada)
 const ARQUIVOS_POR_RODADA = 30;
@@ -226,6 +238,34 @@ export function pedacos(lista, n) {
 /** Caminho do Storage codificado por segmento. */
 export const codCaminho = (p) => String(p).split('/').map(encodeURIComponent).join('/');
 
+/**
+ * Rodada única (0439): pode rodar? Lê o valor de ops_config 'exp_recuperar'.
+ * Devolve { ok: true, corte } (ISO) ou { ok: false, motivo }.
+ */
+export function liberarRodadaUnica(valor) {
+  if (!valor || typeof valor !== 'object') return { ok: false, motivo: "Falta ops_config 'exp_recuperar' (aplique a 0439)." };
+  if (valor.encerrada === true) return { ok: false, motivo: "Recuperação encerrada (ops_config 'exp_recuperar'.encerrada = true)." };
+  const ms = Date.parse(String(valor.corte || ''));
+  if (Number.isNaN(ms)) return { ok: false, motivo: "ops_config 'exp_recuperar'.corte vazio ou inválido." };
+  return { ok: true, corte: new Date(ms).toISOString() };
+}
+
+/** Qual RPC e quais argumentos: rodada normal → exp_espelho_*; com corte (rodada única) → exp_recuperar_*. */
+export function chamadaAplicar(args, corte = null) {
+  return corte ? { nome: 'exp_recuperar_aplicar', args: { ...args, p_corte: corte } } : { nome: 'exp_espelho_aplicar', args };
+}
+export function chamadaApagar(args, corte = null) {
+  return corte ? { nome: 'exp_recuperar_apagar', args: { ...args, p_corte: corte } } : { nome: 'exp_espelho_apagar', args };
+}
+
+/** 2º segredo da rodada única: header x-recuperar-segredo = env EXP_RECUPERAR_SEGREDO (comparação em tempo constante). */
+export function recuperarOk(req, env = process.env) {
+  const esperado = Buffer.from(String(env.EXP_RECUPERAR_SEGREDO || '').trim(), 'utf8');
+  const veio = Buffer.from(String(req?.headers?.['x-recuperar-segredo'] || '').trim(), 'utf8');
+  if (!esperado.length || veio.length !== esperado.length) return false;
+  return timingSafeEqual(veio, esperado);
+}
+
 // ── Rede ────────────────────────────────────────────────────────────────────
 
 const cabecalhos = (chave, extra = {}) => ({
@@ -279,6 +319,27 @@ const rpc = (ctx, nome, args) => pedir(ctx.qs, `/rest/v1/rpc/${nome}`, {
   method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(args), fetchImpl: ctx.fetchImpl,
 });
 
+/** Soma o que o porteiro da rodada única deixou de fora (conflitos / convergentes). */
+function contarPorteiro(ctx, r) {
+  if (!ctx.corte) return;
+  ctx.res.conflitos += Number(r?.conflitos || 0);
+  ctx.res.convergentes += Number(r?.convergentes || 0);
+}
+
+async function rpcAplicar(ctx, args) {
+  const c = chamadaAplicar(args, ctx.corte);
+  const r = await rpc(ctx, c.nome, c.args);
+  contarPorteiro(ctx, r);
+  return r;
+}
+
+async function rpcApagar(ctx, args) {
+  const c = chamadaApagar(args, ctx.corte);
+  const r = await rpc(ctx, c.nome, c.args);
+  contarPorteiro(ctx, r);
+  return r;
+}
+
 /** Lê do antigo todas as linhas com chave em `ids` (em pedaços). */
 async function lerPorIds(ctx, cfg, ids) {
   const out = [];
@@ -331,7 +392,7 @@ async function aplicarLote(ctx, cfg, linhasCruas, profundidade = 0) {
   const cols = colunasDaOrigem(linhas, { excluir: adiadas });
   let aplicadas = 0;
   for (const p of pedacos(linhas, cfg.lote)) {
-    const r = await rpc(ctx, 'exp_espelho_aplicar', { p_tabela: cfg.nome, p_linhas: p, p_colunas: cols });
+    const r = await rpcAplicar(ctx, { p_tabela: cfg.nome, p_linhas: p, p_colunas: cols });
     aplicadas += Number(r?.aplicadas || 0);
     ctx.res.arquivos_na_fila += Number(r?.arquivos_na_fila || 0);
   }
@@ -354,7 +415,7 @@ async function aplicarLote(ctx, cfg, linhasCruas, profundidade = 0) {
     }
     const colsAdiadas = [cfg.pk, ...adiadas];
     for (const p of pedacos(soColunas(linhas, colsAdiadas), cfg.lote)) {
-      await rpc(ctx, 'exp_espelho_aplicar', { p_tabela: cfg.nome, p_linhas: p, p_colunas: colsAdiadas });
+      await rpcAplicar(ctx, { p_tabela: cfg.nome, p_linhas: p, p_colunas: colsAdiadas });
     }
   } catch (e) {
     // Não trava o cursor (senão um arquivo problemático pararia a tabela pra sempre):
@@ -432,7 +493,7 @@ async function apagarSumidos(ctx, cfg, r, idsNoAntigo) {
   r.apagar = (r.apagar || 0) + apagar.length;
   if (ctx.seco) return;
   for (const p of pedacos(apagar, 200)) {
-    const res = await rpc(ctx, 'exp_espelho_apagar', { p_tabela: cfg.nome, p_ids: p });
+    const res = await rpcApagar(ctx, { p_tabela: cfg.nome, p_ids: p });
     r.apagadas = (r.apagadas || 0) + Number(res?.apagadas || 0);
     for (const f of res?.falhas || []) ctx.res.avisos.push(`${cfg.nome} ${f.id} não saiu do QS: ${f.erro}`);
   }
@@ -497,9 +558,9 @@ async function montarMapaUsuarios(ctx) {
  * Uma rodada do espelho. `seco` = só conta (lidas desde o cursor, a apagar,
  * arquivos na fila), sem escrever nada em lugar nenhum.
  */
-export async function rodarEspelho({ seco = false, limpar = false, prazoMs = PRAZO_PADRAO_MS, env = process.env, fetchImpl = fetch } = {}) {
+export async function rodarEspelho({ seco = false, limpar = false, rodadaUnica = false, prazoMs = PRAZO_PADRAO_MS, env = process.env, fetchImpl = fetch } = {}) {
   const inicio = Date.now();
-  if (String(env.EXP_ESPELHO_LIGADO || '').trim() !== '1') {
+  if (!rodadaUnica && String(env.EXP_ESPELHO_LIGADO || '').trim() !== '1') {
     return { ok: true, desligado: true, motivo: 'EXP_ESPELHO_LIGADO não é 1 — nada feito.' };
   }
   const { origem, qs } = alvos(env);
@@ -507,12 +568,19 @@ export async function rodarEspelho({ seco = false, limpar = false, prazoMs = PRA
   if (!qs.url || !qs.chave) return { ok: false, error: 'Faltam SUPABASE_URL / SUPABASE_SERVICE_ROLE_KEY.' };
 
   const res = { ok: true, seco, tabelas: {}, avisos: [], arquivos_na_fila: 0 };
-  const ctx = { origem, qs, seco, fetchImpl, res, estado: {}, mapaUsuarios: new Map(),
+  const ctx = { origem, qs, seco, fetchImpl, res, estado: {}, mapaUsuarios: new Map(), corte: null,
     semTempo: () => Date.now() - inicio > prazoMs };
 
   const flag = await pedir(qs, '/rest/v1/ops_config?select=valor&chave=eq.exp_espelho', { fetchImpl });
   const valor = flag?.[0]?.valor || {};
-  if (valor.ligado !== true) {
+  if (rodadaUnica) {
+    // Fase 0 da troca: ignora env e flag, mas exige o corte da 0439.
+    const rec = await pedir(qs, '/rest/v1/ops_config?select=valor&chave=eq.exp_recuperar', { fetchImpl });
+    const lib = liberarRodadaUnica(rec?.[0]?.valor);
+    if (!lib.ok) return { ok: false, rodada_unica: true, error: lib.motivo };
+    ctx.corte = lib.corte;
+    Object.assign(res, { rodada_unica: true, corte: lib.corte, conflitos: 0, convergentes: 0 });
+  } else if (valor.ligado !== true) {
     return { ok: true, desligado: true, motivo: "ops_config 'exp_espelho'.ligado não é true — nada feito." };
   }
 
@@ -544,7 +612,7 @@ export async function rodarEspelho({ seco = false, limpar = false, prazoMs = PRA
 
   // 3. Apagados (de hora em hora, só com a rodada completa e sem erro)
   const agora = Date.now();
-  if (completo && (limpar || horaDeLimpar(valor.limpeza_em, agora))) {
+  if (completo && (limpar || rodadaUnica || horaDeLimpar(valor.limpeza_em, agora))) {
     let limpou = true;
     for (const cfg of [...TABELAS].reverse()) {
       if (!cfg.apagar || cfg.modo === 'inteira') continue;
@@ -559,8 +627,10 @@ export async function rodarEspelho({ seco = false, limpar = false, prazoMs = PRA
   const algumErro = Object.values(res.tabelas).some((t) => t.erro);
   res.completo = completo && !algumErro;
   if (!seco) {
-    const info = { rodada_em: new Date().toISOString(), rodada_ok: res.completo };
-    if (res.completo) info.sincronizado_em = info.rodada_em;
+    const agoraIso = new Date().toISOString();
+    const info = rodadaUnica
+      ? { recuperacao_em: agoraIso, recuperacao_ok: res.completo, recuperacao_conflitos: res.conflitos }
+      : { rodada_em: agoraIso, rodada_ok: res.completo, ...(res.completo ? { sincronizado_em: agoraIso } : {}) };
     await rpc(ctx, 'exp_espelho_registrar', { p_info: info }).catch(() => {});
   }
   res.ms = Date.now() - inicio;

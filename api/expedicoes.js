@@ -29,6 +29,10 @@
 //   GET  ?acao=espelho            → Vercel Cron a cada 5 min (Bearer CRON_SECRET). Espelho ao vivo
 //                                   antigo → QS enquanto o time valida (0317; lógica em _expEspelho.js).
 //                                   ?seco=1 só conta · ?limpar=1 força a limpeza de apagados.
+//                                   ?rodada=unica (0439, Fase 0 da troca): roda com o espelho desligado,
+//                                   exige também o header x-recuperar-segredo = EXP_RECUPERAR_SEGREDO;
+//                                   não sobrescreve o que o QS mexeu depois do corte (vai pra
+//                                   exp_recuperar_conflitos). Roteiro: docs/ops-troca-dia-D.md.
 //   POST ?acao=amigo-link         → link mágico do ExpedAmigo (/a/<codigo>), reset de acesso
 //                                   (token da sessão; lógica e permissão em _expAcesso.js).
 //                                   Com EXP_ESPELHO_LIGADO=1 responde 423 (modo validação).
@@ -57,7 +61,7 @@
 import { createHmac } from 'node:crypto';
 import { rest, insert, segredoConfere } from './_supabaseAdmin.js';
 import { montarChecklistPadrao } from './_expChecklist.js';
-import { rodarEspelho } from './_expEspelho.js';
+import { rodarEspelho, recuperarOk } from './_expEspelho.js';
 import { sincronizarBitrixUma, sincronizarTodas } from './_expBitrixSync.js';
 import { gerarLinkAmigo, liberarTodosAmigo, linkDoPassageiro, statusAmigo, espelhoLigado } from './_expAcesso.js';
 import { comSentry } from './_sentry.js';
@@ -463,7 +467,11 @@ async function handler(req, res) {
     if (acao === 'espelho') {
       if (req.method !== 'GET') return res.status(405).json({ ok: false, error: 'Método não permitido' });
       if (!cronOk(req)) return res.status(401).json({ ok: false, error: 'Não autorizado' });
-      const r = await rodarEspelho({ seco: req.query?.seco === '1', limpar: req.query?.limpar === '1' });
+      // Rodada única da Fase 0 da troca (0439): roda com o espelho desligado, mas SÓ com o
+      // 2º segredo no header x-recuperar-segredo (o cron da Vercel nunca manda).
+      const rodadaUnica = req.query?.rodada === 'unica';
+      if (rodadaUnica && !recuperarOk(req)) return res.status(401).json({ ok: false, error: 'Rodada única: segredo ausente ou errado.' });
+      const r = await rodarEspelho({ seco: req.query?.seco === '1', limpar: req.query?.limpar === '1', rodadaUnica });
       console.log(`[expedicoes] espelho: ${JSON.stringify({ completo: r.completo, desligado: r.desligado, parou_em: r.parou_em, ms: r.ms, avisos: r.avisos?.length })}`);
       return res.status(r.ok ? 200 : 500).json(r);
     }
