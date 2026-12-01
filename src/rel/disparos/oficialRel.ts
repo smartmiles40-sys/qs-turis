@@ -139,7 +139,10 @@ export async function lerArquivoDaLista(arquivo: File): Promise<string> {
     return linhas.join("\n");
   }
   if (/\.xls$/i.test(arquivo.name)) throw new Error("Arquivo .xls antigo: salve como .xlsx ou .csv e tente de novo.");
-  return await arquivo.text();
+  // CSV salvo pelo Excel vem em Windows-1252 (acentos viram "�" se ler como UTF-8).
+  const bytes = await arquivo.arrayBuffer();
+  try { return new TextDecoder("utf-8", { fatal: true }).decode(bytes).replace(/^\uFEFF/, ""); }
+  catch { return new TextDecoder("windows-1252").decode(bytes); }
 }
 export const renomearEtiqueta = (de: string, para: string) => chamar<{ ok: true; clientes: number }>({ acao: "rel_etiqueta_renomear", de, para });
 export const apagarEtiqueta = (etiqueta: string) => chamar<{ ok: true }>({ acao: "rel_etiqueta_apagar", etiqueta });

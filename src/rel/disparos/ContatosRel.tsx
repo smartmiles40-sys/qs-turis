@@ -25,24 +25,41 @@ function Importar({ existentes, onFechar, onFeito }: { existentes: { etiqueta: s
   const [criar, setCriar] = useState(true);
   const [arquivo, setArquivo] = useState("");
   const [ocupado, setOcupado] = useState(false);
+  const [progresso, setProgresso] = useState("");
   const nLinhas = planilha.split(/\r?\n/).filter((l) => l.trim()).length;
+  const cabecalho = /(^|[;,\t]\s*)"?(nome|nome completo|cliente|telefone|celular|whatsapp|fone|tel|n[uú]mero|contato|cpf|e-?mail|etiquetas?|tags?)"?\s*($|[;,\t])/i.test(planilha.split(/\r?\n/)[0] || "");
+  const semEtiqueta = !tirar && !etiquetas.length && !/(^|[;,\t]\s*)"?(etiquetas?|tags?)"?\s*($|[;,\t])/i.test(planilha.split(/\r?\n/)[0] || "");
   async function escolher(f: File | undefined) {
     if (!f) return;
     try { setPlanilha(await lerArquivoDaLista(f)); setArquivo(f.name); }
     catch (e) { notifyError(erroDe(e, "Não consegui ler o arquivo.")); }
   }
   async function ir() {
-    if (!etiquetas.length && !tirar && !window.confirm("Nenhuma etiqueta no campo de baixo: só entra quem tiver etiqueta na própria linha. Continuar?")) return;
+    // Lista grande vai em lotes (cada lote repete o cabeçalho): nada de estourar
+    // o tempo do servidor no meio e perder tudo.
+    const todas = planilha.split(/\r?\n/).filter((l) => l.trim());
+    const cab = cabecalho ? todas[0] : null;
+    const corpo = cab ? todas.slice(1) : todas;
+    const LOTE = 250;
+    const tot = { clientes: 0, criados: 0, sem_ficha: 0, linhas_invalidas: 0 };
     setOcupado(true);
     try {
-      const r = await etiquetarEmMassa({ planilha, etiquetas, tirar, criar_contatos: !tirar && criar });
-      notifySuccess(`${r.clientes} contato(s) ${tirar ? "perderam" : "ganharam"} etiqueta${r.criados ? ` (${r.criados} novo(s) no QS)` : ""}.${r.sem_ficha ? ` ${r.sem_ficha} linha(s) ficaram de fora (sem ficha${criar && !tirar ? " e sem telefone" : ""}).` : ""}${r.linhas_invalidas ? ` ${r.linhas_invalidas} linha(s) ilegíveis ou sem etiqueta.` : ""}`);
+      for (let i = 0; i < corpo.length; i += LOTE) {
+        setProgresso(`${Math.min(i + LOTE, corpo.length)} de ${corpo.length}`);
+        const pedaco = [...(cab ? [cab] : []), ...corpo.slice(i, i + LOTE)].join("\n");
+        const r = await etiquetarEmMassa({ planilha: pedaco, etiquetas, tirar, criar_contatos: !tirar && criar });
+        tot.clientes += r.clientes || 0; tot.criados += r.criados || 0;
+        tot.sem_ficha += r.sem_ficha || 0; tot.linhas_invalidas += r.linhas_invalidas || 0;
+      }
+      notifySuccess(`${tot.clientes} contato(s) ${tirar ? "perderam" : "ganharam"} etiqueta${tot.criados ? ` (${tot.criados} novo(s) no QS)` : ""}.${tot.sem_ficha ? ` ${tot.sem_ficha} linha(s) ficaram de fora (sem ficha${criar && !tirar ? " e sem telefone" : ""}).` : ""}${tot.linhas_invalidas ? ` ${tot.linhas_invalidas} linha(s) sem telefone/CPF/e-mail válido.` : ""}`);
       onFeito();
-    } catch (e) { notifyError(erroDe(e, "Não importou.")); } finally { setOcupado(false); }
+    } catch (e) {
+      notifyError(`${erroDe(e, "Não importou.")}${tot.clientes ? ` (${tot.clientes} já tinham entrado antes do erro — pode mandar de novo, não duplica.)` : ""}`);
+    } finally { setOcupado(false); setProgresso(""); }
   }
   return (
     <Modal aberto titulo="Subir lista (Excel, CSV ou colar)" onFechar={onFechar} largura={640}
-      rodape={<><span className="mr-auto text-[12.5px]" style={{ color: "var(--ink3)" }}>{nLinhas ? `${nLinhas} linha(s)` : ""}</span><Botao variante="fantasma" onClick={onFechar}>Cancelar</Botao><Botao variante="primario" disabled={ocupado || !planilha.trim()} onClick={() => void ir()}>{ocupado ? "Subindo…" : tirar ? "Tirar etiquetas" : "Subir lista"}</Botao></>}>
+      rodape={<><span className="mr-auto text-[12.5px]" style={{ color: "var(--ink3)" }}>{progresso ? `Subindo ${progresso}…` : semEtiqueta && nLinhas ? "Falta a etiqueta da lista" : nLinhas ? `${cabecalho ? nLinhas - 1 : nLinhas} pessoa(s)` : ""}</span><Botao variante="fantasma" onClick={onFechar}>Cancelar</Botao><Botao variante="primario" disabled={ocupado || !planilha.trim() || semEtiqueta} onClick={() => void ir()}>{ocupado ? "Subindo…" : tirar ? "Tirar etiquetas" : "Subir lista"}</Botao></>}>
       <div className="space-y-3">
         <Campo rotulo="Arquivo da lista" dica="Excel (.xlsx) ou CSV exportado do Sheets/Excel. Colunas reconhecidas pelo cabeçalho: nome, telefone (ou celular/whatsapp), cpf, email, etiquetas.">
           <div className="flex items-center gap-2">

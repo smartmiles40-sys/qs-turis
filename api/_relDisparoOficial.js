@@ -721,7 +721,9 @@ export async function acaoRelOficial({ acao, body, u }) {
 
   if (acao === 'rel_etiquetar') {
     const lista = listaDeEtiquetas(body.etiquetas);
-    if (!lista.length) return { status: 400, json: { error: 'Diga qual etiqueta.' } };
+    // Com planilha, a etiqueta pode vir na própria linha (coluna "etiquetas").
+    const temPlanilha = typeof body.planilha === 'string' && body.planilha.trim();
+    if (!lista.length && !temPlanilha) return { status: 400, json: { error: 'Diga qual etiqueta.' } };
     const tirar = body.tirar === true;
     let ids = Array.isArray(body.clientes) ? body.clientes : [];
     let semFicha = 0;

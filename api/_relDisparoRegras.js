@@ -69,10 +69,10 @@ export function lerPlanilhaEtiquetas(texto, etiquetasExtra = []) {
   const sep = [';', '\t', ','].find((s) => linhas[0].includes(s)) || ',';
   const cortar = (l) => l.split(sep).map((c) => c.trim().replace(/^"|"$/g, ''));
   const cab = cortar(linhas[0]).map((c) => c.toLowerCase());
-  const temCab = cab.some((c) => /^(nome|nome completo|cliente|telefone|celular|whatsapp|fone|cpf|e-?mail|etiquetas?|tags?)$/.test(c));
+  const temCab = cab.some((c) => /^(nome|nome completo|cliente|telefone|celular|whatsapp|fone|tel|n[uú]mero|contato|cpf|e-?mail|etiquetas?|tags?)$/.test(c));
   const col = (re) => cab.findIndex((c) => re.test(c));
   const iNome = temCab ? col(/^(nome|nome completo|cliente)$/) : -1;
-  const iTel = temCab ? col(/^(telefone|celular|whatsapp|fone)$/) : -1;
+  const iTel = temCab ? col(/^(telefone|celular|whatsapp|fone|tel|n[uú]mero|contato)$/) : -1;
   const iCpf = temCab ? col(/^cpf$/) : -1;
   const iMail = temCab ? col(/^e-?mail$/) : -1;
   const iTag = temCab ? col(/^(etiquetas?|tags?)$/) : 1;

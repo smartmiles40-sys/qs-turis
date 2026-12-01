@@ -45,6 +45,8 @@ export function CampoEtiquetas({ valor, onChange, existentes, placeholder = "dig
         ))}
         <input className="rel-input min-w-[140px] flex-1" value={txt} placeholder={placeholder}
           onChange={(ev) => setTxt(ev.target.value)}
+          // Digitou e clicou fora (ex.: direto no botão) sem Enter: vale do mesmo jeito.
+          onBlur={() => { if (txt.trim()) add(txt); }}
           onKeyDown={(ev) => { if (ev.key === "Enter" || ev.key === ",") { ev.preventDefault(); add(txt); } }} />
       </div>
       {sugestoes.length > 0 && (
