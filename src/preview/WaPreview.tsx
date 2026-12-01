@@ -122,6 +122,26 @@ const CONFIG = {
   ],
 };
 
+// Directs do Instagram (01/12): um lead conhecido dentro da janela, um contato
+// novo sem lead, e um lead com a janela de 24 h fechada.
+const IG_CONVERSAS = [
+  { id: "ig1", lead_id: "l1", username: "mari.albuquerque", nome: "Mariana A.", nao_lidas: 2, ultima_previa: "Vi o reels do Japão!! Tem vaga?", ultima_entrada_em: iso(8), ultima_mensagem_em: iso(8),
+    qs_leads: { full_name: "Mariana Albuquerque Figueiredo", owner_id: "u1", instagram: "mari.albuquerque", status: "Novo" }, mkt_ig_contas: { dono_id: "u1", username: "yanca.setufor" } },
+  { id: "ig2", lead_id: null, username: "viajante.curioso", nome: "Pedro", nao_lidas: 1, ultima_previa: "Quanto custa a Islândia?", ultima_entrada_em: iso(40), ultima_mensagem_em: iso(40),
+    qs_leads: null, mkt_ig_contas: { dono_id: "u1", username: "yanca.setufor" } },
+  { id: "ig3", lead_id: "l5", username: "roberto.siq", nome: "Roberto", nao_lidas: 0, ultima_previa: "Obrigado!", ultima_entrada_em: iso(60 * 30), ultima_mensagem_em: iso(60 * 29),
+    qs_leads: { full_name: "Roberto Siqueira", owner_id: "u1", instagram: "roberto.siq", status: "Reunião agendada" }, mkt_ig_contas: { dono_id: "u1", username: "yanca.setufor" } },
+];
+const igMsg = (conversa_id: string, direcao: "entrada" | "saida", texto: string, minAtras: number) =>
+  ({ id: `ig${++seq}`, conversa_id, direcao, texto, tipo: "texto", origem: direcao === "saida" ? "manual" : "cliente", status: "enviada", erro: null, criado_em: iso(minAtras) });
+const IG_MENSAGENS = [
+  igMsg("ig1", "entrada", "Oii! Vi o reels do Japão", 10),
+  igMsg("ig1", "entrada", "Vi o reels do Japão!! Tem vaga?", 8),
+  igMsg("ig2", "entrada", "Quanto custa a Islândia?", 40),
+  igMsg("ig3", "entrada", "Fechado então, até quinta", 60 * 30),
+  igMsg("ig3", "saida", "Obrigado!", 60 * 29),
+];
+
 // ── O "servidor" de mentira ──────────────────────────────────────────────────
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json", "Content-Range": "0-0/*" } });
@@ -151,6 +171,14 @@ window.fetch = (async (entrada: RequestInfo | URL, init?: RequestInit) => {
   if (u.pathname.includes("/rest/v1/qs_wa_messages")) {
     const lista = [...(MENSAGENS[leadEq] ?? [])].reverse();   // a tela pede descendente
     return json(lista);
+  }
+  if (u.pathname.includes("/rest/v1/mkt_ig_conversas")) {
+    const id = (u.searchParams.get("id") ?? "").replace(/^eq./, "");
+    return json(id ? IG_CONVERSAS.filter((c) => c.id === id) : IG_CONVERSAS);
+  }
+  if (u.pathname.includes("/rest/v1/mkt_ig_mensagens")) {
+    const c = (u.searchParams.get("conversa_id") ?? "").replace(/^eq./, "");
+    return json(IG_MENSAGENS.filter((m) => m.conversa_id === c));
   }
   if (u.pathname.includes("/rest/v1/qs_users")) return json(umSo ? USERS[0] : USERS);
   if (u.pathname.includes("/rest/v1/rpc/")) return json(null);
