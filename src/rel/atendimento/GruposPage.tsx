@@ -9,7 +9,7 @@
 // 28/10 (0219): foto do grupo, fixar no topo, marcar como lida/não lida (botão
 // direito), filtros (não lidas / sem viagem) e "Ligar às viagens" (sugestões).
 // -----------------------------------------------------------------------------
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import ConversaGrupo from "./ConversaGrupo";
 import { WA_CSS, horaDaLista } from "./waUi";
 import { FotoGrupo } from "./GrupoExtras";
@@ -40,8 +40,10 @@ function useRepetir(fn: () => unknown, ms: number) {
 
 const nomeDoGrupo = (g: Grupo) => g.nome?.trim() || "Grupo sem nome";
 
-export default function GruposPage({ grupoJid, abrir, abrirConversa }: {
+export default function GruposPage({ grupoJid, abrir, abrirConversa, abas }: {
   grupoJid: string | null; abrir: (jid: string | null) => void;
+  /** Abas do Atendimento (Em viagem · Conversas · Grupos · Chamados) — 01/12. */
+  abas?: ReactNode;
   /** Conversa no número oficial do Relacionamento (Atendimento). */
   abrirConversa: (id: string) => void;
 }) {
@@ -123,12 +125,13 @@ export default function GruposPage({ grupoJid, abrir, abrirConversa }: {
   return (
     <div className="-mx-4 sm:-mx-6 lg:-mx-8 -my-6 lg:-my-8 wa">
       <style>{WA_CSS}</style>
+      {abas}
       {estado && !estado.conectado && (
         <div className="px-4 py-2 text-[13px]" style={{ background: "var(--warn-bg)", color: "var(--warn-ink)" }}>
           A ligação dos grupos está fora do ar ({estado.estado}) — mensagens novas dos grupos não estão chegando.
         </div>
       )}
-      <div className="flex relative h-[calc(calc(100dvh/var(--qs-zoom,1))-56px)] lg:h-[calc(100dvh/var(--qs-zoom,1))]">
+      <div className={`flex relative ${abas ? "h-[calc(calc(100dvh/var(--qs-zoom,1))-100px)] lg:h-[calc(calc(100dvh/var(--qs-zoom,1))-44px)]" : "h-[calc(calc(100dvh/var(--qs-zoom,1))-56px)] lg:h-[calc(100dvh/var(--qs-zoom,1))]"}`}>
         <aside className={`${grupoJid ? "hidden lg:flex" : "flex"} flex-col w-full lg:w-[380px] xl:w-[420px] lg:flex-shrink-0 border-r min-h-0 wa-lista`}
           style={{ borderColor: "var(--wa-line)" }}>
           <div className="px-4 pt-4 pb-2 flex items-center gap-2">

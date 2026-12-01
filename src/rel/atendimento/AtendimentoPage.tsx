@@ -156,21 +156,25 @@ const ESTRELA = <svg width="13" height="13" viewBox="0 0 24 24" fill="currentCol
 
 // ── Lista ───────────────────────────────────────────────────────────────────
 
-type Chip = "tudo" | "em_viagem" | "nao_lidas" | "favoritas" | "esperando" | "pendentes" | "concluidas" | "no_fin" | `lista:${string}` | `etq:${string}`;
+// 01/12 (Bruno): só o que o time usa — Tudo, Pendentes e No Financeiro.
+// "Em viagem" virou aba do topo. Etiquetas/listas seguem no menu da conversa.
+type Chip = "tudo" | "pendentes" | "no_fin";
 
 /** Pendente = atendimento não concluído (0145). "Não conta no prazo" fica fora. */
 const pendente = (c: Conversa) => c.estado !== "resolvida" && !c.sem_sla;
 const foraDoPrazo = (c: Conversa) => !!c.aguardando_desde && !c.sem_sla && c.minutos_esperando > c.meta_min;
 
-function Lista({ setor, todas, busca, setBusca, buscaRef, conversas, selecionada, abrir, carregando, chip, setChip, listas, etiquetas, arquivadas, verArquivadas, setVerArquivadas, onMenu, onNova, onNotas, notasAbertas, onAtalhos, onListas, emViagem }: {
+function Lista({ setor, todas, busca, setBusca, buscaRef, conversas, selecionada, abrir, carregando, chip, setChip, etiquetas, arquivadas, verArquivadas, setVerArquivadas, onMenu, onNova, onNotas, notasAbertas, onAtalhos, onListas, emViagem, titulo }: {
   setor: SetorAtendimento;
   /** cliente_id → viagem em andamento (pra prioridade de quem está viajando). */
   emViagem: Map<string, EmViagem>;
+  /** Título da lista ("Conversas" ou "Em viagem"). */
+  titulo: string;
   /** A lista inteira (sem o chip) — pros contadores. */
   todas: Conversa[];
   busca: string; setBusca: (s: string) => void; buscaRef: React.RefObject<HTMLInputElement>;
   conversas: Conversa[]; selecionada: string | null; abrir: (id: string) => void; carregando: boolean;
-  chip: Chip; setChip: (c: Chip) => void; listas: Lista[]; etiquetas: Map<string, Etiqueta>;
+  chip: Chip; setChip: (c: Chip) => void; etiquetas: Map<string, Etiqueta>;
   arquivadas: Conversa[]; verArquivadas: boolean; setVerArquivadas: (v: boolean) => void;
   onMenu: (c: Conversa, pos: PosicaoMenu) => void;
   onNova: (() => void) | null; onNotas: () => void; notasAbertas: boolean; onAtalhos: () => void; onListas: () => void;
@@ -178,22 +182,16 @@ function Lista({ setor, todas, busca, setBusca, buscaRef, conversas, selecionada
   const doSetor = todas.filter((c) => !c.arquivada && (setor === "financeiro" || c.setor !== "financeiro"));
   const nPend = doSetor.filter(pendente).length;
   const atrasadas = doSetor.filter(foraDoPrazo);
-  const nViagem = doSetor.filter((c) => c.cliente_id && emViagem.has(c.cliente_id) && pendente(c)).length;
   const chips: [Chip, ReactNode][] = [
-    ["tudo", "Tudo"],
-    ["em_viagem", <><span aria-hidden>✈</span>Em viagem{nViagem > 0 && <b>{nViagem}</b>}</>],
-    ["pendentes", <>Pendentes{nPend > 0 && <b>{nPend}</b>}</>], ["esperando", "Esperando"], ["nao_lidas", "Não lidas"],
-    ["concluidas", "Concluídas"], ["favoritas", "Favoritas"],
+    ["tudo", "Tudo"], ["pendentes", <>Pendentes{nPend > 0 && <b>{nPend}</b>}</>],
     ...(setor === "relacionamento" ? [["no_fin", "💰 No Financeiro"] as [Chip, ReactNode]] : []),
-    ...listas.map((l) => [`lista:${l.id}`, l.nome] as [Chip, ReactNode]),
-    ...[...etiquetas.values()].map((e) => [`etq:${e.id}`, <><span className="w-2.5 h-2.5 rounded-full" style={{ background: e.cor }} aria-hidden />{e.nome}</>] as [Chip, ReactNode]),
   ];
   const arqNaoLidas = arquivadas.filter(naoLida).length;
   return (
     <div className="flex flex-col h-full min-h-0 wa-lista">
       {/* Barra do topo da lista: igual ao WhatsApp Web */}
       <div className="flex items-center justify-between pl-4 pr-2 h-[52px] flex-shrink-0">
-        <span className="text-[19px] font-bold" style={{ color: "var(--wa-txt)" }}>{verArquivadas ? "Arquivadas" : "Conversas"}</span>
+        <span className="text-[19px] font-bold" style={{ color: "var(--wa-txt)" }}>{verArquivadas ? "Arquivadas" : titulo}</span>
         <span className="flex items-center gap-0.5">
           {onNova && (
             <Icone rotulo="Nova conversa (Ctrl+Alt+N)" onClick={onNova}>
@@ -217,7 +215,7 @@ function Lista({ setor, todas, busca, setBusca, buscaRef, conversas, selecionada
       </div>
       {/* Alerta pro time todo: quem está esperando além do prazo (0145). */}
       {!verArquivadas && atrasadas.length > 0 && (
-        <button onClick={() => setChip("esperando")} className="mx-3 mb-2 px-3 py-2 rounded-lg text-left text-[13px] flex items-center gap-2 flex-shrink-0"
+        <button onClick={() => setChip("pendentes")} className="mx-3 mb-2 px-3 py-2 rounded-lg text-left text-[13px] flex items-center gap-2 flex-shrink-0"
           style={{ background: "var(--err-bg)", color: "var(--err-ink)" }}>
           <span aria-hidden>⏱</span>
           <span className="flex-1 min-w-0">
@@ -1251,7 +1249,35 @@ function Painel({ setor, extraCabecalho, id, meuId, meuNome, conversas, onVoltar
 
 // ── Página ──────────────────────────────────────────────────────────────────
 
-export type VisaoAtendimento = "conversas" | "chamados";
+export type VisaoAtendimento = "em_viagem" | "conversas" | "grupos" | "chamados";
+
+/** Abas do topo do Atendimento (01/12): Em viagem primeiro — prioridade de quem está fora. */
+export function AbasAtendimento({ visao, trocar, nViagem = 0, nEsperando = 0, direita }: {
+  visao: VisaoAtendimento; trocar: (v: VisaoAtendimento) => void;
+  nViagem?: number; nEsperando?: number; direita?: ReactNode;
+}) {
+  const abas: [VisaoAtendimento, ReactNode, number][] = [
+    ["em_viagem", <><span aria-hidden>✈</span> Em viagem</>, nViagem],
+    ["conversas", "Conversas", nEsperando],
+    ["grupos", "Grupos", 0],
+    ["chamados", "Chamados", 0],
+  ];
+  return (
+    <div className="flex items-end gap-1 px-3 sm:px-4 h-11 border-b overflow-x-auto" style={{ borderColor: "var(--line)", background: "var(--card)" }} role="tablist" aria-label="Atendimento">
+      {abas.map(([v, r, n]) => (
+        <button key={v} onClick={() => trocar(v)} role="tab" aria-selected={visao === v}
+          className="h-11 px-3 text-[13px] font-semibold flex items-center gap-1.5 -mb-px transition-colors whitespace-nowrap"
+          style={visao === v
+            ? { color: "var(--rel-ink)", borderBottom: "2px solid var(--rel)" }
+            : { color: "var(--ink2)", borderBottom: "2px solid transparent" }}>
+          {r}
+          {n > 0 && <EtiquetaUi tom="aviso">{n}</EtiquetaUi>}
+        </button>
+      ))}
+      {direita && <div className="ml-auto self-center">{direita}</div>}
+    </div>
+  );
+}
 
 export default function AtendimentoPage({ setor = "relacionamento", extraCabecalho, conversaId, abrir, onAbrirCliente: onAbrirClienteFora, onAbrirViagem, onMudou, visao: visaoFora, onTrocarVisao, onAbrirWhatsApp }: {
   /** Quem está atendendo (0127). No Financeiro: só as conversas dele, sem Chamados. */
@@ -1272,13 +1298,14 @@ export default function AtendimentoPage({ setor = "relacionamento", extraCabecal
 }) {
   const { currentUser } = useQsAuth();
   const onAbrirCliente = onAbrirClienteFora ?? (() => undefined);
-  const [visaoLocal, setVisaoLocal] = useState<VisaoAtendimento>(() => (localStorage.getItem("rel_atend_visao") as VisaoAtendimento) || "conversas");
-  // Conversa aberta pelo endereço sempre mostra as conversas.
-  const visao: VisaoAtendimento = conversaId || setor === "financeiro" ? "conversas" : visaoFora ?? visaoLocal;
+  // A página só lembra a lista (Em viagem ou Conversas); Grupos e Chamados são outras rotas.
+  const [visaoLocal, setVisaoLocal] = useState<VisaoAtendimento>(() => { try { return localStorage.getItem("rel_atend_visao") === "em_viagem" ? "em_viagem" : "conversas"; } catch { return "conversas"; } });
+  const pedida: VisaoAtendimento = setor === "financeiro" ? "conversas" : visaoFora ?? visaoLocal;
+  // Conversa aberta pelo endereço sempre mostra uma lista de conversas.
+  const visao: VisaoAtendimento = conversaId && pedida !== "em_viagem" ? "conversas" : pedida;
   function trocarVisao(v: VisaoAtendimento) {
-    localStorage.setItem("rel_atend_visao", v);
-    setVisaoLocal(v);
-    if (v === "chamados" && conversaId) abrir(null);
+    if (v === "em_viagem" || v === "conversas") { try { localStorage.setItem("rel_atend_visao", v); } catch { /* sem storage */ } setVisaoLocal(v); }
+    if ((v === "chamados" || v === "grupos") && conversaId) abrir(null);
     onTrocarVisao?.(v);
   }
   const filtro = FILTRO_UNICO;
@@ -1345,29 +1372,19 @@ export default function AtendimentoPage({ setor = "relacionamento", extraCabecal
         if (chip === "no_fin") return c.setor === "financeiro";
         if (c.setor === "financeiro") return false;
       }
+      // Aba Em viagem: só quem está viajando agora (titular ou passageiro).
+      if (visao === "em_viagem" && !(c.cliente_id && emViagem.has(c.cliente_id))) return false;
       if (verArquivadas || chip === "tudo") return true;
-      if (chip === "em_viagem") return !!c.cliente_id && emViagem.has(c.cliente_id) && c.estado !== "resolvida";
-      if (chip === "nao_lidas") return naoLida(c);
-      if (chip === "favoritas") return c.favorita;
-      if (chip === "esperando") return !!c.aguardando_desde;
       if (chip === "pendentes") return pendente(c);
-      if (chip === "concluidas") return c.estado === "resolvida";
-      if (chip.startsWith("lista:")) return (c.listas || []).includes(chip.slice(6));
-      if (chip.startsWith("etq:")) return (c.etiquetas || []).includes(chip.slice(4));
       return true;
     });
     // Em viagem: quem está esperando resposta há mais tempo vem primeiro.
-    if (chip === "em_viagem" && !verArquivadas) {
+    if (visao === "em_viagem" && !verArquivadas) {
       return [...base].sort((a, b) => (a.aguardando_desde ? 0 : 1) - (b.aguardando_desde ? 0 : 1)
         || (a.aguardando_desde || "").localeCompare(b.aguardando_desde || ""));
     }
     return [...base].sort((a, b) => (b.fixada_em || "").localeCompare(a.fixada_em || ""));
-  }, [conversas, verArquivadas, chip, setor, emViagem]);
-  // Chip de uma lista/etiqueta que foi apagada volta pro "Tudo".
-  useEffect(() => {
-    if (chip.startsWith("lista:") && !listas.some((l) => `lista:${l.id}` === chip)) setChip("tudo");
-    if (chip.startsWith("etq:") && !etiquetas.some((e) => `etq:${e.id}` === chip)) setChip("tudo");
-  }, [chip, listas, etiquetas]);
+  }, [conversas, verArquivadas, chip, setor, emViagem, visao]);
 
   async function pref(c: Conversa, campos: PrefConversa, msg?: string) {
     if (campos.fixada_em && (await contarFixadas(meuId)) >= MAX_FIXADAS) {
@@ -1454,20 +1471,10 @@ export default function AtendimentoPage({ setor = "relacionamento", extraCabecal
 
   const conversaAtual = conversas.find((c) => c.id === conversaId) || null;
 
+  const nViagem = conversas.filter((c) => !c.arquivada && c.setor !== "financeiro" && c.cliente_id && emViagem.has(c.cliente_id) && pendente(c)).length;
   const abas = setor === "financeiro" ? null : (
-    <div className="flex items-end gap-1 px-3 sm:px-4 h-11 border-b" style={{ borderColor: "var(--line)", background: "var(--card)" }} role="tablist" aria-label="Atendimento">
-      {([["conversas", "Conversas"], ["chamados", "Chamados"]] as [VisaoAtendimento, string][]).map(([v, r]) => (
-        <button key={v} onClick={() => trocarVisao(v)} role="tab" aria-selected={visao === v}
-          className="h-11 px-3 text-[13px] font-semibold flex items-center gap-1.5 -mb-px transition-colors"
-          style={visao === v
-            ? { color: "var(--rel-ink)", borderBottom: "2px solid var(--rel)" }
-            : { color: "var(--ink2)", borderBottom: "2px solid transparent" }}>
-          {r}
-          {v === "conversas" && esperando > 0 && <EtiquetaUi tom="aviso">{esperando}</EtiquetaUi>}
-        </button>
-      ))}
-      {onAbrirWhatsApp && <div className="ml-auto self-center"><BotaoWhatsApp abrir={onAbrirWhatsApp} /></div>}
-    </div>
+    <AbasAtendimento visao={visao} trocar={trocarVisao} nViagem={nViagem} nEsperando={esperando}
+      direita={onAbrirWhatsApp ? <BotaoWhatsApp abrir={onAbrirWhatsApp} /> : undefined} />
   );
 
   if (visao === "chamados") {
@@ -1502,7 +1509,8 @@ export default function AtendimentoPage({ setor = "relacionamento", extraCabecal
           <Lista setor={setor} todas={conversas}
             busca={busca} setBusca={setBusca} buscaRef={buscaRef}
             conversas={visiveis} selecionada={conversaId} abrir={abrirConversa} carregando={carregando}
-            chip={chip} setChip={setChip} listas={listas} etiquetas={mapaEtq} emViagem={emViagem}
+            chip={chip} setChip={setChip} etiquetas={mapaEtq} emViagem={emViagem}
+            titulo={visao === "em_viagem" ? "Em viagem" : "Conversas"}
             arquivadas={arquivadas} verArquivadas={verArquivadas} setVerArquivadas={setVerArquivadas}
             onMenu={(c, pos) => setMenuConv({ c, pos })}
             onNova={setor === "relacionamento" ? () => setNova(true) : null} onNotas={() => setNotas((v) => !v)} notasAbertas={notas}

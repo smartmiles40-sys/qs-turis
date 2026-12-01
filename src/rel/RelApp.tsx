@@ -45,6 +45,8 @@ const ClienteFicha = lazy(() => import("./clientes/ClienteFicha"));
 const ArrumarCadastrosPage = lazy(() => import("./clientes/ArrumarCadastrosPage"));
 const AtendimentoPage = lazy(() => import("./atendimento/AtendimentoPage"));
 const GruposPage = lazy(() => import("./atendimento/GruposPage"));
+// Abas do Atendimento: componente pequeno, mas mora no mesmo arquivo da página (lazy) — então vem por um lazy próprio.
+const AbasAtendimento = lazy(() => import("./atendimento/AtendimentoPage").then((m) => ({ default: m.AbasAtendimento })));
 const ConfigPage = lazy(() => import("./config/ConfigPage"));
 const ViagensPage = lazy(() => import("./viagens/ViagensPage"));
 const EsteiraPage = lazy(() => import("./viagens/EsteiraPage"));
@@ -382,6 +384,12 @@ export default function RelApp() {
   const navegar = (id: string) => ir({ tela: id === OUTROS_ID ? "mais" : id } as Rota);
   const deFora = itensDeFora(acesso, filtro);
 
+  // Abas do Atendimento: Em viagem e Conversas moram na mesma tela; Grupos e Chamados são rotas.
+  const trocarVisaoAtendimento = (v: "em_viagem" | "conversas" | "grupos" | "chamados") => {
+    if (v === "em_viagem" || v === "conversas") { try { localStorage.setItem("rel_atend_visao", v); } catch { /* sem storage */ } }
+    ir(v === "chamados" ? { tela: "chamados" } : v === "grupos" ? { tela: "grupos" } : { tela: "atendimento" });
+  };
+
   return (
     <>
       <style>{REL_CSS}</style>
@@ -394,12 +402,11 @@ export default function RelApp() {
           {rota.tela === "inicio" &&<Inicio resumo={resumo} cont={cont} nome={currentUser.name} ir={ir} />}
           {rota.tela === "atendimento" && (
             <AtendimentoPage
-              visao="conversas"
               conversaId={rota.id ?? null}
               abrir={(id) => ir(id ? { tela: "atendimento", id } : { tela: "atendimento" })}
               onAbrirCliente={abrirCliente}
               onAbrirViagem={abrirViagem}
-              onTrocarVisao={(v) => ir(v === "chamados" ? { tela: "chamados" } : { tela: "atendimento" })}
+              onTrocarVisao={trocarVisaoAtendimento}
               onMudou={recontarAtendimento}
             />
           )}
@@ -413,7 +420,8 @@ export default function RelApp() {
               onAbrirId={(id) => ir(id ? { tela: "propostas", id } : { tela: "propostas" })} />
           )}
           {rota.tela === "grupos" && (
-            <GruposPage grupoJid={rota.id ?? null} abrir={(jid) => ir(jid ? { tela: "grupos", id: jid } : { tela: "grupos" })} abrirConversa={abrirConversa} />
+            <GruposPage grupoJid={rota.id ?? null} abrir={(jid) => ir(jid ? { tela: "grupos", id: jid } : { tela: "grupos" })} abrirConversa={abrirConversa}
+              abas={<AbasAtendimento visao="grupos" trocar={trocarVisaoAtendimento} />} />
           )}
           {/* Chamados é a visão kanban DENTRO do Atendimento (13/10) */}
           {rota.tela === "chamados" && (
@@ -423,7 +431,7 @@ export default function RelApp() {
               abrir={(id) => ir(id ? { tela: "atendimento", id } : { tela: "atendimento" })}
               onAbrirCliente={abrirCliente}
               onAbrirViagem={abrirViagem}
-              onTrocarVisao={(v) => ir(v === "chamados" ? { tela: "chamados" } : { tela: "atendimento" })}
+              onTrocarVisao={trocarVisaoAtendimento}
               onMudou={recontarAtendimento}
             />
           )}
