@@ -31,6 +31,7 @@ import { CopiarDeOutra } from "../../portal/CopiarDeOutra";
 import DocsLider from "../../roteiro-lider/DocsLider";
 import { MARCADOR_DOC_LIDER } from "../../lib/constants";
 import { Btn } from "@/components/ui";
+import AtualizacoesViajante from "@/viagem-eventos/AtualizacoesViajante";
 
 export default function AbaPortal({ exp, cockpit }: PropsAba) {
   const { somenteLeitura, avisar } = useExp();
@@ -92,6 +93,7 @@ export default function AbaPortal({ exp, cockpit }: PropsAba) {
         <div className="flex items-start gap-2 rounded-xl px-4 py-3 text-[13px]" style={{ background: "var(--warn-bg)", color: "var(--warn-ink)" }}>
           <IconeSvg nome="olho" /> <span>Modo leitura — a edição do conteúdo do ExpedAmigo fica disponível apenas para perfis de edição (admin/operação).</span>
         </div>
+        <AtualizacoesViajante alvo={{ expedicaoId: exp.id }} podeEscrever={false} />
       </div>
     );
   }
@@ -291,6 +293,9 @@ export default function AbaPortal({ exp, cockpit }: PropsAba) {
         {pos > 0 ? <Btn onClick={() => ir(etapas[pos - 1].id)}>← {etapas[pos - 1].rotulo}</Btn> : <span />}
         {pos < etapas.length - 1 && <Btn variant="primary" onClick={() => ir(etapas[pos + 1].id)}>Próxima: {etapas[pos + 1].rotulo} →</Btn>}
       </div>
+
+      {/* 0442: linha do tempo que o app do viajante lê (gatilhos + publicação manual) */}
+      <AtualizacoesViajante alvo={{ expedicaoId: exp.id }} podeEscrever={!somenteLeitura} />
 
       <CopiarDeOutra aberto={copiando} onFechar={() => setCopiando(false)} destino={exp} temRoteiro={c.roteiro.length > 0} onCopiou={carregar} />
     </div>
