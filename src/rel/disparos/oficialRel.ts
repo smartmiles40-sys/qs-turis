@@ -108,8 +108,39 @@ export async function tirarEtiqueta(clienteId: string, etiqueta: string) {
   if (error) throw new Error(error.message);
 }
 
-export const etiquetarEmMassa = (b: { etiquetas: string[]; tirar?: boolean; clientes?: string[]; publico?: PublicoRel; planilha?: string }) =>
-  chamar<{ ok: true; clientes: number; sem_ficha?: number; linhas_invalidas?: number }>({ acao: "rel_etiquetar", ...b });
+export const etiquetarEmMassa = (b: { etiquetas: string[]; tirar?: boolean; clientes?: string[]; publico?: PublicoRel; planilha?: string; criar_contatos?: boolean }) =>
+  chamar<{ ok: true; clientes: number; criados?: number; sem_ficha?: number; linhas_invalidas?: number }>({ acao: "rel_etiquetar", ...b });
+
+/** Lê o arquivo escolhido (.xlsx, .csv ou .txt) e devolve as linhas em texto separado por ";". */
+export async function lerArquivoDaLista(arquivo: File): Promise<string> {
+  if (/\.xlsx$/i.test(arquivo.name)) {
+    const ExcelJS = (await import("exceljs")).default;
+    const wb = new ExcelJS.Workbook();
+    await wb.xlsx.load(await arquivo.arrayBuffer());
+    const ws = wb.worksheets[0];
+    if (!ws) return "";
+    const celula = (v: unknown): string => {
+      if (v == null) return "";
+      if (typeof v === "object") {
+        const o = v as { text?: string; result?: unknown; richText?: { text: string }[]; hyperlink?: string };
+        if (o.richText) return o.richText.map((r) => r.text).join("");
+        if (o.text != null) return String(o.text);
+        if (o.result != null) return String(o.result);
+        if (v instanceof Date) return v.toISOString().slice(0, 10);
+        return "";
+      }
+      return String(v);
+    };
+    const linhas: string[] = [];
+    ws.eachRow({ includeEmpty: false }, (row) => {
+      const vals = (row.values as unknown[]).slice(1).map((v) => celula(v).replace(/[;\r\n]+/g, " ").trim());
+      if (vals.some(Boolean)) linhas.push(vals.join(";"));
+    });
+    return linhas.join("\n");
+  }
+  if (/\.xls$/i.test(arquivo.name)) throw new Error("Arquivo .xls antigo: salve como .xlsx ou .csv e tente de novo.");
+  return await arquivo.text();
+}
 export const renomearEtiqueta = (de: string, para: string) => chamar<{ ok: true; clientes: number }>({ acao: "rel_etiqueta_renomear", de, para });
 export const apagarEtiqueta = (etiqueta: string) => chamar<{ ok: true }>({ acao: "rel_etiqueta_apagar", etiqueta });
 

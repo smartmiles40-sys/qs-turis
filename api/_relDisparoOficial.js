@@ -536,6 +536,47 @@ async function clientesDaPlanilha(linhas) {
   return linhas.map((l) => ({ ...l, ids: [...new Set([...(porTel.get(l.telefone) || []), ...(porCpf.get(l.cpf) || []), ...(porMail.get(l.email) || [])])] }));
 }
 
+/**
+ * Cria a ficha (rel_clientes) de quem veio na lista sem ficha no QS e tem
+ * telefone. Mexe em `achados` (preenche ids) e devolve quantos criou.
+ * Mesmo telefone em várias linhas = 1 contato só. Sem nome → "Contato da lista".
+ */
+async function criarContatosDaLista(achados, userId) {
+  const porTel = new Map();
+  for (const a of achados) if (!a.ids.length && a.telefone) {
+    if (!porTel.has(a.telefone)) porTel.set(a.telefone, { linhas: [], nome: null, email: null, cpf: null });
+    const g = porTel.get(a.telefone);
+    g.linhas.push(a);
+    g.nome = g.nome || a.nome; g.email = g.email || a.email; g.cpf = g.cpf || a.cpf;
+  }
+  const novos = [...porTel.entries()].map(([telefone, g]) => ({
+    telefone, nome: g.nome || 'Contato da lista', email: g.email, cpf: g.cpf,
+    observacoes: 'Entrou por lista importada no Disparos do Relacionamento.', criado_por: userId,
+  }));
+  let criados = 0;
+  const gravar = async (lote) => (await rest('rel_clientes?select=id,telefone', { method: 'POST', prefer: 'return=representation', body: lote })) || [];
+  for (let i = 0; i < novos.length; i += 200) {
+    const lote = novos.slice(i, i + 200);
+    let feitos = [];
+    try { feitos = await gravar(lote); } catch {
+      // Um CPF repetido derruba o lote inteiro → vai um a um (sem o CPF se ele for o problema).
+      for (const n of lote) {
+        try { feitos.push(...(await gravar([n]))); } catch {
+          try { feitos.push(...(await gravar([{ ...n, cpf: null }]))); } catch { /* fica "sem ficha" */ }
+        }
+      }
+    }
+    for (const f of feitos) {
+      const t = telefoneDaPlanilha(f.telefone);
+      const g = porTel.get(t) || [...porTel.entries()].find(([k]) => k.slice(-8) === String(t || '').slice(-8))?.[1];
+      if (!g) continue;
+      for (const a of g.linhas) a.ids = [f.id];
+      criados++;
+    }
+  }
+  return criados;
+}
+
 /** Põe (ou tira) etiquetas em vários clientes. Idempotente. */
 export async function etiquetar({ ids, etiquetas, tirar = false, origem = 'manual', userId = null }) {
   const lista = listaDeEtiquetas(etiquetas);
@@ -690,6 +731,10 @@ export async function acaoRelOficial({ acao, body, u }) {
       const p = lerPlanilhaEtiquetas(body.planilha, lista);
       invalidas = p.invalidas;
       const achados = await clientesDaPlanilha(p.linhas);
+      // Quem não tem ficha e veio com telefone vira contato novo (a lista
+      // "aparece no QS" e entra no disparo). Só ao PÔR etiqueta, nunca ao tirar.
+      let criados = 0;
+      if (!tirar && body.criar_contatos === true) criados = await criarContatosDaLista(achados, u.id);
       semFicha = achados.filter((a) => !a.ids.length).length;
       let mudou = 0;
       const porEtiquetas = new Map();
@@ -698,7 +743,7 @@ export async function acaoRelOficial({ acao, body, u }) {
         porEtiquetas.set(k, [...(porEtiquetas.get(k) || []), id]);
       }
       for (const [k, grupo] of porEtiquetas) mudou += (await etiquetar({ ids: grupo, etiquetas: k.split('|'), tirar, origem: 'importacao', userId: u.id })).mudou;
-      return { status: 200, json: { ok: true, clientes: mudou, sem_ficha: semFicha, linhas_invalidas: invalidas } };
+      return { status: 200, json: { ok: true, clientes: mudou, criados, sem_ficha: semFicha, linhas_invalidas: invalidas } };
     }
     if (body.publico && typeof body.publico === 'object') {
       // Todo mundo de um filtro (ex.: "quem foi pro Japão" → etiqueta "japão").

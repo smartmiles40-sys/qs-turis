@@ -3,7 +3,7 @@
 // CONTATOS E ETIQUETAS do disparo do Relacionamento (0408) — as "tags" do
 // ManyChat em cima da ficha do cliente (rel_clientes):
 //   • as etiquetas com quantos clientes têm cada uma (renomear/apagar: gestora);
-//   • etiquetar colando uma planilha (telefone, CPF ou e-mail + etiquetas);
+//   • subir lista (Excel/CSV/colar): etiqueta e cria no QS quem não tem ficha;
 //   • etiquetar todo mundo de um filtro (ex.: quem foi pro Japão → "japão");
 //   • achar um cliente e mexer nas etiquetas dele.
 // -----------------------------------------------------------------------------
@@ -12,7 +12,7 @@ import { notifyError, notifySuccess } from "@/lib/qs/notify";
 import { previa as pedirPrevia, type PublicoRel } from "@/lib/qs/disparos";
 import { Aviso, Botao, Campo, Entrada, Modal, Vazio } from "@/rel/ui";
 import {
-  apagarEtiqueta, buscarClientes, etiquetarEmMassa, etiquetasDoCliente, porEtiqueta, renomearEtiqueta, tirarEtiqueta,
+  apagarEtiqueta, buscarClientes, etiquetarEmMassa, etiquetasDoCliente, lerArquivoDaLista, porEtiqueta, renomearEtiqueta, tirarEtiqueta,
 } from "./oficialRel";
 import { CampoEtiquetas, limparPublico, PublicoRelForm, useEtiquetas } from "./PublicoRel";
 
@@ -22,25 +22,43 @@ function Importar({ existentes, onFechar, onFeito }: { existentes: { etiqueta: s
   const [planilha, setPlanilha] = useState("");
   const [etiquetas, setEtiquetas] = useState<string[]>([]);
   const [tirar, setTirar] = useState(false);
+  const [criar, setCriar] = useState(true);
+  const [arquivo, setArquivo] = useState("");
   const [ocupado, setOcupado] = useState(false);
+  const nLinhas = planilha.split(/\r?\n/).filter((l) => l.trim()).length;
+  async function escolher(f: File | undefined) {
+    if (!f) return;
+    try { setPlanilha(await lerArquivoDaLista(f)); setArquivo(f.name); }
+    catch (e) { notifyError(erroDe(e, "Não consegui ler o arquivo.")); }
+  }
   async function ir() {
+    if (!etiquetas.length && !tirar && !window.confirm("Nenhuma etiqueta no campo de baixo: só entra quem tiver etiqueta na própria linha. Continuar?")) return;
     setOcupado(true);
     try {
-      const r = await etiquetarEmMassa({ planilha, etiquetas, tirar });
-      notifySuccess(`${r.clientes} cliente(s) ${tirar ? "perderam" : "ganharam"} etiqueta.${r.sem_ficha ? ` ${r.sem_ficha} linha(s) sem ficha no QS.` : ""}${r.linhas_invalidas ? ` ${r.linhas_invalidas} linha(s) ilegíveis.` : ""}`);
+      const r = await etiquetarEmMassa({ planilha, etiquetas, tirar, criar_contatos: !tirar && criar });
+      notifySuccess(`${r.clientes} contato(s) ${tirar ? "perderam" : "ganharam"} etiqueta${r.criados ? ` (${r.criados} novo(s) no QS)` : ""}.${r.sem_ficha ? ` ${r.sem_ficha} linha(s) ficaram de fora (sem ficha${criar && !tirar ? " e sem telefone" : ""}).` : ""}${r.linhas_invalidas ? ` ${r.linhas_invalidas} linha(s) ilegíveis ou sem etiqueta.` : ""}`);
       onFeito();
     } catch (e) { notifyError(erroDe(e, "Não importou.")); } finally { setOcupado(false); }
   }
   return (
-    <Modal aberto titulo="Etiquetar colando uma planilha" onFechar={onFechar} largura={640}
-      rodape={<><Botao variante="fantasma" onClick={onFechar}>Cancelar</Botao><Botao variante="primario" disabled={ocupado || !planilha.trim()} onClick={() => void ir()}>{ocupado ? "Etiquetando…" : tirar ? "Tirar etiquetas" : "Etiquetar"}</Botao></>}>
+    <Modal aberto titulo="Subir lista (Excel, CSV ou colar)" onFechar={onFechar} largura={640}
+      rodape={<><span className="mr-auto text-[12.5px]" style={{ color: "var(--ink3)" }}>{nLinhas ? `${nLinhas} linha(s)` : ""}</span><Botao variante="fantasma" onClick={onFechar}>Cancelar</Botao><Botao variante="primario" disabled={ocupado || !planilha.trim()} onClick={() => void ir()}>{ocupado ? "Subindo…" : tirar ? "Tirar etiquetas" : "Subir lista"}</Botao></>}>
       <div className="space-y-3">
-        <Campo rotulo="Cole as linhas (do Excel/Sheets)" dica="Uma pessoa por linha: telefone, CPF ou e-mail na 1ª coluna e as etiquetas na 2ª (separadas por vírgula). Pode ter cabeçalho (telefone, cpf, email, etiquetas).">
-          <textarea className="rel-input min-h-[160px] font-mono text-[12.5px]" value={planilha} placeholder={"11999990001;vip, japão\nana@email.com;vip\n123.456.789-09"} onChange={(e) => setPlanilha(e.target.value)} />
+        <Campo rotulo="Arquivo da lista" dica="Excel (.xlsx) ou CSV exportado do Sheets/Excel. Colunas reconhecidas pelo cabeçalho: nome, telefone (ou celular/whatsapp), cpf, email, etiquetas.">
+          <div className="flex items-center gap-2">
+            <label className="rel-input inline-flex w-auto cursor-pointer items-center gap-2 text-[13px]">
+              <input type="file" accept=".xlsx,.csv,.txt" className="hidden" onChange={(e) => { void escolher(e.target.files?.[0]); e.target.value = ""; }} />
+              Escolher arquivo
+            </label>
+            <span className="truncate text-[12.5px]" style={{ color: "var(--ink3)" }}>{arquivo || "nenhum arquivo"}</span>
+          </div>
         </Campo>
-        <Campo rotulo="Etiquetas pra todas as linhas (opcional)"><CampoEtiquetas valor={etiquetas} onChange={setEtiquetas} existentes={existentes} /></Campo>
-        <label className="flex items-center gap-2 text-[13px]" style={{ color: "var(--ink)" }}><input type="checkbox" checked={tirar} onChange={(e) => setTirar(e.target.checked)} /> Tirar em vez de pôr</label>
-        <p className="text-[12px]" style={{ color: "var(--ink3)" }}>Só etiqueta quem já tem ficha no QS. Quem não tem aparece na contagem “sem ficha”.</p>
+        <Campo rotulo="…ou cole as linhas" dica="Uma pessoa por linha. Sem cabeçalho: telefone/CPF/e-mail; etiquetas — ou nome; telefone; etiquetas.">
+          <textarea className="rel-input min-h-[140px] font-mono text-[12.5px]" value={planilha} placeholder={"nome;telefone;etiquetas\nAna Souza;11999990001;vip\nBia;21988887777;"} onChange={(e) => { setPlanilha(e.target.value); setArquivo(""); }} />
+        </Campo>
+        <Campo rotulo="Etiqueta da lista (vai em todas as linhas)" dica="É por ela que você escolhe a lista no “Para quem” do disparo."><CampoEtiquetas valor={etiquetas} onChange={setEtiquetas} existentes={existentes} /></Campo>
+        {!tirar && <label className="flex items-center gap-2 text-[13px]" style={{ color: "var(--ink)" }}><input type="checkbox" checked={criar} onChange={(e) => setCriar(e.target.checked)} /> Criar no QS quem ainda não está na base (precisa de telefone)</label>}
+        <label className="flex items-center gap-2 text-[13px]" style={{ color: "var(--ink)" }}><input type="checkbox" checked={tirar} onChange={(e) => setTirar(e.target.checked)} /> Tirar a etiqueta em vez de pôr</label>
       </div>
     </Modal>
   );
@@ -125,7 +143,7 @@ export default function ContatosRel({ ehGestor }: { ehGestor: boolean }) {
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap gap-2">
-        <Botao variante="primario" onClick={() => setModal("importar")}>Colar planilha</Botao>
+        <Botao variante="primario" onClick={() => setModal("importar")}>Subir lista</Botao>
         <Botao onClick={() => setModal("filtro")}>Etiquetar por filtro</Botao>
       </div>
       <div className="grid gap-4 lg:grid-cols-[1fr_360px]">

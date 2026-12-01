@@ -55,11 +55,13 @@ const cpfDe = (s) => { const d = String(s ?? '').replace(/\D/g, ''); return d.le
 const emailDe = (s) => { const t = String(s ?? '').trim().toLowerCase(); return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(t) ? t : null; };
 
 /**
- * Lê o CSV/planilha colada da importação de etiquetas. Cada linha vira
- * { telefone?, cpf?, email?, etiquetas[] }. Cabeçalho opcional: se a 1ª linha
- * tiver "telefone", "cpf", "email" ou "etiqueta(s)", as colunas vêm por nome;
- * senão a 1ª coluna é o contato (telefone, CPF ou e-mail — descobre sozinho)
- * e a 2ª, as etiquetas. `etiquetasExtra` entra em todas as linhas.
+ * Lê o CSV/planilha (colada ou de arquivo) da importação de etiquetas. Cada
+ * linha vira { nome?, telefone?, cpf?, email?, etiquetas[] }. Cabeçalho
+ * opcional: se a 1ª linha tiver "nome", "telefone", "cpf", "email" ou
+ * "etiqueta(s)", as colunas vêm por nome; senão a 1ª coluna é o contato
+ * (telefone, CPF ou e-mail — descobre sozinho) e a 2ª, as etiquetas — ou,
+ * se a 1ª não é contato e a 2ª é, "nome; contato; etiquetas".
+ * `etiquetasExtra` entra em todas as linhas.
  */
 export function lerPlanilhaEtiquetas(texto, etiquetasExtra = []) {
   const linhas = String(texto ?? '').split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
@@ -67,34 +69,49 @@ export function lerPlanilhaEtiquetas(texto, etiquetasExtra = []) {
   const sep = [';', '\t', ','].find((s) => linhas[0].includes(s)) || ',';
   const cortar = (l) => l.split(sep).map((c) => c.trim().replace(/^"|"$/g, ''));
   const cab = cortar(linhas[0]).map((c) => c.toLowerCase());
-  const temCab = cab.some((c) => /^(telefone|celular|whatsapp|fone|cpf|e-?mail|etiquetas?|tags?)$/.test(c));
+  const temCab = cab.some((c) => /^(nome|nome completo|cliente|telefone|celular|whatsapp|fone|cpf|e-?mail|etiquetas?|tags?)$/.test(c));
   const col = (re) => cab.findIndex((c) => re.test(c));
+  const iNome = temCab ? col(/^(nome|nome completo|cliente)$/) : -1;
   const iTel = temCab ? col(/^(telefone|celular|whatsapp|fone)$/) : -1;
   const iCpf = temCab ? col(/^cpf$/) : -1;
   const iMail = temCab ? col(/^e-?mail$/) : -1;
   const iTag = temCab ? col(/^(etiquetas?|tags?)$/) : 1;
   const extra = listaDeEtiquetas(etiquetasExtra);
+  // Sem cabeçalho: descobre se a célula é telefone, CPF ou e-mail.
+  const contatoDe = (v) => {
+    const email = emailDe(v);
+    if (email) return { telefone: null, cpf: null, email };
+    const d = String(v ?? '').replace(/\D/g, '');
+    // 11 dígitos é ambíguo (CPF ou celular sem DDI): CPF só no formato 000.000.000-00
+    // ("(11) 98012-4183" também tem traço e é telefone).
+    if (d.length === 11 && /^\s*\d{3}\.\d{3}\.\d{3}-?\d{2}\s*$/.test(String(v))) return { telefone: null, cpf: d, email: null };
+    return { telefone: telefoneDaPlanilha(v), cpf: null, email: null };
+  };
+  const ehContato = (v) => { const k = contatoDe(v); return !!(k.telefone || k.cpf || k.email); };
   const out = [];
   let invalidas = 0;
   for (const l of temCab ? linhas.slice(1) : linhas) {
     const c = cortar(l);
-    let telefone = null; let cpf = null; let email = null;
+    let telefone = null; let cpf = null; let email = null; let nome = null;
+    let iEtq = iTag;
     if (temCab) {
+      nome = iNome >= 0 ? c[iNome] : null;
       telefone = iTel >= 0 ? telefoneDaPlanilha(c[iTel]) : null;
       cpf = iCpf >= 0 ? cpfDe(c[iCpf]) : null;
       email = iMail >= 0 ? emailDe(c[iMail]) : null;
+    } else if (!ehContato(c[0]) && ehContato(c[1])) {
+      // "nome; contato; etiquetas"
+      nome = c[0];
+      ({ telefone, cpf, email } = contatoDe(c[1]));
+      iEtq = 2;
     } else {
-      const v = c[0];
-      email = emailDe(v);
-      if (!email) {
-        const d = String(v ?? '').replace(/\D/g, '');
-        // 11 dígitos é ambíguo (CPF ou celular sem DDI): CPF só se tiver ponto/traço.
-        if (d.length === 11 && /[.-]/.test(v)) cpf = d; else telefone = telefoneDaPlanilha(v);
-      }
+      ({ telefone, cpf, email } = contatoDe(c[0]));
     }
-    const etiquetas = [...new Set([...(iTag >= 0 ? listaDeEtiquetas(c[iTag]) : []), ...extra])];
+    nome = String(nome ?? '').replace(/\s+/g, ' ').trim().slice(0, 120);
+    if (nome.length < 2) nome = null;
+    const etiquetas = [...new Set([...(iEtq >= 0 ? listaDeEtiquetas(c[iEtq]) : []), ...extra])];
     if ((!telefone && !cpf && !email) || !etiquetas.length) { invalidas++; continue; }
-    out.push({ telefone, cpf, email, etiquetas });
+    out.push({ nome, telefone, cpf, email, etiquetas });
   }
   return { linhas: out, invalidas };
 }

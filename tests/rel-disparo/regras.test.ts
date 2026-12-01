@@ -33,7 +33,7 @@ test("telefone da planilha: põe 55 e recusa lixo", () => {
 test("planilha sem cabeçalho: 1ª coluna = contato, 2ª = etiquetas, + as do campo", () => {
   const p = R.lerPlanilhaEtiquetas("11980124183;vip\nana@x.com;japão,vip\n123.456.789-09;\nlixo;vip", ["black"]);
   assert.equal(p.linhas.length, 3);
-  assert.deepEqual(p.linhas[0], { telefone: "5511980124183", cpf: null, email: null, etiquetas: ["vip", "black"] });
+  assert.deepEqual(p.linhas[0], { nome: null, telefone: "5511980124183", cpf: null, email: null, etiquetas: ["vip", "black"] });
   assert.equal(p.linhas[1].email, "ana@x.com");
   assert.deepEqual(p.linhas[1].etiquetas, ["japão", "vip", "black"]);
   assert.equal(p.linhas[2].cpf, "12345678909");
@@ -45,7 +45,24 @@ test("planilha com cabeçalho: colunas por nome", () => {
   const p = R.lerPlanilhaEtiquetas("nome,whatsapp,tags\nAna,11980124183,vip\nBia,,vip");
   assert.equal(p.linhas.length, 1);
   assert.equal(p.linhas[0].telefone, "5511980124183");
+  assert.equal(p.linhas[0].nome, "Ana");
   assert.equal(p.invalidas, 1);
+});
+
+test("planilha sem cabeçalho: nome; telefone; etiquetas", () => {
+  const p = R.lerPlanilhaEtiquetas("Ana Souza;(11) 98012-4183;vip\nBia;21988887777;",["lista natal"]);
+  assert.equal(p.linhas.length, 2);
+  assert.deepEqual(p.linhas[0], { nome: "Ana Souza", telefone: "5511980124183", cpf: null, email: null, etiquetas: ["vip", "lista natal"] });
+  assert.equal(p.linhas[1].nome, "Bia");
+  assert.deepEqual(p.linhas[1].etiquetas, ["lista natal"]);
+});
+
+test("planilha de arquivo com cabeçalho Nome/Celular e só a etiqueta do campo", () => {
+  const p = R.lerPlanilhaEtiquetas("Nome;Celular;Email\nCarla;11977776666;c@x.com\n;11966665555;",["lista"]);
+  assert.equal(p.linhas.length, 2);
+  assert.equal(p.linhas[0].nome, "Carla");
+  assert.equal(p.linhas[0].email, "c@x.com");
+  assert.equal(p.linhas[1].nome, null);
 });
 
 const MODELO = {
