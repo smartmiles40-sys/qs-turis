@@ -34,7 +34,7 @@ export interface Viajante {
   valor_contratado: string;
   valor_pago: string;
   aereo_incluso: boolean;
-  /** 01/12 (0439): qual preço da tabela vale pra esta pessoa. Ausente (rascunho antigo) = pelo aéreo. */
+  /** 01/12 (0444): qual preço da tabela vale pra esta pessoa. Ausente (rascunho antigo) = pelo aéreo. */
   condicao?: CondicaoPreco;
   quarto_desejado: string;
   /** "" = não divide · "v:<chave>" = outro viajante desta venda · "p:<id>" = quem já comprou · "t" = só o nome */

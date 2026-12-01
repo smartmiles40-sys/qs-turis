@@ -1,4 +1,4 @@
--- 0439 — Três preços por expedição, definidos pelo Operacional (Bruno, 01/12/2026):
+-- 0444 (aplicada como 0439_expedicao_tres_precos + 0439b + 0439c) — Três preços por expedição, definidos pelo Operacional (Bruno, 01/12/2026):
 --   "Preço padrão · Preço de fechamento em call (condição especial) · Preço sem aéreo.
 --    Temos que colocar para o operacional conseguir precificar todos esses valores,
 --    assim já bloqueando dos closers colocarem valores diferentes do que é ofertado."

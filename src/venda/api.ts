@@ -40,7 +40,7 @@ export interface ExpedicaoVaga {
   preco_venda_brl: number | null;
   /** Preço de tabela por pessoa SEM aéreo (0220). A exp_vagas_para_venda ainda não devolve: ver listarExpedicoesParaVenda. */
   preco_sem_aereo_brl?: number | null;
-  /** 0439: preço de fechamento em call (condição especial). */
+  /** 0444: preço de fechamento em call (condição especial). */
   preco_call_brl?: number | null;
   pax_planejados: number;
   ocupados: number;
@@ -377,7 +377,7 @@ export function montarPayload(p: PayloadVenda, nomeDoItem: (i: ItemVenda) => str
     vinculo: v.comprador ? null : v.vinculo || null, cliente_id: v.comprador ? null : v.cliente_id || null,
     valor_contratado: lerValor(v.valor_contratado), valor_pago: lerValor(v.valor_pago) ?? 0,
     aereo_incluso: i.tipo === "expedicao" ? v.aereo_incluso : null, quarto_desejado: v.quarto_desejado || null,
-    // 0439: qual preço da tabela (padrão / em call / sem aéreo) — a venda_subir grava em condicao_pagamento.
+    // 0444: qual preço da tabela (padrão / em call / sem aéreo) — a venda_subir grava em condicao_pagamento.
     condicao: i.tipo === "expedicao" ? condicaoDe(v) : null,
     divide_com_chave: v.divide.startsWith("v:") ? v.divide.slice(2) : null,
     divide_com_passageiro_id: v.divide.startsWith("p:") ? v.divide.slice(2) : null,
