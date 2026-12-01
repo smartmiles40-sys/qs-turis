@@ -14,6 +14,8 @@ import type { StatusExpedicao } from "../../lib/database";
 import { CelulaEscolha, PilulaStatus } from "../../ui";
 import { periodo, porInicio, type ColTabela, type LinhaExp, type Ordenacao } from "./linhas";
 import type { AcoesDaLinha } from "./menu";
+import { SeloApp } from "../../prontoApp/SeloApp";
+import type { ProntidaoApp } from "../../lib/prontidaoApp";
 
 const PESO_FASE = { em_viagem: 0, embarque: 1, preparacao: 2, vendendo: 3, concluida: 4 } as const;
 
@@ -32,7 +34,7 @@ function comparar(col: ColTabela, ordemDe: Map<string, number>) {
   };
 }
 
-export default function VisaoTabela({ linhas, ordemDe, ordenacao, onOrdenar, abrir, acoes, proximaId, onReordenar, podeArrastar }: {
+export default function VisaoTabela({ linhas, ordemDe, ordenacao, onOrdenar, abrir, acoes, proximaId, onReordenar, podeArrastar, prontoApp }: {
   linhas: LinhaExp[];
   /** Posição de cada expedição na ordem manual (coluna `ordem`). */
   ordemDe: Map<string, number>;
@@ -44,6 +46,8 @@ export default function VisaoTabela({ linhas, ordemDe, ordenacao, onOrdenar, abr
   onReordenar: (idsVisiveis: string[]) => void;
   /** Arrastar só faz sentido sem busca/filtro (senão a ordem global fica estranha). */
   podeArrastar: boolean;
+  /** 01/12: selo "Pronta pro app" (só futuras/em andamento). */
+  prontoApp?: ReadonlyMap<string, ProntidaoApp>;
 }) {
   const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 5 } }));
   const cmp = comparar(ordenacao.col, ordemDe);
@@ -85,13 +89,14 @@ export default function VisaoTabela({ linhas, ordemDe, ordenacao, onOrdenar, abr
                 <Cab col="status">Status</Cab>
                 <Cab col="pax">Pax</Cab>
                 <Cab col="aptos">Aptos</Cab>
+                <th><span style={{ display: "inline-block", padding: "14px 10px" }} title="Pronta pro app do viajante">App</span></th>
                 {acoes && <th><span className="sr-only">Ações</span></th>}
               </tr>
             </thead>
             <SortableContext items={ids} strategy={verticalListSortingStrategy}>
               <tbody>
                 {ordenadas.map((l) => (
-                  <LinhaTabela key={l.e.id} l={l} n={(ordemDe.get(l.e.id) ?? 0) + 1} arrastavel={arrastavel} abrir={abrir} acoes={acoes} proxima={l.e.id === proximaId} />
+                  <LinhaTabela key={l.e.id} l={l} n={(ordemDe.get(l.e.id) ?? 0) + 1} arrastavel={arrastavel} abrir={abrir} acoes={acoes} proxima={l.e.id === proximaId} app={prontoApp?.get(l.e.id)} />
                 ))}
               </tbody>
             </SortableContext>
@@ -102,8 +107,8 @@ export default function VisaoTabela({ linhas, ordemDe, ordenacao, onOrdenar, abr
   );
 }
 
-function LinhaTabela({ l, n, arrastavel, abrir, acoes, proxima }: {
-  l: LinhaExp; n: number; arrastavel: boolean; abrir: (id: string) => void; acoes: AcoesDaLinha | null; proxima: boolean;
+function LinhaTabela({ l, n, arrastavel, abrir, acoes, proxima, app }: {
+  l: LinhaExp; n: number; arrastavel: boolean; abrir: (id: string) => void; acoes: AcoesDaLinha | null; proxima: boolean; app?: ProntidaoApp;
 }) {
   const { attributes, listeners, setNodeRef, transform, transition } = useSortable({ id: l.e.id, disabled: !arrastavel });
   const m = META_FASE[l.fase];
@@ -136,6 +141,7 @@ function LinhaTabela({ l, n, arrastavel, abrir, acoes, proxima }: {
       </td>
       <td style={{ whiteSpace: "nowrap" }}>{l.e.pax_confirmados}/{l.e.pax_planejados}</td>
       <td style={{ whiteSpace: "nowrap" }}>{l.e.prontidao_total ? `${l.e.prontidao_aptos}/${l.e.prontidao_total}` : "—"}</td>
+      <td style={{ whiteSpace: "nowrap" }}>{app && !l.cancelada ? <SeloApp p={app} curto /> : <span style={{ color: "var(--subtle)" }}>—</span>}</td>
       {acoes && (
         <td onClick={pare} style={{ width: 80 }}>
           <span className="cx-acoes">

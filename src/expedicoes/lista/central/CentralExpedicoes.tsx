@@ -37,6 +37,7 @@ import { ORDEM_ANOS, ORDENACAO_PADRAO, ROTULO_ANO, csvDasLinhas, grupoAno, lerOr
 import { type AcoesDaLinha } from "./menu";
 import VisaoCartoes from "./VisaoCartoes";
 import VisaoTabela from "./VisaoTabela";
+import { useProntidaoAppLista } from "../../prontoApp/SeloApp";
 import "./central.css";
 
 type Visao = "cartoes" | "tabela";
@@ -86,6 +87,9 @@ export default function CentralExpedicoes() {
   const [indo, setIndo] = useState(false);
 
   const hoje = dataSP(new Date());
+  // 01/12: selo "Pronta pro app" (0441 ou cálculo local) — só das futuras/em andamento.
+  const { lista: listaApp } = useProntidaoAppLista();
+  const prontoApp = useMemo(() => new Map((listaApp ?? []).map((p) => [p.expedicao_id, p] as const)), [listaApp]);
 
   // Estado → URL (sem navegar; ver lib/hashQuery.ts)
   useEffect(() => { gravarParamNoHash("visao", visao === "cartoes" ? null : visao); }, [visao]);
@@ -236,10 +240,10 @@ export default function CentralExpedicoes() {
               {!somenteLeitura && <div style={{ marginTop: 12 }}><Btn variant="primary" onClick={() => setNova(true)}>Criar primeira expedição</Btn></div>}
             </div>
           ) : visao === "cartoes" ? (
-            <VisaoCartoes linhas={filtradas} proximaId={proximaId} abrir={abrir} acoes={acoes} />
+            <VisaoCartoes linhas={filtradas} proximaId={proximaId} abrir={abrir} acoes={acoes} prontoApp={prontoApp} />
           ) : (
             <VisaoTabela linhas={filtradas} ordemDe={ordemDe} ordenacao={ordenacao} onOrdenar={setOrdenacao} abrir={abrir} acoes={acoes}
-              proximaId={proximaId} onReordenar={reordenar} podeArrastar={filtrosAtivos === 0} />
+              proximaId={proximaId} onReordenar={reordenar} podeArrastar={filtrosAtivos === 0} prontoApp={prontoApp} />
           )}
         </>
       )}

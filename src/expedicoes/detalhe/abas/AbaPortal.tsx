@@ -56,6 +56,11 @@ export default function AbaPortal({ exp, cockpit }: PropsAba) {
   // ?secao=docs-lider → abre direto a etapa dos documentos do líder.
   const secao = cockpit?.secao ?? null;
   useEffect(() => { if (secao === "docs-lider") setEtapa("lider"); }, [secao]);
+  // 01/12 (Pronto pro app): ?secao=app-voos etc. → abre direto a etapa do ExpedAmigo.
+  useEffect(() => {
+    const m = secao?.match(/^app-(acesso|roteiro|voos|hospedagem|passeios|info|avisos)$/);
+    if (m) setEtapa(m[1] as IdEtapa);
+  }, [secao]);
 
   // Miniaturas (fotos do roteiro e dos passeios opcionais).
   useEffect(() => {

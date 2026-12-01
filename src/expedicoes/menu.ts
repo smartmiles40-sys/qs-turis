@@ -14,6 +14,8 @@ export function grupoExpedicoes(contagens: { avisos?: number; inscricoes?: numbe
       // (topo do menu) e a ordem segue o HANDOFF.md.
       { id: "expedicoes", rotulo: "Expedições" },
       { id: "pacotes", rotulo: "Pacotes" },
+      // 01/12: o que falta em cada viagem futura pro app do viajante abrir completo (0441)
+      { id: "pronto-app", rotulo: "Pronto pro app" },
       // 05/11: quem a sync do Bitrix trouxe novo pra uma expedição e ninguém conferiu ainda
       { id: "novas-vendas", rotulo: "Novas vendas", badge: contagens.novasVendas || undefined },
       { id: "inscricoes", rotulo: "Inscrições", badge: contagens.inscricoes || undefined },
