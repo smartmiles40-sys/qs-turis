@@ -209,10 +209,7 @@ export function calcularProntidaoApp(f: FatosApp, hoje: string): ProntidaoApp {
   // 2. Vendas e passageiros
   add("vendas", "v_pax", "Passageiros cadastrados", sim(ativos > 0), String(ativos), "Nenhum passageiro confirmado ou pré-reservado", PAX);
   if (!pacote) add("vendas", "v_lider", "Líder escalado", sim(n(f.lideres) > 0), String(n(f.lideres)), "Cadastrar o líder como passageiro do tipo Líder", PAX);
-  if (n(f.pagantes) > 0) {
-    const sem = n(f.pagantes_sem_valor), t = n(f.pagantes);
-    add("vendas", "v_valor", "Pagantes com valor contratado", fracao(t - sem, t), `${t - sem}/${t}`, `${plural(sem, "pagante sem valor", "pagantes sem valor")}`, { aba: "financeiro", secao: null });
-  }
+  // 01/12 (Bruno): o app não mostra valor → sem critério de valor contratado.
   if (ativos > 0) {
     const inc = n(f.pax_ficha_incompleta);
     add("vendas", "v_ficha", "Ficha do viajante completa", fracao(ativos - inc, ativos), `${ativos - inc}/${ativos}`,
@@ -302,10 +299,7 @@ export function calcularProntidaoApp(f: FatosApp, hoje: string): ProntidaoApp {
       const p = n(f.ck_pos_pend);
       add("pos_viagem", "o_checklist", "Tarefas de pós-viagem concluídas", sim(p === 0), String(p), `${plural(p, "tarefa de pós-viagem aberta", "tarefas de pós-viagem abertas")}`, { aba: "checklist", secao: null });
     }
-    if (n(f.pagantes) > 0) {
-      const s = n(f.pax_com_saldo);
-      add("pos_viagem", "o_saldo", "Saldos quitados", sim(s === 0), String(s), `${plural(s, "pagante com saldo em aberto", "pagantes com saldo em aberto")}`, { aba: "financeiro", secao: null });
-    }
+    // 01/12: sem critério de saldo (o app não mostra valor).
   }
 
   const motivoDe = (id: IdEtapaApp): string => {

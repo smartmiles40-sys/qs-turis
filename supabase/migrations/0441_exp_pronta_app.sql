@@ -206,12 +206,7 @@ begin
     itens := itens || _exp_papp_item('vendas','v_lider','Líder escalado', case when x > 0 then 1 else 0 end, x::text,
       'Cadastrar o líder como passageiro do tipo Líder','passageiros',null);
   end if;
-  t := (f->>'pagantes')::bigint;
-  if t > 0 then
-    x := (f->>'pagantes_sem_valor')::bigint;
-    itens := itens || _exp_papp_item('vendas','v_valor','Pagantes com valor contratado', (t - x)::numeric / t, (t - x) || '/' || t,
-      _exp_papp_plural(x, 'pagante sem valor', 'pagantes sem valor'),'financeiro',null);
-  end if;
+  -- 01/12 (Bruno): o app não mostra valor → sem critério de valor contratado.
   if ativos > 0 then
     x := (f->>'pax_ficha_incompleta')::bigint;
     itens := itens || _exp_papp_item('vendas','v_ficha','Ficha do viajante completa', (ativos - x)::numeric / ativos, (ativos - x) || '/' || ativos,
@@ -324,11 +319,7 @@ begin
       itens := itens || _exp_papp_item('pos_viagem','o_checklist','Tarefas de pós-viagem concluídas', case when x = 0 then 1 else 0 end, x::text,
         _exp_papp_plural(x, 'tarefa de pós-viagem aberta', 'tarefas de pós-viagem abertas'),'checklist',null);
     end if;
-    if (f->>'pagantes')::int > 0 then
-      x := (f->>'pax_com_saldo')::bigint;
-      itens := itens || _exp_papp_item('pos_viagem','o_saldo','Saldos quitados', case when x = 0 then 1 else 0 end, x::text,
-        _exp_papp_plural(x, 'pagante com saldo em aberto', 'pagantes com saldo em aberto'),'financeiro',null);
-    end if;
+    -- 01/12: sem critério de saldo (o app não mostra valor).
   end if;
 
   -- Etapas: % = média ponderada dos itens; total = média das etapas que contam.

@@ -83,8 +83,9 @@ test("em viagem e pós-viagem passam a contar pelas datas", () => {
   const fim = calcularProntidaoApp(completa({ data_embarque: "2026-11-01", data_retorno: "2026-11-10", ck_pos_total: 4, ck_pos_pend: 0, pax_com_saldo: 2 }), HOJE);
   assert.equal(fim.fase, "concluida");
   const pos = fim.etapas.find((e) => e.id === "pos_viagem")!;
-  assert.equal(pos.pct, 50);
-  assert.equal(pos.itens.find((i) => i.id === "o_saldo")!.falta, "2 pagantes com saldo em aberto");
+  // 01/12: saldo não conta mais (o app não mostra valor) — só o checklist de pós-viagem.
+  assert.equal(pos.pct, 100);
+  assert.equal(pos.itens.find((i) => i.id === "o_saldo"), undefined);
 });
 
 test("total = média das etapas que contam", () => {
@@ -119,25 +120,26 @@ test("aceita números vindos como texto/nulos do jsonb", () => {
 });
 
 // ── Espelho do SQL: fatos reais (ensaio da 0441 em 01/12) → mesmo % que o plpgsql devolveu ──
+// 01/12: sem o critério de valor contratado (o app não mostra valor) — só a etapa Vendas mudou.
 const casosDoBanco: { f: Partial<FatosApp>; pct: number; etapas: string }[] = [
   { // TAI-G3-2026-11 (em viagem)
     f: { tipo: "expedicao", data_embarque: "2026-11-17", data_retorno: "2026-12-02", pax_planejados: 20, info: 11, avisos: 7, lideres: 2, quartos: 44, ck_total: 74,
       pagantes: 20, pax_ativos: 22, voos_grupo: 7, ck_atrasadas: 74, req_obrig_ok: 6, req_obrig_total: 64, pax_liberados: 22, pax_sem_grupo: 22, roteiro_total: 16,
       ck_semana_pend: 6, roteiro_dias_base: 16, pagantes_sem_valor: 20, pax_sem_emergencia: 4, roteiro_lider_dias: 16, pax_ficha_incompleta: 2, roteiro_dias_hospedagem: 12 },
-    pct: 71, etapas: "75 78 70 75 100 100 70 0 -" },
+    pct: 73, etapas: "75 98 70 75 100 100 70 0 -" },
   { // PAC-ITA-DANIELE (pacote)
     f: { tipo: "pacote", data_embarque: "2026-12-26", data_retorno: "2027-01-17", info: 10, avisos: 5, quartos: 6, pagantes: 4, pax_ativos: 4, voos_grupo: 5,
       pax_sem_grupo: 4, roteiro_total: 23, roteiro_dias_base: 23, pagantes_sem_valor: 4, pax_sem_emergencia: 4, pax_sem_requisitos: 4, pax_ficha_incompleta: 4, roteiro_dias_hospedagem: 20 },
-    pct: 58, etapas: "33 25 50 50 100 100 50 - -" },
+    pct: 60, etapas: "33 33 50 50 100 100 50 - -" },
   { // ISLNDI-FEV2027
     f: { tipo: "expedicao", data_embarque: "2027-02-13", data_retorno: "2027-02-23", pax_planejados: 17, tem_resp_op: true, quartos: 9, ck_total: 74, pagantes: 13,
       pax_ativos: 13, voos_grupo: 4, ck_atrasadas: 51, pax_liberados: 13, pax_sem_grupo: 13, roteiro_total: 11, ck_semana_pend: 6, pax_sem_quarto: 9,
       req_obrig_total: 39, roteiro_dias_base: 11, pagantes_sem_valor: 13, pax_sem_emergencia: 1, pax_ficha_incompleta: 1 },
-    pct: 69, etapas: "100 58 67 58 100 50 48 - -" },
+    pct: 71, etapas: "100 73 67 58 100 50 48 - -" },
   { // AMZ-2027-07
     f: { tipo: "expedicao", data_embarque: "2027-07-07", data_retorno: "2027-07-11", pax_planejados: 25, pagantes: 23, pax_ativos: 23, pax_liberados: 21, pax_sem_grupo: 23,
       roteiro_total: 5, pax_sem_quarto: 23, req_obrig_total: 63, roteiro_dias_base: 5, pagantes_sem_valor: 23, pax_sem_emergencia: 15, pax_sem_requisitos: 2, pax_ficha_incompleta: 7 },
-    pct: 41, etapas: "50 52 96 0 0 50 - - -" },
+    pct: 43, etapas: "50 65 96 0 0 50 - - -" },
   { // TAILND-NOV2027-G4 (vazia)
     f: { tipo: "expedicao", data_embarque: "2027-11-02", data_retorno: "2027-11-17", pax_planejados: 20, tem_resp_op: true },
     pct: 15, etapas: "75 0 - 0 0 0 - - -" },
