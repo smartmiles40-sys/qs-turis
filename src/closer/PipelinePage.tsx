@@ -254,22 +254,22 @@ export default function PipelinePage({ abrirId, onAbrirId, links }: {
                   </div>
                   <p className="text-[12px] mt-0.5" style={{ color: "var(--ink3)" }}>{brl(total)}</p>
                 </header>
-                <div className="px-2 pb-2 space-y-2 overflow-y-auto flex-1">
+                <div className="px-2 pb-2 space-y-2 overflow-y-auto overflow-x-hidden flex-1 min-w-0">
                   {itens.map((n) => {
                     const atrasada = n.proxima_acao_em && new Date(n.proxima_acao_em).getTime() < Date.now();
                     const fam = familias.get(n.id);
                     const pasta = fam && ehFamilia(fam) ? fam : null;
                     const aberta = pastaAberta.has(n.id);
                     return (
-                      <div key={n.id} className="rounded-lg" style={pasta ? { boxShadow: "3px 3px 0 0 var(--line)" } : undefined}>
+                      <div key={n.id} className="rounded-lg min-w-0" style={pasta ? { boxShadow: "3px 3px 0 0 var(--line)" } : undefined}>
                       <button draggable
                         onDragStart={(e) => { e.dataTransfer.setData("text/plain", n.id); setArrastando(n.id); }}
                         onDragEnd={() => setArrastando(null)}
                         onClick={() => onAbrirId(n.id)}
-                        className="w-full text-left rounded-lg p-2.5 rel-linha"
+                        className="w-full min-w-0 overflow-hidden text-left rounded-lg p-2.5 rel-linha"
                         style={{ background: "var(--card)", border: "1px solid var(--line)", opacity: arrastando === n.id ? 0.5 : 1 }}>
                         <p className="text-[13px] font-semibold truncate" style={{ color: "var(--ink)" }}>{nomeDoLead(n.lead)}</p>
-                        <p className="text-[12px] mt-0.5" style={{ color: "var(--ink2)" }}>
+                        <p className="text-[12px] mt-0.5 truncate" style={{ color: "var(--ink2)" }}>
                           {valorDe(n) ? brl(valorDe(n)) : "sem valor"}
                           {gestao && n.closer?.name ? <span style={{ color: "var(--ink3)" }}> · {n.closer.name.split(" ")[0]}</span> : null}
                         </p>
@@ -278,7 +278,8 @@ export default function PipelinePage({ abrirId, onAbrirId, links }: {
                             → {n.proxima_acao}{n.proxima_acao_em ? ` (${dataBr(n.proxima_acao_em)})` : ""}
                           </p>
                         )}
-                        <div className="flex flex-wrap gap-1 mt-1.5">
+                        {/* 02/12: as etiquetas quebram linha dentro do cartão (antes vazavam pra fora da coluna). */}
+                        <div className="flex flex-wrap gap-1 mt-1.5 min-w-0 [&>span]:whitespace-normal [&>span]:max-w-full [&>span]:break-words [&>span]:leading-snug">
                           {(() => { const s = seloDaVenda(n); return s ? <Etiqueta tom={s.tom}>{s.t}</Etiqueta> : null; })()}
                           {zumbis.has(n.id) && <Etiqueta tom="aviso">Reunião cancelada — reagende ou marque perdido</Etiqueta>}
                           {/* "Indo pro Bitrix" saiu (27/10): é automático, ninguém precisa ver. */}
@@ -292,8 +293,8 @@ export default function PipelinePage({ abrirId, onAbrirId, links }: {
                         // 0352: um contrato por pessoa → "contratos 2/4 assinados".
                         const rc = resumoContratosFamilia(pasta);
                         return (
-                          <div className="px-2.5 pb-2 -mt-1 rounded-b-lg" style={{ background: "var(--card)", border: "1px solid var(--line)", borderTop: "none" }}>
-                            <button type="button" aria-expanded={aberta} className="w-full text-left text-[12px] font-semibold pt-1.5 flex items-center gap-1.5"
+                          <div className="px-2.5 pb-2 -mt-1 rounded-b-lg overflow-hidden" style={{ background: "var(--card)", border: "1px solid var(--line)", borderTop: "none" }}>
+                            <button type="button" aria-expanded={aberta} className="w-full text-left text-[12px] font-semibold pt-1.5 flex items-start gap-1.5 break-words min-w-0"
                               style={{ color: "var(--rel-ink)" }}
                               onClick={() => setPastaAberta((s) => { const c = new Set(s); if (c.has(n.id)) c.delete(n.id); else c.add(n.id); return c; })}>
                               <span aria-hidden>{aberta ? "▾" : "▸"}</span> 👨‍👩‍👧 {r.texto}
