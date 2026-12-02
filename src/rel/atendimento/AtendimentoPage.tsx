@@ -44,6 +44,7 @@ import {
 } from "../lib/whatsapp";
 import { buscarClientes, formatarTelefone, type Cliente } from "../lib/clientes";
 import { clientesEmViagem, type EmViagem } from "../lib/viagens";
+import { contarGruposNovos } from "../lib/grupos";
 import { Aviso, Botao, Entrada, Etiqueta as EtiquetaUi, Modal } from "../ui";
 import BotaoWhatsApp from "../whatsapp/BotaoWhatsApp";
 import ModeloModal from "./ModeloModal";
@@ -158,7 +159,8 @@ const ESTRELA = <svg width="13" height="13" viewBox="0 0 24 24" fill="currentCol
 
 // 01/12 (Bruno): só o que o time usa — Tudo, Pendentes e No Financeiro.
 // "Em viagem" virou aba do topo. Etiquetas/listas seguem no menu da conversa.
-type Chip = "tudo" | "pendentes" | "no_fin";
+// 02/12 (Bruno): volta "Não lidas", com o número de conversas por ler.
+type Chip = "tudo" | "pendentes" | "nao_lidas" | "no_fin";
 
 /** Pendente = atendimento não concluído (0145). "Não conta no prazo" fica fora. */
 const pendente = (c: Conversa) => c.estado !== "resolvida" && !c.sem_sla;
@@ -181,9 +183,11 @@ function Lista({ setor, todas, busca, setBusca, buscaRef, conversas, selecionada
 }) {
   const doSetor = todas.filter((c) => !c.arquivada && (setor === "financeiro" || c.setor !== "financeiro"));
   const nPend = doSetor.filter(pendente).length;
+  const nNaoLidas = doSetor.filter(naoLida).length;
   const atrasadas = doSetor.filter(foraDoPrazo);
   const chips: [Chip, ReactNode][] = [
     ["tudo", "Tudo"], ["pendentes", <>Pendentes{nPend > 0 && <b>{nPend}</b>}</>],
+    ["nao_lidas", <>Não lidas{nNaoLidas > 0 && <BolinhaNaoLidas n={nNaoLidas} />}</>],
     ...(setor === "relacionamento" ? [["no_fin", "💰 No Financeiro"] as [Chip, ReactNode]] : []),
   ];
   const arqNaoLidas = arquivadas.filter(naoLida).length;
@@ -1251,20 +1255,36 @@ function Painel({ setor, extraCabecalho, id, meuId, meuNome, conversas, onVoltar
 
 export type VisaoAtendimento = "em_viagem" | "conversas" | "grupos" | "chamados";
 
-/** Abas do topo do Atendimento (01/12): Em viagem primeiro — prioridade de quem está fora. */
-export function AbasAtendimento({ visao, trocar, nViagem = 0, nEsperando = 0, direita }: {
+/** Bolinha verde do WhatsApp com quantas conversas estão por ler. */
+function BolinhaNaoLidas({ n }: { n: number }) {
+  return (
+    <span className="min-w-[18px] h-[18px] px-1 rounded-full text-[11px] font-bold tabular-nums inline-flex items-center justify-center"
+      style={{ background: "var(--wa-green, #25D366)", color: "#fff" }} aria-label={`${n} não ${n === 1 ? "lida" : "lidas"}`}>{n > 99 ? "99+" : n}</span>
+  );
+}
+
+/** Abas do topo do Atendimento (01/12): Em viagem primeiro — prioridade de quem está fora.
+ *  02/12: cada aba mostra também a bolinha verde das não lidas (Grupos conta sozinha). */
+export function AbasAtendimento({ visao, trocar, nViagem = 0, nEsperando = 0, lidasViagem = 0, lidasConversas = 0, direita }: {
   visao: VisaoAtendimento; trocar: (v: VisaoAtendimento) => void;
-  nViagem?: number; nEsperando?: number; direita?: ReactNode;
+  nViagem?: number; nEsperando?: number;
+  /** Conversas não lidas (sem contar as silenciadas). */
+  lidasViagem?: number; lidasConversas?: number;
+  direita?: ReactNode;
 }) {
-  const abas: [VisaoAtendimento, ReactNode, number][] = [
-    ["em_viagem", <><span aria-hidden>✈</span> Em viagem</>, nViagem],
-    ["conversas", "Conversas", nEsperando],
-    ["grupos", "Grupos", 0],
-    ["chamados", "Chamados", 0],
+  const [lidasGrupos, setLidasGrupos] = useState(0);
+  const contarGrupos = useCallback(() => { contarGruposNovos().then((r) => setLidasGrupos(r.grupos)).catch(() => undefined); }, []);
+  useEffect(() => { contarGrupos(); }, [contarGrupos]);
+  useRepetir(contarGrupos, 30_000);
+  const abas: [VisaoAtendimento, ReactNode, number, number][] = [
+    ["em_viagem", <><span aria-hidden>✈</span> Em viagem</>, nViagem, lidasViagem],
+    ["conversas", "Conversas", nEsperando, lidasConversas],
+    ["grupos", "Grupos", 0, lidasGrupos],
+    ["chamados", "Chamados", 0, 0],
   ];
   return (
     <div className="flex items-end gap-1 px-3 sm:px-4 h-11 border-b overflow-x-auto" style={{ borderColor: "var(--line)", background: "var(--card)" }} role="tablist" aria-label="Atendimento">
-      {abas.map(([v, r, n]) => (
+      {abas.map(([v, r, n, nl]) => (
         <button key={v} onClick={() => trocar(v)} role="tab" aria-selected={visao === v}
           className="h-11 px-3 text-[13px] font-semibold flex items-center gap-1.5 -mb-px transition-colors whitespace-nowrap"
           style={visao === v
@@ -1272,6 +1292,7 @@ export function AbasAtendimento({ visao, trocar, nViagem = 0, nEsperando = 0, di
             : { color: "var(--ink2)", borderBottom: "2px solid transparent" }}>
           {r}
           {n > 0 && <EtiquetaUi tom="aviso">{n}</EtiquetaUi>}
+          {nl > 0 && <BolinhaNaoLidas n={nl} />}
         </button>
       ))}
       {direita && <div className="ml-auto self-center">{direita}</div>}
@@ -1376,6 +1397,7 @@ export default function AtendimentoPage({ setor = "relacionamento", extraCabecal
       if (visao === "em_viagem" && !(c.cliente_id && emViagem.has(c.cliente_id))) return false;
       if (verArquivadas || chip === "tudo") return true;
       if (chip === "pendentes") return pendente(c);
+      if (chip === "nao_lidas") return naoLida(c);
       return true;
     });
     // Em viagem: quem está esperando resposta há mais tempo vem primeiro.
@@ -1472,8 +1494,12 @@ export default function AtendimentoPage({ setor = "relacionamento", extraCabecal
   const conversaAtual = conversas.find((c) => c.id === conversaId) || null;
 
   const nViagem = conversas.filter((c) => !c.arquivada && c.setor !== "financeiro" && c.cliente_id && emViagem.has(c.cliente_id) && pendente(c)).length;
+  // Não lidas pras abas: igual ao WhatsApp, silenciada não entra na conta.
+  const porLer = conversas.filter((c) => !c.arquivada && !c.silenciada && c.setor !== "financeiro" && naoLida(c));
+  const lidasConversas = porLer.length;
+  const lidasViagem = porLer.filter((c) => c.cliente_id && emViagem.has(c.cliente_id)).length;
   const abas = setor === "financeiro" ? null : (
-    <AbasAtendimento visao={visao} trocar={trocarVisao} nViagem={nViagem} nEsperando={esperando}
+    <AbasAtendimento visao={visao} trocar={trocarVisao} nViagem={nViagem} nEsperando={esperando} lidasViagem={lidasViagem} lidasConversas={lidasConversas}
       direita={onAbrirWhatsApp ? <BotaoWhatsApp abrir={onAbrirWhatsApp} /> : undefined} />
   );
 
