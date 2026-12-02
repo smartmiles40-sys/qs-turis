@@ -34,6 +34,7 @@ import FichaFechamentoResumo from "./FichaFechamentoResumo";
 import ContratoBloco from "./ContratoBloco";
 import PagamentoBloco from "./PagamentoBloco";
 import AvisoBitrix from "./AvisoBitrix";
+import { TIPOS_DE_VENDA } from "@/components/sdr/agenda/DesfechoVenda";
 // 28/10 (0214): a venda do closer usa a tela única de venda (src/venda/SubirVenda.tsx).
 import SubirVenda from "@/venda/SubirVenda";
 import { ListaPropostasAnexadas } from "@/venda/PropostasAnexadas";
@@ -90,7 +91,7 @@ export default function NegocioPainel({ id, onVoltar, links }: { id: string; onV
   const [msgs, setMsgs] = useState<Mensagem[]>([]);
   const [sols, setSols] = useState<Solicitacao[]>([]);
   const [eventos, setEventos] = useState<EventoNegocio[]>([]);
-  const [prox, setProx] = useState({ acao: "", em: "", valor: "" });
+  const [prox, setProx] = useState({ acao: "", em: "", valor: "", tipo: "" });
   const [fichaAberta, setFichaAberta] = useState(false);
   // 0207: venda por itens + pré-venda
   const [itensVenda, setItensVenda] = useState<ItemVenda[]>([]);
@@ -123,6 +124,7 @@ export default function NegocioPainel({ id, onVoltar, links }: { id: string; onV
         acao: neg.proxima_acao ?? "",
         em: neg.proxima_acao_em ? new Date(neg.proxima_acao_em).toLocaleString("sv-SE", { timeZone: "America/Sao_Paulo" }).slice(0, 16).replace(" ", "T") : "",
         valor: neg.valor_previsto != null ? String(neg.valor_previsto) : "",
+        tipo: neg.tipo_venda ?? "",
       });
       const lead = neg.lead_id;
       const { data: s } = await supabase.from("qs_solicitacoes").select("id, numero, titulo, status, para_setor, criado_em").eq("lead_id", lead).order("criado_em", { ascending: false }).limit(20);
@@ -419,6 +421,14 @@ export default function NegocioPainel({ id, onVoltar, links }: { id: string; onV
               {!n.proxima_acao_em && <Etiqueta tom="aviso">Sem data</Etiqueta>}
             </div>
             <Campo rotulo="O que vou fazer"><Entrada value={prox.acao} onChange={(e) => setProx({ ...prox, acao: e.target.value })} placeholder="Ex.: ligar para apresentar as duas expedições" /></Campo>
+            {/* 0450: forecast. Entrou querendo aéreo e saiu pacote? É aqui que o closer muda. */}
+            <Campo rotulo="O que o cliente quer (tipo de venda)">
+              <select className="rel-input" value={prox.tipo} onChange={(e) => setProx({ ...prox, tipo: e.target.value })}
+                style={!prox.tipo ? { borderColor: "var(--warn-line)" } : undefined}>
+                <option value="">Escolha…</option>
+                {TIPOS_DE_VENDA.map((t) => <option key={t.id} value={t.id}>{t.nome}</option>)}
+              </select>
+            </Campo>
             <div className="grid grid-cols-2 gap-2.5">
               <Campo rotulo="Quando"><Entrada type="datetime-local" value={prox.em} onChange={(e) => setProx({ ...prox, em: e.target.value })} /></Campo>
               <Campo rotulo="Valor previsto (R$)"><Entrada type="number" min={0} step="0.01" value={prox.valor} onChange={(e) => setProx({ ...prox, valor: e.target.value })} /></Campo>
@@ -427,6 +437,7 @@ export default function NegocioPainel({ id, onVoltar, links }: { id: string; onV
               proxima_acao: prox.acao,
               proxima_acao_em: prox.em ? new Date(`${prox.em}:00-03:00`).toISOString() : null,
               valor_previsto: prox.valor ? Number(prox.valor) : null,
+              ...(prox.tipo !== (n.tipo_venda ?? "") ? { tipo_venda: prox.tipo || null } : {}),
             }), "Salvo.")}>Salvar e lembrar</Botao>
             <p className="text-[12px]" style={{ color: "var(--ink3)" }}>
               A etapa anda sozinha com a reunião (reagendou, no-show, realizada) e com a proposta enviada. Desde {dataBr(n.etapa_em)} em {NOME_ETAPA[n.etapa]}.

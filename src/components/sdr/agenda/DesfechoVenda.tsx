@@ -7,14 +7,17 @@
 // que ser a mesma nos dois. Duplicar o formulário foi como o QS já perdeu campo
 // antes: um lado ganha um ajuste, o outro fica pra trás em silêncio.
 //
-// Os dois campos são OPCIONAIS de propósito: reunião sem valor definido não pode
-// impedir o closer de registrar que ela aconteceu. O que estiver em branco
-// simplesmente não é enviado — e o servidor descarta vazio pra nunca APAGAR um
+// 02/12 (0450): na REALIZADA os dois são OBRIGATÓRIOS — "tudo que entra em
+// reunião vira forecast". Vêm preenchidos sozinhos: o tipo pelo que o SDR
+// agendou (expedição/pacote) e o valor pelo preço da call da expedição. O
+// closer só confirma — ou muda (entrou querendo aéreo, saiu pacote). No
+// no-show continuam opcionais. Vazio não é enviado: o servidor nunca APAGA um
 // valor que já esteja no card do Bitrix.
 // -----------------------------------------------------------------------------
 
 import { useEffect, useState } from "react";
 import { getSetting } from "@/lib/qsSettings";
+import { supabase } from "@/lib/supabase";
 import type { MeetingSal } from "@/components/sdr/types";
 
 /** "Tipo de venda" do card do Bitrix (campo UF_CRM_1743296167520), lido do
@@ -71,6 +74,8 @@ export interface DesfechoVendaProps {
    * true — ver `perguntarSal` abaixo.
    */
   pedirSal?: boolean;
+  /** 0450: a reunião — de onde sai o forecast pré-preenchido. */
+  reuniao?: { venda_tipo?: string | null; venda_valor?: number | null; produto?: string | null; expedicao_id?: string | null };
   onVoltar: () => void;
   onConfirmar: (venda: {
     valor: number | null;
@@ -79,9 +84,33 @@ export interface DesfechoVendaProps {
   }) => void;
 }
 
-export default function DesfechoVenda({ tipo, busy = false, pedirSal = true, onVoltar, onConfirmar }: DesfechoVendaProps) {
-  const [valor, setValor] = useState("");
-  const [tipoVenda, setTipoVenda] = useState("");
+/** Tipo que a reunião indica (mesma regra do banco, qs_tipo_venda_da_reuniao). */
+export function tipoDaReuniao(r: DesfechoVendaProps["reuniao"]): string {
+  if (!r) return "";
+  if (r.venda_tipo) return r.venda_tipo;
+  if (r.produto === "expedicao" || r.expedicao_id) return "69";
+  if (r.produto === "pacote") return "67";
+  return "";
+}
+
+const valorBr = (n: number) => n.toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
+export default function DesfechoVenda({ tipo, busy = false, pedirSal = true, reuniao, onVoltar, onConfirmar }: DesfechoVendaProps) {
+  const [valor, setValor] = useState(reuniao?.venda_valor ? valorBr(Number(reuniao.venda_valor)) : "");
+  const [tipoVenda, setTipoVenda] = useState(tipoDaReuniao(reuniao));
+  const [valorAuto, setValorAuto] = useState(false);
+
+  // Expedição escolhida e sem valor ainda → o preço da call entra sozinho.
+  const expedicaoId = reuniao?.expedicao_id ?? null;
+  useEffect(() => {
+    if (!expedicaoId || reuniao?.venda_valor) return;
+    let vivo = true;
+    void supabase.rpc("qs_preco_expedicao", { p_id: expedicaoId }).then(({ data }) => {
+      const n = Number(data);
+      if (vivo && n > 0) { setValor((v) => v || valorBr(n)); setValorAuto(true); }
+    });
+    return () => { vivo = false; };
+  }, [expedicaoId, reuniao?.venda_valor]);
   const [sal, setSal] = useState<MeetingSal | null>(null);
   const [motivo, setMotivo] = useState("");
   const [motivos, setMotivos] = useState<string[]>(MOTIVOS_PADRAO);
@@ -107,18 +136,24 @@ export default function DesfechoVenda({ tipo, busy = false, pedirSal = true, onV
   // não sai. Recusado exige motivo: o banco recusa sem ele (0032), e sem motivo
   // ninguém consegue discutir a qualidade do lead depois.
   const salFalta = perguntarSal && (!sal || (sal === "recusado" && !motivo.trim()));
+  // 0450: realizada = forecast obrigatório (tipo + valor).
+  const forecastFalta = realizada && (!tipoVenda || !valorNumerico(valor));
+  const vaiPraNegociacao = tipoVenda === "69";
 
   return (
     <div className="rounded-lg border border-gray-200 p-3 space-y-2.5 text-left">
       <p className="text-sm font-semibold text-gray-800">
         {realizada ? "Reunião realizada" : "Cliente não compareceu"}
         <span className="font-normal text-gray-500">
-          {realizada ? " → vai para Em Negociação" : " → vai para No-Show"}
+          {realizada ? (vaiPraNegociacao ? " → vai para Em Negociação" : " → vai para Em cotação") : " → vai para No-Show"}
         </span>
       </p>
 
       <label className="block">
-        <span className="text-xs font-semibold text-gray-600">Valor da proposta</span>
+        <span className="text-xs font-semibold text-gray-600">
+          Valor previsto{realizada && <span className="font-normal text-gray-500"> · obrigatório</span>}
+          {valorAuto && <span className="font-normal text-emerald-700"> · preço da expedição (por pessoa) — ajuste se for mais gente</span>}
+        </span>
         <div className="mt-1 flex items-center gap-1.5">
           <span className="text-sm text-gray-500">R$</span>
           <input
@@ -132,13 +167,15 @@ export default function DesfechoVenda({ tipo, busy = false, pedirSal = true, onV
       </label>
 
       <label className="block">
-        <span className="text-xs font-semibold text-gray-600">Tipo da venda</span>
+        <span className="text-xs font-semibold text-gray-600">
+          O que o cliente quer{realizada && <span className="font-normal text-gray-500"> · obrigatório — mude se ele trocou (ex.: aéreo → pacote)</span>}
+        </span>
         <select
           value={tipoVenda}
           onChange={(e) => setTipoVenda(e.target.value)}
           className="mt-1 w-full rounded-lg border border-gray-300 px-2.5 py-1.5 text-sm outline-none focus:border-blue-400"
         >
-          <option value="">Não informar</option>
+          <option value="">{realizada ? "Escolha…" : "Não informar"}</option>
           {TIPOS_DE_VENDA.map((t) => (
             <option key={t.id} value={t.id}>{t.nome}</option>
           ))}
@@ -203,7 +240,7 @@ export default function DesfechoVenda({ tipo, busy = false, pedirSal = true, onV
             tipoVenda: tipoVenda || null,
             sal: perguntarSal && sal ? { valor: sal, motivo: sal === "recusado" ? motivo.trim() : null } : null,
           })}
-          disabled={busy || salFalta}
+          disabled={busy || salFalta || forecastFalta}
           className={`py-2 rounded-lg text-white text-sm font-semibold disabled:opacity-50 ${
             realizada ? "bg-green-600 hover:bg-green-700" : "bg-red-600 hover:bg-red-700"
           }`}

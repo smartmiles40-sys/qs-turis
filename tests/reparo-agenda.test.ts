@@ -79,7 +79,7 @@ test("desfecho: mesmos eventos da tela (nota + reuniao-campos)", () => {
   assert.match(nota.body, /05\/11\/2026.*15:00.*foi REALIZADA no QS\. SAL: ACEITO\./);
   assert.deepEqual({ ...campos }, {
     event: "reuniao-campos", lead_id: "L", desfecho: "realizada", data: "2026-11-05",
-    valor: 1000, tipo_venda: "Expedições", sal: "aceito", motivo: undefined,
+    valor: 1000, tipo_venda: "Expedições", expedicao: false, sal: "aceito", motivo: undefined,
   });
   const d = R.montarDesfecho({ id: "m2", lead_id: "L", status: "desistencia", scheduled_at: "2026-11-05T18:00:00Z", desistencia_motivo: "" });
   assert.equal(d.campos.motivo, "não informado (desistência registrada no QS antes de 22/09)");

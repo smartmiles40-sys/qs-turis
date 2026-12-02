@@ -135,3 +135,17 @@ test("responsável trocado → ASSIGNED_BY_ID só quando difere", () => {
   const sem = P.planejarEspelho({ n, deal: deal("UC_YGG9JY", "0", { ASSIGNED_BY_ID: "23" }), lista: C1 });
   assert.deepEqual(sem.fields, {});
 });
+
+test("0450: forecast do cartão vai pro Bitrix (valor + tipo; closer trocou aéreo → pacote)", () => {
+  const p = P.planejarEspelho({
+    n: cartao("em_cotacao", { valor_previsto: 25000, tipo_venda: "67" }),
+    deal: deal("UC_3I8BDW", "0", { UF_CRM_1743296167520: "71" }), lista: C1,
+  });
+  assert.equal(p.ok, true);
+  assert.deepEqual(p.fields, { OPPORTUNITY: 25000, CURRENCY_ID: "BRL", UF_CRM_1743296167520: "67" });
+  const igual = P.planejarEspelho({
+    n: cartao("em_cotacao", { valor_previsto: 25000, tipo_venda: "67" }),
+    deal: deal("UC_3I8BDW", "0", { OPPORTUNITY: "25000", UF_CRM_1743296167520: "67" }), lista: C1,
+  });
+  assert.deepEqual(igual.fields, {});
+});

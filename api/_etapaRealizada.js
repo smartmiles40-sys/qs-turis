@@ -9,7 +9,8 @@ export const TIPO_VENDA_EXPEDICAO = '69';
 
 /** A reunião é de expedição? Aceita a linha de qs_meetings (ou parte dela). */
 export function reuniaoEhExpedicao(m = {}) {
-  return String(m.produto ?? '') === 'expedicao'
-    || !!m.expedicao_id
-    || String(m.venda_tipo ?? '') === TIPO_VENDA_EXPEDICAO;
+  // 0450: o tipo que o closer marcou no desfecho manda (cliente trocou de produto).
+  const tipo = String(m.venda_tipo ?? '').trim();
+  if (tipo) return tipo === TIPO_VENDA_EXPEDICAO;
+  return String(m.produto ?? '') === 'expedicao' || !!m.expedicao_id;
 }

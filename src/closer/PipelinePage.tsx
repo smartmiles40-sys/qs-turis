@@ -21,7 +21,8 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { supabase } from "@/lib/supabase";
 import { useQsAuth, coordena } from "@/contexts/QsAuthContext";
 import { Aviso, Botao, Etiqueta, Modal, Vazio } from "@/rel/ui";
-import { ETAPAS, ETAPAS_COM_MOTIVO, ETAPAS_FINAIS, NOME_ETAPA, bancoSemPipelineV2, brl, dataBr, emPreVenda, espelharNoBitrix, listarNegocios, moverNegocio, nomeDoLead, seloDaVenda, trazerDoBitrix, useConfigDaArea, type Etapa, type Negocio } from "./lib";
+import { TIPOS_DE_VENDA, valorNumerico } from "@/components/sdr/agenda/DesfechoVenda";
+import { ETAPAS, ETAPAS_COM_FORECAST, ETAPAS_COM_MOTIVO, forecastCompleto, salvarNegocio, ETAPAS_FINAIS, NOME_ETAPA, bancoSemPipelineV2, brl, dataBr, emPreVenda, espelharNoBitrix, listarNegocios, moverNegocio, nomeDoLead, seloDaVenda, trazerDoBitrix, useConfigDaArea, type Etapa, type Negocio } from "./lib";
 import NegocioPainel, { type LinksDoPainel } from "./NegocioPainel";
 import { familiasDosNegocios } from "@/venda/familia";
 import { ativas, ehFamilia, linhaCurta, resumoContratosFamilia, resumoFamilia, type FamiliaDaVenda } from "@/venda/familiaRegras";
@@ -51,6 +52,8 @@ export default function PipelinePage({ abrirId, onAbrirId, links }: {
   const [busca, setBusca] = useState("");
   const [arrastando, setArrastando] = useState<string | null>(null);
   const [perdendo, setPerdendo] = useState<{ id: string; etapa: Etapa; motivo: string } | null>(null);
+  // 0450: mover pra Em cotação/Em negociação sem forecast → pede tipo + valor antes.
+  const [completando, setCompletando] = useState<{ id: string; etapa: Etapa; tipo: string; valor: string; ocupado?: boolean; erro?: string } | null>(null);
   const [trazendo, setTrazendo] = useState<{ dealId: string; closerId?: string; ocupado: boolean; erro: string | null } | null>(null);
   const [aviso, setAviso] = useState<string | null>(null);
   const config = useConfigDaArea();
@@ -174,6 +177,10 @@ export default function PipelinePage({ abrirId, onAbrirId, links }: {
       return;
     }
     if (ETAPAS_COM_MOTIVO.includes(etapa)) { setPerdendo({ id, etapa, motivo: "" }); return; }
+    if (ETAPAS_COM_FORECAST.includes(etapa) && !forecastCompleto(n)) {
+      setCompletando({ id, etapa, tipo: n.tipo_venda ?? "", valor: n.valor_previsto ? String(n.valor_previsto).replace(".", ",") : "" });
+      return;
+    }
     void mover(id, etapa);
   }
 
@@ -282,6 +289,7 @@ export default function PipelinePage({ abrirId, onAbrirId, links }: {
                         <div className="flex flex-wrap gap-1 mt-1.5 min-w-0 [&>span]:whitespace-normal [&>span]:max-w-full [&>span]:break-words [&>span]:leading-snug">
                           {(() => { const s = seloDaVenda(n); return s ? <Etiqueta tom={s.tom}>{s.t}</Etiqueta> : null; })()}
                           {zumbis.has(n.id) && <Etiqueta tom="aviso">Reunião cancelada — reagende ou marque perdido</Etiqueta>}
+                          {ETAPAS_COM_FORECAST.includes(n.etapa) && !forecastCompleto(n) && <Etiqueta tom="aviso">Falta tipo/valor</Etiqueta>}
                           {/* "Indo pro Bitrix" saiu (27/10): é automático, ninguém precisa ver. */}
                           {n.bitrix_status === "erro" && <Etiqueta tom="erro">Bitrix não atualizou</Etiqueta>}
                           {n.bitrix_status === "sem_card" && <Etiqueta>Sem card no Bitrix</Etiqueta>}
@@ -336,6 +344,36 @@ export default function PipelinePage({ abrirId, onAbrirId, links }: {
         </>}>
         <label className="block text-[13px] font-semibold mb-1" style={{ color: "var(--ink2)" }} htmlFor="motivo-perda">{perdendo?.etapa === "venda_cancelada" ? "Por que a venda foi cancelada?" : "Por que não fechou?"}</label>
         <textarea id="motivo-perda" className="rel-input" rows={3} value={perdendo?.motivo ?? ""} onChange={(e) => perdendo && setPerdendo({ ...perdendo, motivo: e.target.value })} />
+      </Modal>
+
+      <Modal aberto={!!completando} titulo={`Antes de ir para ${completando ? NOME_ETAPA[completando.etapa] : ""}`} onFechar={() => setCompletando(null)}
+        rodape={<>
+          <Botao variante="fantasma" onClick={() => setCompletando(null)}>Cancelar</Botao>
+          <Botao variante="primario" disabled={!completando?.tipo || !valorNumerico(completando?.valor ?? "") || completando?.ocupado} onClick={async () => {
+            if (!completando) return;
+            const { id, etapa, tipo, valor } = completando;
+            setCompletando({ ...completando, ocupado: true, erro: undefined });
+            try {
+              await salvarNegocio(id, { tipo_venda: tipo, valor_previsto: valorNumerico(valor) });
+              setCompletando(null);
+              await mover(id, etapa);
+            } catch (e) {
+              setCompletando((c) => (c ? { ...c, ocupado: false, erro: (e as Error).message } : c));
+            }
+          }}>{completando?.ocupado ? "Salvando…" : "Salvar e mover"}</Botao>
+        </>}>
+        <p className="text-[13px] mb-3" style={{ color: "var(--ink2)" }}>
+          Toda reunião vira forecast: o cartão precisa do <b>tipo de venda</b> e do <b>valor previsto</b> (igual ao Bitrix).
+        </p>
+        <label className="block text-[13px] font-semibold mb-1" style={{ color: "var(--ink2)" }} htmlFor="fc-tipo">O que o cliente quer</label>
+        <select id="fc-tipo" className="rel-input mb-3" value={completando?.tipo ?? ""} onChange={(e) => completando && setCompletando({ ...completando, tipo: e.target.value })}>
+          <option value="">Escolha…</option>
+          {TIPOS_DE_VENDA.map((t) => <option key={t.id} value={t.id}>{t.nome}</option>)}
+        </select>
+        <label className="block text-[13px] font-semibold mb-1" style={{ color: "var(--ink2)" }} htmlFor="fc-valor">Valor previsto (R$)</label>
+        <input id="fc-valor" className="rel-input" inputMode="decimal" placeholder="34.000,00" value={completando?.valor ?? ""}
+          onChange={(e) => completando && setCompletando({ ...completando, valor: e.target.value.replace(/[^d.,]/g, "") })} />
+        {completando?.erro && <div className="mt-3"><Aviso tom="erro">{completando.erro}</Aviso></div>}
       </Modal>
 
       <Modal aberto={!!trazendo} titulo="Trazer cliente do Bitrix" onFechar={() => setTrazendo(null)}

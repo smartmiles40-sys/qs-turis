@@ -465,6 +465,7 @@ export default function MeetingDetailModal({
                 busy={busy}
                 onVoltar={() => setFechando(null)}
                 pedirSal={(meeting.tipo ?? "primeira") !== "retomada"}
+                reuniao={meeting}
                 onConfirmar={(desfecho) => void mudarStatus(fechando, desfecho)}
               />
             )}

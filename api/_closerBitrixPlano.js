@@ -219,6 +219,13 @@ export function planejarEspelho({ n, deal, lista, listaComercial = null, porPess
     const atualTipo = String(Array.isArray(v) ? v[0] ?? '' : v ?? '');
     if (tipoPre && atualTipo !== tipoPre) fields[CAMPO_TIPO_VENDA] = tipoPre;
     else if (!tipoPre && tipoFicha && !atualTipo) fields[CAMPO_TIPO_VENDA] = tipoFicha;
+  } else {
+    // 0450: antes da venda o forecast do cartão manda (o closer muda o tipo no QS:
+    // entrou querendo aéreo, saiu pacote) — o card do Bitrix acompanha.
+    const tipoCartao = String(n.tipo_venda || '').replace(/\D/g, '');
+    const v = deal?.[CAMPO_TIPO_VENDA];
+    const atualTipo = String(Array.isArray(v) ? v[0] ?? '' : v ?? '');
+    if (tipoCartao && atualTipo !== tipoCartao) fields[CAMPO_TIPO_VENDA] = tipoCartao;
   }
   // Motivo (12/11): perdido → enum "Motivo de perda"; venda cancelada → texto da desistência.
   const motivo = String(n.motivo_perda || '').trim();

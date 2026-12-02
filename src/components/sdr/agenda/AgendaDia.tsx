@@ -1246,6 +1246,7 @@ function PainelReuniao({ reuniao, coluna, agora, onFechar, onStatus, onSal, onRe
                 tipo={fechando}
                 onVoltar={() => setFechando(null)}
                 pedirSal={(reuniao.tipo ?? "primeira") !== "retomada"}
+                reuniao={reuniao}
                 onConfirmar={(desfecho) => { setFechando(null); onStatus(fechando, desfecho); }}
               />
             </div>

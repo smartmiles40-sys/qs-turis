@@ -5,8 +5,8 @@
 -- realizada pra 'em_cotacao', enquanto o desfecho no Bitrix mandava o card pra
 -- "Em Negociação" — e o espelho do closer puxava de volta pra "Em cotação" em
 -- até 10 min. Agora as duas pontas usam a mesma regra (api/_etapaRealizada.js):
---   é expedição se produto = 'expedicao' OU tem expedicao_id OU venda_tipo = '69'
---   (opção "Expedições" do "Tipo de venda" no Bitrix).
+--   o "Tipo de venda" que o closer marcou no desfecho manda (69 = Expedições);
+--   sem ele, é expedição se produto = 'expedicao' OU tem expedicao_id (0450, 02/12).
 --
 -- REPLACE na definição VIGENTE de qs_meetings_cria_negocio, com conferência.
 -- -----------------------------------------------------------------------------
@@ -19,7 +19,8 @@ declare
     $a$when 'em_cotacao' then 'Reunião realizada.'$a$
   ];
   troca text[] := array[
-    $a$when new.status = 'realizada' and (new.produto::text = 'expedicao' or new.expedicao_id is not null or new.venda_tipo = '69') then 'em_negociacao'
+    $a$when new.status = 'realizada' and (case when nullif(trim(new.venda_tipo), '') is not null then trim(new.venda_tipo) = '69'
+                                     else (new.produto::text = 'expedicao' or new.expedicao_id is not null) end) then 'em_negociacao'
     when new.status = 'realizada' then 'em_cotacao'$a$,
     $a$case alvo when 'em_cotacao' then 'Reunião realizada — o cartão entrou no pipeline.'
                         when 'em_negociacao' then 'Reunião de expedição realizada — o cartão entrou no pipeline em Em negociação.'$a$,

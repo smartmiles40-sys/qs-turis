@@ -43,6 +43,10 @@ export const ETAPAS: { id: Etapa; rotulo: string; cor: string }[] = [
 ];
 /** Etapas que encerram o cartão (saem do quadro de abertos). */
 export const ETAPAS_FINAIS: Etapa[] = ["venda_realizada", "venda_cancelada", "perdido"];
+/** 0450: pedem o forecast (tipo de venda + valor) ao entrar — igual ao Bitrix. */
+export const ETAPAS_COM_FORECAST: Etapa[] = ["em_cotacao", "em_negociacao"];
+export const forecastCompleto = (n: Pick<Negocio, "tipo_venda" | "valor_previsto" | "pre_venda_valor">) =>
+  !!n.tipo_venda && Number(n.pre_venda_valor ?? n.valor_previsto ?? 0) > 0;
 /** Pedem motivo ao mover. */
 export const ETAPAS_COM_MOTIVO: Etapa[] = ["perdido", "venda_cancelada"];
 export const NOME_ETAPA = Object.fromEntries(ETAPAS.map((e) => [e.id, e.rotulo])) as Record<Etapa, string>;
@@ -55,6 +59,8 @@ export interface Negocio {
   etapa: Etapa;
   etapa_em: string;
   valor_previsto: number | null;
+  /** 0450: id do "Tipo de venda" do Bitrix (69 Expedições, 67 Pacotes…). Ausente em banco sem a 0450. */
+  tipo_venda?: string | null;
   proxima_acao: string | null;
   proxima_acao_em: string | null;
   motivo_perda: string | null;
@@ -144,6 +150,7 @@ export function erroAmigavel(e: unknown): string {
   const mapa: Record<string, string> = {
     "sem-permissao": "Você não pode mexer neste cartão (só o closer dono ou a gestão).",
     "motivo-obrigatorio": "Escreva o motivo.",
+    "forecast-incompleto": "Preencha o tipo de venda e o valor previsto do cartão antes (é o forecast — igual ao Bitrix).",
     "use-a-ficha-de-fechamento": "Pra ir pra Aguardando emissão, preencha a ficha de fechamento (é ela que consolida a venda).",
     "consolide-antes": "Antes, consolide a venda pela ficha de fechamento.",
     "ja-tem-cartao-aberto": "Este cliente já tem um cartão aberto no quadro.",
@@ -194,7 +201,7 @@ export async function moverNegocio(id: string, etapa: Etapa, motivo?: string) {
   const { error } = await supabase.rpc("closer_negocio_mover", { p_id: id, p_etapa: etapa, p_motivo: motivo ?? null });
   if (error) throw new Error(erroAmigavel(error));
 }
-export async function salvarNegocio(id: string, dados: { valor_previsto?: number | null; proxima_acao?: string; proxima_acao_em?: string | null }) {
+export async function salvarNegocio(id: string, dados: { valor_previsto?: number | null; tipo_venda?: string | null; proxima_acao?: string; proxima_acao_em?: string | null }) {
   const { error } = await supabase.rpc("closer_negocio_salvar", { p_id: id, p_dados: dados });
   if (error) throw new Error(erroAmigavel(error));
 }

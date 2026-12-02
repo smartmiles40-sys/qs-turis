@@ -1513,7 +1513,8 @@ async function enviarDesfecho(meeting: Meeting): Promise<MeetingResult> {
     valor: meeting.venda_valor ?? undefined,
     tipo_venda: meeting.venda_tipo || undefined,
     // 02/12: expedição realizada → "Em Negociação"; o resto → "Em cotação" (api/_etapaRealizada.js, 0448).
-    expedicao: meeting.produto === "expedicao" || !!meeting.expedicao_id || meeting.venda_tipo === "69",
+    // 0450: o tipo do desfecho manda (mesma regra de api/_etapaRealizada.js).
+    expedicao: meeting.venda_tipo ? meeting.venda_tipo === "69" : meeting.produto === "expedicao" || !!meeting.expedicao_id,
     sal: sal ?? undefined,
     motivo: motivo ?? undefined,
   });
