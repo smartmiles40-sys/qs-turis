@@ -80,7 +80,7 @@ export function ResumoRapido({ n, extras }: { n: Negocio; extras: ExtrasPerfil |
       <Kpi rotulo="Interesse" valor={interesse ?? "Não informado"} tom={interesse ? undefined : "apagado"}
         detalhe={extras?.reuniao?.titulo && interesse !== extras.reuniao.titulo ? `Reunião: ${extras.reuniao.titulo}` : undefined} />
       <Kpi rotulo="Valor previsto" valor={n.valor_previsto != null ? brl(n.valor_previsto) : "Ainda não definido"}
-        tom={n.valor_previsto != null ? undefined : "apagado"} detalhe={n.valor_previsto == null ? "Coloque em Próximo contato" : undefined} />
+        tom={n.valor_previsto != null ? undefined : "apagado"} detalhe={n.valor_previsto == null ? "Coloque em Informações da venda" : undefined} />
       <Kpi rotulo="Próximo contato" tom={!prox || atrasado ? "aviso" : undefined}
         valor={prox ? dataHoraBr(n.proxima_acao_em) : "Não marcado"}
         detalhe={!prox ? "Marque ao lado, em Próximo contato" : atrasado ? "Já passou — remarque" : n.proxima_acao || undefined} />

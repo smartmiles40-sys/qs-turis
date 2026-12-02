@@ -34,7 +34,7 @@ import FichaFechamentoResumo from "./FichaFechamentoResumo";
 import ContratoBloco from "./ContratoBloco";
 import PagamentoBloco from "./PagamentoBloco";
 import AvisoBitrix from "./AvisoBitrix";
-import { TIPOS_DE_VENDA } from "@/components/sdr/agenda/DesfechoVenda";
+import InfoDaVenda from "./InfoDaVenda";
 // 28/10 (0214): a venda do closer usa a tela única de venda (src/venda/SubirVenda.tsx).
 import SubirVenda from "@/venda/SubirVenda";
 import { ListaPropostasAnexadas } from "@/venda/PropostasAnexadas";
@@ -415,29 +415,21 @@ export default function NegocioPainel({ id, onVoltar, links }: { id: string; onV
 
         {/* ── Direita ── */}
         <div className="space-y-5 min-w-0">
+          {/* 0451: o closer vai juntando pax, valor, tipo, destino e datas sem fechar a venda (salva sozinho). */}
+          <InfoDaVenda n={n} travado={!!n.consolidada_em || ["perdido", "venda_cancelada", "venda_realizada"].includes(n.etapa)}
+            onSalvou={() => void carregarNegocio(n.id).then((x) => { if (x) setN((v) => (v ? { ...v, valor_previsto: x.valor_previsto, tipo_venda: x.tipo_venda, previa: x.previa, bitrix_status: x.bitrix_status } : x)); }).catch(() => {})} />
+
           <section className="rel-card p-4 flex flex-col gap-3" style={{ borderColor: !n.proxima_acao_em ? "var(--warn-line)" : undefined }}>
             <div className="flex items-center justify-between gap-2">
               <h2 className="text-[12px] font-semibold uppercase tracking-wider" style={{ color: "var(--ink)" }}>Próximo contato</h2>
               {!n.proxima_acao_em && <Etiqueta tom="aviso">Sem data</Etiqueta>}
             </div>
             <Campo rotulo="O que vou fazer"><Entrada value={prox.acao} onChange={(e) => setProx({ ...prox, acao: e.target.value })} placeholder="Ex.: ligar para apresentar as duas expedições" /></Campo>
-            {/* 0450: forecast. Entrou querendo aéreo e saiu pacote? É aqui que o closer muda. */}
-            <Campo rotulo="O que o cliente quer (tipo de venda)">
-              <select className="rel-input" value={prox.tipo} onChange={(e) => setProx({ ...prox, tipo: e.target.value })}
-                style={!prox.tipo ? { borderColor: "var(--warn-line)" } : undefined}>
-                <option value="">Escolha…</option>
-                {TIPOS_DE_VENDA.map((t) => <option key={t.id} value={t.id}>{t.nome}</option>)}
-              </select>
-            </Campo>
-            <div className="grid grid-cols-2 gap-2.5">
-              <Campo rotulo="Quando"><Entrada type="datetime-local" value={prox.em} onChange={(e) => setProx({ ...prox, em: e.target.value })} /></Campo>
-              <Campo rotulo="Valor previsto (R$)"><Entrada type="number" min={0} step="0.01" value={prox.valor} onChange={(e) => setProx({ ...prox, valor: e.target.value })} /></Campo>
-            </div>
+            {/* 02/12: tipo e valor saíram daqui → "Informações da venda" (acima), que salva sozinho. */}
+            <Campo rotulo="Quando"><Entrada type="datetime-local" value={prox.em} onChange={(e) => setProx({ ...prox, em: e.target.value })} /></Campo>
             <Botao variante="primario" disabled={ocupado} onClick={() => void rodar(() => salvarNegocio(n.id, {
               proxima_acao: prox.acao,
               proxima_acao_em: prox.em ? new Date(`${prox.em}:00-03:00`).toISOString() : null,
-              valor_previsto: prox.valor ? Number(prox.valor) : null,
-              ...(prox.tipo !== (n.tipo_venda ?? "") ? { tipo_venda: prox.tipo || null } : {}),
             }), "Salvo.")}>Salvar e lembrar</Botao>
             <p className="text-[12px]" style={{ color: "var(--ink3)" }}>
               A etapa anda sozinha com a reunião (reagendou, no-show, realizada) e com a proposta enviada. Desde {dataBr(n.etapa_em)} em {NOME_ETAPA[n.etapa]}.

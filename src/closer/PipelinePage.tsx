@@ -22,7 +22,7 @@ import { supabase } from "@/lib/supabase";
 import { useQsAuth, coordena } from "@/contexts/QsAuthContext";
 import { Aviso, Botao, Etiqueta, Modal, Vazio } from "@/rel/ui";
 import { TIPOS_DE_VENDA, valorNumerico } from "@/components/sdr/agenda/DesfechoVenda";
-import { ETAPAS, ETAPAS_COM_FORECAST, ETAPAS_COM_MOTIVO, forecastCompleto, salvarNegocio, ETAPAS_FINAIS, NOME_ETAPA, bancoSemPipelineV2, brl, dataBr, emPreVenda, espelharNoBitrix, listarNegocios, moverNegocio, nomeDoLead, seloDaVenda, trazerDoBitrix, useConfigDaArea, type Etapa, type Negocio } from "./lib";
+import { ETAPAS, ETAPAS_COM_FORECAST, ETAPAS_COM_MOTIVO, forecastCompleto, salvarNegocio, ETAPAS_FINAIS, NOME_ETAPA, paxDaPrevia, bancoSemPipelineV2, brl, dataBr, emPreVenda, espelharNoBitrix, listarNegocios, moverNegocio, nomeDoLead, seloDaVenda, trazerDoBitrix, useConfigDaArea, type Etapa, type Negocio } from "./lib";
 import NegocioPainel, { type LinksDoPainel } from "./NegocioPainel";
 import { familiasDosNegocios } from "@/venda/familia";
 import { ativas, ehFamilia, linhaCurta, resumoContratosFamilia, resumoFamilia, type FamiliaDaVenda } from "@/venda/familiaRegras";
@@ -278,6 +278,7 @@ export default function PipelinePage({ abrirId, onAbrirId, links }: {
                         <p className="text-[13px] font-semibold truncate" style={{ color: "var(--ink)" }}>{nomeDoLead(n.lead)}</p>
                         <p className="text-[12px] mt-0.5 truncate" style={{ color: "var(--ink2)" }}>
                           {valorDe(n) ? brl(valorDe(n)) : "sem valor"}
+                          {paxDaPrevia(n.previa) > 0 ? <span style={{ color: "var(--ink3)" }}> · {paxDaPrevia(n.previa)} pax</span> : null}
                           {gestao && n.closer?.name ? <span style={{ color: "var(--ink3)" }}> · {n.closer.name.split(" ")[0]}</span> : null}
                         </p>
                         {n.proxima_acao && (

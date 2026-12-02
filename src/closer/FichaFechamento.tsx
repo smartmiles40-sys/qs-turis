@@ -29,7 +29,7 @@ import { Aviso, Botao, Campo, Entrada, Modal } from "@/rel/ui";
 import { carregarProposta, tipoVendaBitrix, totaisDaOpcao, TIPOS, type TipoItem } from "@/propostas/lib";
 import { listarItensDaVenda, nomeSugerido } from "./vendaItens";
 import {
-  FORMAS_PAGAMENTO, SERVICOS, brl, consolidar, dataBr, espelharNoBitrix, hojeISO, nomeDoLead, responsaveisDoRel, somarMeses, vendaDoCartao,
+  FORMAS_PAGAMENTO, SERVICOS, brl, consolidar, dataBr, espelharNoBitrix, hojeISO, nomeDoLead, paxDaPrevia, responsaveisDoRel, somarMeses, vendaDoCartao,
   type Ficha, type FormaPagamento, type Negocio, type ParcelaFicha, type Servico,
 } from "./lib";
 import { planoBate, planoDaVenda, somaDoPlano, type PagamentoDaVenda } from "./planoDaVenda";
@@ -145,6 +145,12 @@ export default function FichaFechamento({ negocio, aberto, onFechar, onConsolida
       setDaVenda(false);
       setCarregando(false);
       if (negocio.ficha) return; // cartão antigo já fechado: o que está salvo
+      // 0451: o que o closer foi juntando em "Informações da venda" já entra (a proposta, se houver, manda por cima).
+      const pv = negocio.previa;
+      if (pv && vivo) {
+        const pax = paxDaPrevia(pv);
+        setF((x) => ({ ...x, destino: x.destino || pv.destino || "", data_ida: x.data_ida || pv.ida || "", data_volta: x.data_volta || pv.volta || "", qtd_passageiros: x.qtd_passageiros || (pax > 0 ? pax : null) }));
+      }
       // A proposta aprovada mais recente do cliente (direto no lead ou pela solicitação dele).
       const { data: sols } = await supabase.from("qs_solicitacoes").select("id").eq("lead_id", negocio.lead_id);
       const solIds = (sols ?? []).map((s) => s.id as string);
@@ -172,7 +178,7 @@ export default function FichaFechamento({ negocio, aberto, onFechar, onConsolida
       setDaProposta(`Puxado da proposta nº ${p.numero ?? ""} — opção "${op.titulo || "aprovada"}"${p.aprovada_nome ? `, aprovada por ${p.aprovada_nome}` : ""}.`);
     })().catch(() => { if (vivo) setCarregando(false); });
     return () => { vivo = false; };
-  }, [aberto, negocio.ficha, negocio.id, negocio.lead_id, negocio.valor_previsto]);
+  }, [aberto, negocio.ficha, negocio.id, negocio.lead_id, negocio.valor_previsto, negocio.previa]);
 
   const mudar = (p: Partial<Ficha>) => setF((x) => ({ ...x, ...p }));
   const mudarPlano = (p: Partial<Ficha["plano"]>) => setF((x) => ({ ...x, plano: { ...x.plano, ...p } }));

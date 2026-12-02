@@ -61,6 +61,8 @@ export interface Negocio {
   valor_previsto: number | null;
   /** 0450: id do "Tipo de venda" do Bitrix (69 Expedições, 67 Pacotes…). Ausente em banco sem a 0450. */
   tipo_venda?: string | null;
+  /** 0451: informações da venda que o closer vai juntando (pax, destino, datas, obs). */
+  previa?: Previa | null;
   proxima_acao: string | null;
   proxima_acao_em: string | null;
   motivo_perda: string | null;
@@ -203,6 +205,18 @@ export async function moverNegocio(id: string, etapa: Etapa, motivo?: string) {
 }
 export async function salvarNegocio(id: string, dados: { valor_previsto?: number | null; tipo_venda?: string | null; proxima_acao?: string; proxima_acao_em?: string | null }) {
   const { error } = await supabase.rpc("closer_negocio_salvar", { p_id: id, p_dados: dados });
+  if (error) throw new Error(erroAmigavel(error));
+}
+/** 0451: o que o closer vai sabendo da venda antes de fechar. Tudo opcional. */
+export interface Previa { adultos?: number; criancas?: number; bebes?: number; destino?: string; ida?: string; volta?: string; obs?: string }
+export const paxDaPrevia = (p?: Previa | null) => (p?.adultos ?? 0) + (p?.criancas ?? 0) + (p?.bebes ?? 0);
+/** 0451: salva aos poucos. valor/tipo só vão quando vierem (undefined = não mexe). */
+export async function salvarPrevia(id: string, previa: Previa, extra: { valor?: number | null; tipo?: string | null } = {}) {
+  const { error } = await supabase.rpc("closer_negocio_previa", {
+    p_id: id, p_previa: previa,
+    p_valor: extra.valor === undefined ? null : (extra.valor ?? ""),
+    p_tipo: extra.tipo === undefined ? null : (extra.tipo ?? ""),
+  });
   if (error) throw new Error(erroAmigavel(error));
 }
 export async function notaNoNegocio(id: string, texto: string) {
