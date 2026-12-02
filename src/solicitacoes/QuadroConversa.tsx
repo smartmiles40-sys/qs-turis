@@ -42,7 +42,7 @@ import {
 import { anexosPorEvento, podeApagarAnexo, tipoDePrevia, type AnexoSol } from "./anexos";
 import { apagarAnexo, listarAnexos, resumoDosAnexos, type ResumoAnexos } from "./anexosApi";
 import {
-  AnexosDaMensagem, BotaoClipe, FilaDeAnexos, GaleriaAnexos, IconeClipe, Visualizador, ZonaDeSoltar, useFilaDeAnexos, useLinks, useVisualizador,
+  AnexosDaAcao, AnexosDaMensagem, BotaoClipe, FilaDeAnexos, GaleriaAnexos, IconeClipe, Visualizador, ZonaDeSoltar, useFilaDeAnexos, useLinks, useVisualizador,
 } from "./AnexosTela";
 import "./quadro.css";
 
@@ -267,6 +267,8 @@ export function PainelConversa({ id, onFechar, onMudou, onVerTudo, links }: {
   const titulo = useRef<HTMLHeadingElement>(null);
   const tituloId = useId();
   const fila = useFilaDeAnexos();
+  // 02/12: documentos que vão JUNTO da ação (concluir, entregar, devolver, reabrir)
+  const filaAcao = useFilaDeAnexos();
   const vis = useVisualizador();
 
   const carregar = useCallback(async () => {
@@ -283,7 +285,7 @@ export function PainelConversa({ id, onFechar, onMudou, onVerTudo, links }: {
 
   useEffect(() => {
     setS(null); setEventos([]); setParticipantes([]); setAnexos([]); setTexto(""); setPedindo(null); setErro(null); nEventos.current = -1;
-    fila.limpar();
+    fila.limpar(); filaAcao.limpar();
     void carregar();
     definirPedidoEmFoco(id);
     const t = setInterval(() => { if (!document.hidden) void carregar(); }, 15_000);
@@ -304,6 +306,9 @@ export function PainelConversa({ id, onFechar, onMudou, onVerTudo, links }: {
       document.querySelector<HTMLElement>(`[data-sol="${id}"]`)?.focus();
     };
   }, [id]);
+
+  // Fechou o painel da ação sem enviar: os documentos dele saem da fila.
+  useEffect(() => { if (!pedindo) filaAcao.limpar(); }, [pedindo]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Esc fecha (sem ação aberta; o modal completo e o visualizador fecham primeiro)
   useEffect(() => {
@@ -337,6 +342,8 @@ export function PainelConversa({ id, onFechar, onMudou, onVerTudo, links }: {
 
   async function rodar(fn: () => Promise<void>) {
     setOcupado(true); setErro(null);
+    // Documentos do painel da ação sobem ANTES (ficam no andamento logo acima da ação).
+    if (pedindo && filaAcao.fila.length && !(await filaAcao.enviar(id, null))) { setOcupado(false); return; }
     try { await fn(); setPedindo(null); setTextoPedido(""); await carregar(); onMudou(); }
     catch (e) { setErro(e instanceof Error ? e.message : "Não deu certo."); }
     finally { setOcupado(false); }
@@ -470,10 +477,11 @@ export function PainelConversa({ id, onFechar, onMudou, onVerTudo, links }: {
             <div className="solq-pede">
               <label htmlFor={`solq-pede-${id}`}>{pedindo.titulo}</label>
               <textarea id={`solq-pede-${id}`} className="solq-ta" rows={3} autoFocus maxLength={4000} value={textoPedido}
-                onChange={(e) => setTextoPedido(e.target.value)} placeholder={pedindo.dica} />
+                onChange={(e) => setTextoPedido(e.target.value)} placeholder={pedindo.dica} onPaste={filaAcao.aoColar} />
+              <AnexosDaAcao api={filaAcao} disabled={ocupado} />
               <div className="solq-conv__acoes">
                 <button type="button" className="solq-btn solq-btn--pri" disabled={ocupado || !textoPedido.trim()} onClick={confirmarPedido}>{ocupado ? "Salvando…" : pedindo.botao}</button>
-                <button type="button" className="solq-btn" onClick={() => setPedindo(null)}>Voltar</button>
+                <button type="button" className="solq-btn" onClick={() => { setPedindo(null); filaAcao.limpar(); }}>Voltar</button>
               </div>
             </div>
           )}

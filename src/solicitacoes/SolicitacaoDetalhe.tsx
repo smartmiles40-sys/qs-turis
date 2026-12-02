@@ -56,7 +56,7 @@ import {
 import { clienteDo, tomDoPrazo, venceHoje, atrasada } from "./visao";
 import { anexosPorEvento, podeApagarAnexo, tipoDePrevia, type AnexoSol } from "./anexos";
 import { apagarAnexo, listarAnexos } from "./anexosApi";
-import { AnexosDaMensagem, BotaoClipe, FilaDeAnexos, GaleriaAnexos, Visualizador, ZonaDeSoltar, useFilaDeAnexos, useLinks, useVisualizador } from "./AnexosTela";
+import { AnexosDaAcao, AnexosDaMensagem, BotaoClipe, FilaDeAnexos, GaleriaAnexos, Visualizador, ZonaDeSoltar, useFilaDeAnexos, useLinks, useVisualizador } from "./AnexosTela";
 import "./solicitacoes.css";
 import "./quadro.css";
 
@@ -166,6 +166,8 @@ export default function SolicitacaoDetalhe({ id, onFechar, onMudou, links, nav }
   // 0316: anexos
   const [anexos, setAnexos] = useState<AnexoSol[]>([]);
   const fila = useFilaDeAnexos();
+  // 02/12: documentos que vão JUNTO da ação (concluir, entregar cotação, ajuste, reabrir…)
+  const filaAcao = useFilaDeAnexos();
   const vis = useVisualizador();
   const linksAnx = useLinks(anexos.filter((a) => tipoDePrevia(a) === "imagem").map((a) => a.miniatura ?? a.path));
   // 0158
@@ -188,7 +190,7 @@ export default function SolicitacaoDetalhe({ id, onFechar, onMudou, links, nav }
   }, [id]);
   useEffect(() => {
     setS(null); setEventos([]); setComentario(""); setPedindo(null); setPessoas(null); setMudandoPrazo(false); setAmarrando(false); setErro(null);
-    setAjustando(null); setDesfechando(null); setAnexos([]); fila.limpar();
+    setAjustando(null); setDesfechando(null); setAnexos([]); fila.limpar(); filaAcao.limpar();
     if (id) { void carregar(); void marcarVisto(id).then(onMudou); }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [id]);
@@ -241,6 +243,8 @@ export default function SolicitacaoDetalhe({ id, onFechar, onMudou, links, nav }
   const temPainel = !!(pedindo || pessoas !== null || ajustando || desfechando || amarrando || mudandoPrazo);
   const painelRef = useRef<(() => void) | null>(null);
   painelRef.current = temPainel ? () => { setPedindo(null); setPessoas(null); setAjustando(null); setDesfechando(null); setAmarrando(false); setMudandoPrazo(false); } : null;
+  // Fechou o painel da ação sem enviar: os documentos dele saem da fila.
+  useEffect(() => { if (!temPainel) filaAcao.limpar(); }, [temPainel]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { if (temPainel) painel.current?.scrollIntoView({ block: "nearest", behavior: "smooth" }); }, [temPainel]);
 
   /** Comentário (com ou sem arquivos). Com arquivos vira UMA mensagem (qs_sol_anexar). */
@@ -256,6 +260,8 @@ export default function SolicitacaoDetalhe({ id, onFechar, onMudou, links, nav }
   async function rodar(acao: AcaoSol, t?: string | null, extra?: string | null) {
     if (!s) return;
     setOcupado(true); setErro(null);
+    // Documentos anexados no painel da ação sobem ANTES (ficam no andamento logo acima da ação).
+    if (filaAcao.fila.length && !(await filaAcao.enviar(s.id, null))) { setOcupado(false); return; }
     try { await agir(s.id, acao, t, extra); setPedindo(null); setTexto(""); setComentario(""); setPessoas(null); setMudandoPrazo(false); setDesfechando(null); await carregar(); onMudou(); }
     catch (e) { setErro(e instanceof Error ? e.message : "Não deu certo."); }
     finally { setOcupado(false); }
@@ -300,6 +306,7 @@ export default function SolicitacaoDetalhe({ id, onFechar, onMudou, links, nav }
     if (falta) { setErro(falta); return; }
     if (!ajustando.f && !ajustando.sv && !ajustando.texto.trim()) { setErro("Escreva o que você ajustou ou respondeu."); return; }
     setOcupado(true); setErro(null);
+    if (filaAcao.fila.length && !(await filaAcao.enviar(s.id, null))) { setOcupado(false); return; }
     try {
       await ajustarSolicitacao(s.id, ajustando.f
         ? { titulo: tituloDaCotacao(ajustando.f), descricao: descricaoDaCotacao(ajustando.f), formulario: ajustando.f, prioridade: ajustando.prioridade, texto: ajustando.texto }
@@ -449,7 +456,9 @@ export default function SolicitacaoDetalhe({ id, onFechar, onMudou, links, nav }
                       {ajustando.p && <FormPagamentoCampos f={ajustando.p} onMudar={(p) => setAjustando({ ...ajustando, p })} />}
                       <textarea className="sol-ta" rows={2} maxLength={2000} value={ajustando.texto} onChange={(e) => setAjustando({ ...ajustando, texto: e.target.value })}
                         aria-label="Recado com os ajustes"
+                        onPaste={filaAcao.aoColar}
                         placeholder={ajustando.f ? "Recado pro Operações (opcional). Ex.: as crianças têm 4 e 9 anos." : "O que você ajustou ou respondeu"} />
+                      <AnexosDaAcao api={filaAcao} disabled={ocupado} />
                       <div className="sol-painel__bts">
                         <Btn variant="primary" disabled={ocupado} onClick={() => void enviarAjustes()}>{ocupado ? "Enviando…" : "Enviar ajustes"}</Btn>
                         <Btn variant="ghost" onClick={() => setAjustando(null)}>Voltar</Btn>
@@ -478,6 +487,7 @@ export default function SolicitacaoDetalhe({ id, onFechar, onMudou, links, nav }
                       )}
                       {desfechando.tipo && (
                         <>
+                          <AnexosDaAcao api={filaAcao} disabled={ocupado} />
                           <textarea className="sol-ta" rows={2} maxLength={2000} value={desfechando.texto} onChange={(e) => setDesfechando({ ...desfechando, texto: e.target.value })}
                             aria-label="Comentário do desfecho"
                             placeholder={desfechando.tipo === "fechou" ? "Comentário (opcional). Ex.: fechou a opção 2." : desfechando.motivo === "outro" ? "Conte o motivo" : "Detalhe (opcional). Ex.: achou R$ 3 mil mais barato em outro lugar."} />
@@ -512,7 +522,8 @@ export default function SolicitacaoDetalhe({ id, onFechar, onMudou, links, nav }
                   {pedindo && (
                     <>
                       <label className="sol-painel__t" htmlFor={`${tituloId}-txt`}>{pedindo.titulo}</label>
-                      <textarea id={`${tituloId}-txt`} className="sol-ta" rows={3} autoFocus value={texto} onChange={(e) => setTexto(e.target.value)} placeholder={pedindo.dica} maxLength={4000} />
+                      <textarea id={`${tituloId}-txt`} className="sol-ta" rows={3} autoFocus value={texto} onChange={(e) => setTexto(e.target.value)} placeholder={pedindo.dica} maxLength={4000} onPaste={filaAcao.aoColar} />
+                      <AnexosDaAcao api={filaAcao} disabled={ocupado} />
                       <div className="sol-painel__bts">
                         <Btn variant={pedindo.perigo ? "secondary" : pedindo.acao === "concluir" ? "positive" : "primary"} className={pedindo.perigo ? "sol-perigo" : undefined}
                           disabled={ocupado || (pedindo.obrigatorio && !texto.trim())}

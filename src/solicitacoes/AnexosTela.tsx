@@ -175,6 +175,24 @@ export function FilaDeAnexos({ api }: { api: FilaDeAnexosApi }) {
   );
 }
 
+/**
+ * 02/12: anexar DOCUMENTOS junto de uma ação (concluir, entregar cotação, pedir
+ * ajuste, responder o que falta, reabrir, desfecho). Usa uma fila própria —
+ * quem chama sobe a fila (api.enviar) ANTES de rodar a ação, então os arquivos
+ * ficam no andamento logo acima do "concluiu".
+ */
+export function AnexosDaAcao({ api, disabled }: { api: FilaDeAnexosApi; disabled?: boolean }) {
+  return (
+    <ZonaDeSoltar api={api} className="solq-vars">
+      <div className="flex items-center gap-2 flex-wrap">
+        <BotaoClipe api={api} disabled={disabled} className="solq-concl" rotulo="Anexar documentos" texto="Anexar documentos" />
+        <span style={{ fontSize: 12.5, color: "var(--ink3, #64748b)" }}>PDF, foto, planilha… arraste aqui ou cole um print (Ctrl+V)</span>
+      </div>
+      {(api.itens.length > 0 || api.erros.length > 0) && <div style={{ marginTop: 8 }}><FilaDeAnexos api={api} /></div>}
+    </ZonaDeSoltar>
+  );
+}
+
 /** Área que aceita arquivo arrastado (mostra "Solte para anexar"). */
 export function ZonaDeSoltar({ api, children, className, desligada }: { api: FilaDeAnexosApi; children: ReactNode; className?: string; desligada?: boolean }) {
   const [em, setEm] = useState(false);
