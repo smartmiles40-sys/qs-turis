@@ -28,6 +28,10 @@ import {
   DURACAO_PADRAO_MIN,
   type Slot,
   type JanelaAgendamento,
+  fetchReservaIds,
+  slotsDoTime,
+  escolherNoHorario,
+  type DadosDoTime,
 } from "@/lib/qs/closerAgenda";
 import type { CloserAvailability, CloserBlock, CloserConfig, Meeting, SdrUser } from "../types";
 import { WEEKDAY_SHORT, hhmm } from "@/lib/qs/calendarLayout";
@@ -61,6 +65,16 @@ interface SlotPickerProps {
    * ficou só pra não quebrar quem ainda passa; não faz mais nada.
    */
   allowManual?: boolean;
+  /**
+   * SDR NÃO ESCOLHE O ESPECIALISTA (Bruno, 02/12/2026).
+   *  - "automatico": agenda do TIME (livre = alguém livre), sem nomes; ao
+   *    clicar, o sistema já decide quem leva (escolherNoHorario) e devolve no
+   *    `value` — quem grava ainda reconfere com escolherEspecialista.
+   *  - "oculto": REMARCAR pelo SDR — continua com o mesmo especialista
+   *    (initialCloserId), só que sem chips e sem o nome na tela.
+   *  - omitido: como sempre (gestor e closer escolhem).
+   */
+  modoEspecialista?: "automatico" | "oculto";
 }
 
 export default function SlotPicker({
@@ -69,7 +83,12 @@ export default function SlotPicker({
   ignoreMeetingId,
   initialCloserId,
   initialDate,
+  modoEspecialista,
 }: SlotPickerProps) {
+  const automatico = modoEspecialista === "automatico";
+  const semNome = !!modoEspecialista;
+  const [reserva, setReserva] = useState<Set<string>>(new Set());
+  const [semLivre, setSemLivre] = useState(false);
   const [closers, setClosers] = useState<SdrUser[]>([]);
   const [configs, setConfigs] = useState<CloserConfig[]>([]);
   const [availability, setAvailability] = useState<CloserAvailability[]>([]);
@@ -99,16 +118,19 @@ export default function SlotPicker({
       setLoading(true);
       const from = startOfDay(new Date());
       const to = addDays(from, HORIZON_DAYS);
-      const [c, cfg, av, bl, mt, jan] = await Promise.all([
+      const [c, cfg, av, bl, mt, jan, res] = await Promise.all([
         fetchClosers(),
         fetchCloserConfigs(),
         fetchAvailability(),
         fetchBlocks(from, to),
         fetchMeetingsInRange(from, to),
         loadJanelaAgendamento(),
+        automatico ? fetchReservaIds() : Promise.resolve(new Set<string>()),
       ]);
       if (!alive) return;
-      setClosers(c);
+      // No automático só entra quem está no rodízio (ativo + aceitando agendamento).
+      setClosers(automatico ? c.filter((x) => configFor(x.id, cfg).is_bookable) : c);
+      setReserva(res);
       setConfigs(cfg);
       setAvailability(av);
       setBlocks(bl);
@@ -135,10 +157,17 @@ export default function SlotPicker({
     [closerId, config, availability, blocks, meetings]
   );
 
+  // A agenda do time inteira (modo automático).
+  const dadosDoTime: DadosDoTime | null = useMemo(
+    () => (automatico ? { closers, configs, availability, blocks, meetings, reserva } : null),
+    [automatico, closers, configs, availability, blocks, meetings, reserva]
+  );
+
   const slots: Slot[] = useMemo(() => {
+    if (dadosDoTime) return slotsDoTime(dadosDoTime, day, { ignoreMeetingId, janela, duracaoMin });
     if (!slotInput) return [];
     return computeDaySlots(slotInput, day, { ignoreMeetingId, janela, duracaoMin });
-  }, [slotInput, day, ignoreMeetingId, janela, duracaoMin]);
+  }, [dadosDoTime, slotInput, day, ignoreMeetingId, janela, duracaoMin]);
 
   const stripDays = useMemo(
     () => Array.from({ length: STRIP_DAYS }, (_, i) => addDays(stripStart, i)),
@@ -169,7 +198,7 @@ export default function SlotPicker({
   // Trocar a duração pode invalidar o horário já escolhido. Mantém a escolha
   // quando ela ainda cabe (só atualiza os minutos) e descarta quando não cabe.
   useEffect(() => {
-    if (!value || value.closerId !== closerId) return;
+    if (!value || (!automatico && value.closerId !== closerId)) return;
     if (naoCabe.has(value.start.getTime())) {
       onChange(null);
       return;
@@ -180,15 +209,37 @@ export default function SlotPicker({
 
   /** Livres por dia da régua — é o que faz o SDR ver "quarta tá cheia" sem clicar. */
   const freeByDay = useMemo(() => {
-    if (!slotInput) return new Map<number, number>();
     const map = new Map<number, number>();
+    if (dadosDoTime) {
+      for (const d of stripDays) {
+        map.set(d.getTime(), slotsDoTime(dadosDoTime, d, { ignoreMeetingId, janela, duracaoMin }).filter((s) => s.available).length);
+      }
+      return map;
+    }
+    if (!slotInput) return map;
     for (const d of stripDays) {
       map.set(d.getTime(), countFreeSlots(slotInput, d, { ignoreMeetingId, janela, duracaoMin }));
     }
     return map;
-  }, [slotInput, stripDays, ignoreMeetingId, janela, duracaoMin]);
+  }, [dadosDoTime, slotInput, stripDays, ignoreMeetingId, janela, duracaoMin]);
+
+  /** Modo automático: o sistema decide quem leva este horário. */
+  function escolherAuto(start: Date) {
+    if (!dadosDoTime) return;
+    const v = escolherNoHorario(dadosDoTime, start, duracaoMin, { ignoreMeetingId });
+    setSemLivre(!v);
+    if (!v) { onChange(null); return; }
+    onChange({
+      closerId: v.id,
+      closerName: v.name,
+      start,
+      durationMin: duracaoMin,
+      link: configFor(v.id, configs).default_link,
+    });
+  }
 
   function pick(slot: Slot) {
+    if (automatico) { escolherAuto(slot.start); return; }
     if (!selectedCloser || !config) return;
     onChange({
       closerId: selectedCloser.id,
@@ -201,10 +252,12 @@ export default function SlotPicker({
 
   function pickManual(hm: string) {
     setManualTime(hm);
-    if (!selectedCloser || !config || !/^\d{2}:\d{2}$/.test(hm)) return;
+    if (!/^\d{2}:\d{2}$/.test(hm)) return;
     const [h, m] = hm.split(":").map(Number);
     const start = new Date(day);
     start.setHours(h, m, 0, 0);
+    if (automatico) { escolherAuto(start); return; }
+    if (!selectedCloser || !config) return;
     onChange({
       closerId: selectedCloser.id,
       closerName: selectedCloser.name,
@@ -225,7 +278,7 @@ export default function SlotPicker({
   }
 
   if (loading) {
-    return <p className="text-sm text-gray-400 py-6 text-center">Carregando a agenda dos closers…</p>;
+    return <p className="text-sm text-gray-400 py-6 text-center">Carregando a agenda {semNome ? "do time" : "dos closers"}…</p>;
   }
 
   if (!closers.length) {
@@ -246,7 +299,17 @@ export default function SlotPicker({
 
   return (
     <div className="space-y-3">
-      {/* ── Closer ── */}
+      {/* ── Closer ── (some pro SDR desde 02/12: quem atende o sistema decide) */}
+      {semNome ? (
+        <div className="rounded-lg bg-gray-50 px-3 py-2 text-[11px] text-gray-500">
+          {automatico
+            ? "Agenda do time de especialistas — o sistema define quem atende."
+            : "Remarcando com o mesmo especialista da reunião."}
+          {automatico && !bookableClosers.length && (
+            <span className="block mt-1 text-amber-600">Nenhum especialista está aceitando agendamentos no momento.</span>
+          )}
+        </div>
+      ) : (
       <div>
         <label className="block text-xs font-medium text-gray-700 mb-1.5">Closer</label>
         <div className="flex flex-wrap gap-1.5">
@@ -281,8 +344,9 @@ export default function SlotPicker({
           </p>
         )}
       </div>
+      )}
 
-      {!closerId ? (
+      {!closerId && !automatico ? (
         <p className="text-sm text-gray-400 py-4 text-center">Escolha um closer para ver os horários livres.</p>
       ) : (
         <>
@@ -420,8 +484,8 @@ export default function SlotPicker({
             ) : slots.length === 0 ? (
               <div className="rounded-lg border border-dashed border-gray-200 bg-gray-50 px-4 py-6 text-center">
                 <p className="text-sm text-gray-500">
-                  {selectedCloser?.name} não atende {WEEKDAY_SHORT[day.getDay()].toLowerCase()}-feira
-                  {day.getDay() === 0 || day.getDay() === 6 ? "" : "s"} — ou a agenda dele ainda não foi configurada.
+                  {semNome ? "Ninguém do time atende" : `${selectedCloser?.name} não atende`} {WEEKDAY_SHORT[day.getDay()].toLowerCase()}-feira
+                  {day.getDay() === 0 || day.getDay() === 6 ? "" : "s"} — {semNome ? "escolha outro dia." : "ou a agenda dele ainda não foi configurada."}
                 </p>
                 <p className="text-xs text-gray-400 mt-1">
                   Configurações → Agenda dos Closers define os dias e horários de atendimento.
@@ -431,7 +495,7 @@ export default function SlotPicker({
               <div className="grid grid-cols-3 sm:grid-cols-4 gap-1.5 max-h-[210px] overflow-y-auto pr-0.5">
                 {slots.map((s) => {
                   const active =
-                    value?.start != null && value.start.getTime() === s.start.getTime() && value.closerId === closerId;
+                    value?.start != null && value.start.getTime() === s.start.getTime() && (automatico || value.closerId === closerId);
                   const label = hhmm(s.start);
                   // Livre no slot, mas curto demais pra duração escolhida.
                   const curto = s.available && naoCabe.has(s.start.getTime());
@@ -441,7 +505,7 @@ export default function SlotPicker({
                     : s.available
                     ? `Agendar às ${label}`
                     : s.reason === "ocupado"
-                      ? `Ocupado — ${s.meeting?.lead_name ?? s.meeting?.title ?? "reunião"}`
+                      ? semNome ? "Ocupado" : `Ocupado — ${s.meeting?.lead_name ?? s.meeting?.title ?? "reunião"}`
                       : s.reason === "bloqueio"
                         ? `Indisponível${s.block?.reason ? ` — ${s.block.reason}` : ""}`
                         : s.reason === "antecedencia"
@@ -476,10 +540,13 @@ export default function SlotPicker({
             )}
           </div>
 
+          {automatico && semLivre && !value && (
+            <p className="text-xs text-amber-700">Nenhum especialista está livre nesse horário. Escolha outro.</p>
+          )}
           {value && (
             <div className="rounded-lg border border-marca/20 bg-marca/5 px-3 py-2">
               <p className="text-xs font-semibold text-marca-tx">
-                {value.closerName} · {WEEKDAY_SHORT[value.start.getDay()]}{" "}
+                {semNome ? "Reunião" : value.closerName} · {WEEKDAY_SHORT[value.start.getDay()]}{" "}
                 {String(value.start.getDate()).padStart(2, "0")}/{String(value.start.getMonth() + 1).padStart(2, "0")} às{" "}
                 {hhmm(value.start)} · {value.durationMin} min
               </p>

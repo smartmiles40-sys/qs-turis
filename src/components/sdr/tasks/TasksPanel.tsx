@@ -14,7 +14,7 @@ import { notifyBitrix } from "@/lib/qs/bitrixSync";
 import { createMeeting, avisarBitrixDaSala, transferirLeadProCloser, vincularCardAoBitrix, somenteDigitos } from "@/lib/qs/meetings";
 import CampoBitrixId from "@/components/sdr/agenda/CampoBitrixId";
 import { criarCardNoBitrix } from "@/components/sdr/leads/cardBitrix";
-import { fetchClosers, fetchCloserConfigs, configFor, validarHorario } from "@/lib/qs/closerAgenda";
+import { fetchClosers, fetchCloserConfigs, configFor, escolherEspecialista } from "@/lib/qs/closerAgenda";
 import { getSetting } from "@/lib/qsSettings";
 import AgendaMiniatura from "@/components/sdr/agenda/AgendaMiniatura";
 import RespostasDoFormulario from "@/components/sdr/leads/RespostasDoFormulario";
@@ -1440,7 +1440,7 @@ export default function TasksPanel({ onOpenLead, ownerFilter: ownerFilterProp, o
 
   async function handleConfirmMeeting() {
     if (!meetingFor) return;
-    if (!meeting.responsavelId || !meeting.dataHora) return;
+    if (!meeting.dataHora) return;
     // Produto (Bruno, 06/11): obrigatório — é a métrica de demanda SDR → closer.
     const problemaProduto = problemaDaEscolha(produtoEsc);
     if (problemaProduto) {
@@ -1492,14 +1492,15 @@ export default function TasksPanel({ onOpenLead, ownerFilter: ownerFilterProp, o
     // Confere a duração ESCOLHIDA: com 60 fixo, uma reunião de 1h30 passava na
     // validação e só batia no choque do banco (ou pior, entrava por cima da
     // reunião seguinte quando o intervalo entre elas era maior que uma hora).
-    const impedimento = await validarHorario(meeting.responsavelId, inicio, meeting.duracaoMin);
-    if (impedimento) {
-      // Diz a duração: a miniatura marca os horários livres pelo tamanho do slot
-      // do closer, então um horário que PARECE livre pode não comportar uma
-      // reunião mais longa — sem essa frase o SDR não entende por que foi barrado.
-      notifyError(`${impedimento} Escolha um horário livre na agenda acima (a reunião ocupa ${meeting.duracaoMin} min).`);
+    // QUEM ATENDE é decidido aqui, com a agenda buscada de novo (02/12/2026).
+    // Substitui a conferência do closer escolhido no select: escolherEspecialista
+    // só devolve alguém que está livre nesse horário.
+    const escolha = await escolherEspecialista(inicio, meeting.duracaoMin);
+    if (!escolha.ok) {
+      notifyError(`${escolha.error} (A reunião ocupa ${meeting.duracaoMin} min.)`);
       return;
     }
+    const especialista = escolha.especialista;
     setSavingMeeting(true);
     const { taskId, leadId, leadName } = meetingFor;
     const currentTask = tasks.find((t) => t.id === taskId);
@@ -1507,7 +1508,7 @@ export default function TasksPanel({ onOpenLead, ownerFilter: ownerFilterProp, o
     const agendadoPor = currentUser?.name ?? null;
     const resumo = [
       agendadoPor && `Agendado por: ${agendadoPor}`,
-      meeting.responsavel && `Responsável: ${meeting.responsavel}`,
+      `Responsável: ${especialista.name} (definido pelo sistema)`,
       meeting.emailCliente && `E-mail: ${meeting.emailCliente}`,
       meeting.dataAgendamento && `Data do agendamento: ${meeting.dataAgendamento}`,
       obs && `Observações: ${obs}`,
@@ -1521,7 +1522,7 @@ export default function TasksPanel({ onOpenLead, ownerFilter: ownerFilterProp, o
       // O closer_id vem direto do select (a lista é montada a partir dos closers
       // reais), então não há mais tradução por nome — nem homônimo, nem "não
       // casou o nome e a reunião nasceu sem closer".
-      const closerId = meeting.responsavelId;
+      const closerId = especialista.id;
       // A reunião do Ganho nasce pelo serviço central: é ele que cria a atividade
       // de confirmação e avisa o Bitrix (o aviso separado que existia aqui saiu,
       // senão o negócio receberia o evento "reuniao" duas vezes).
@@ -1534,7 +1535,7 @@ export default function TasksPanel({ onOpenLead, ownerFilter: ownerFilterProp, o
         owner_id: currentUser?.id ?? null,
         owner_name: agendadoPor,
         closer_id: closerId,
-        closer_name: meeting.responsavel || null,
+        closer_name: especialista.name,
         // O produto vira o titulo: e ele que vai pro card do Bitrix e pro
         // convite do Google. Sem produto, cai no nome generico de antes.
         title: tituloDoProduto(produtoEsc, expedicoesAVenda) || `Reunião — ${leadName}`,
@@ -1559,7 +1560,7 @@ export default function TasksPanel({ onOpenLead, ownerFilter: ownerFilterProp, o
         setSavingMeeting(false);
         notifyError(
           res.conflict
-            ? `${meeting.responsavel} já tem reunião nesse horário. Escolha outro horário — nada foi alterado.`
+            ? "Esse horário acabou de ser ocupado. Escolha outro horário — nada foi alterado."
             : `A reunião não pôde ser registrada (${res.error}). Nada foi alterado — tente de novo.`
         );
         return;
@@ -1655,7 +1656,7 @@ export default function TasksPanel({ onOpenLead, ownerFilter: ownerFilterProp, o
     // O lead (e a conversa de WhatsApp) passa pro especialista — POR ÚLTIMO,
     // depois de TODAS as gravações do SDR: transferido, a RLS recusaria o
     // update de status/notas dele (ele deixa de ser o dono).
-    await transferirLeadProCloser(leadId, meeting.responsavelId, meeting.responsavel);
+    await transferirLeadProCloser(leadId, especialista.id, especialista.name);
 
     setLeads((prev) => prev.map((l): Lead => l.id === leadId ? { ...l, status: "ganho" } : l));
     setTasks((prev) => prev.filter((t) => t.lead_id !== leadId));
@@ -1674,7 +1675,7 @@ export default function TasksPanel({ onOpenLead, ownerFilter: ownerFilterProp, o
       leadPhone: leadDoGanho?.phone ?? null,
       leadOwnerId: leadDoGanho?.owner_id ?? null,
       quando: new Date(meeting.dataHora),
-      closerNome: meeting.responsavel,
+      closerNome: especialista.name,
       emailCliente: meeting.emailCliente,
       meetLink: linkDoMeet,
       aviso: avisoAgenda,
@@ -4828,39 +4829,18 @@ export default function TasksPanel({ onOpenLead, ownerFilter: ownerFilterProp, o
                 <label className="text-xs font-medium text-gray-500 block mb-1">Data do agendamento</label>
                 <input type="date" value={meeting.dataAgendamento} onChange={(e) => setMeeting((m) => ({ ...m, dataAgendamento: e.target.value }))} className="w-full px-3 py-2 text-sm border border-gray-200 rounded-lg bg-gray-50 focus:outline-none focus:border-green-400" />
               </div>
+              {/* SEM "Responsável pela reunião" (Bruno, 02/12/2026): o SDR não
+                  escolhe nem vê de quem é a reunião. Ele escolhe o HORÁRIO na
+                  agenda do time; quem atende o sistema decide ao confirmar
+                  (escolherEspecialista: livre no horário + menos reuniões na
+                  semana; a reserva só entra quando os titulares estão cheios). */}
               <div>
-                <label className="text-xs font-medium text-gray-500 block mb-1">Responsável pela reunião *</label>
-                <select
-                  value={meeting.responsavelId}
-                  onChange={(e) => {
-                    const id = e.target.value;
-                    // Trocar de responsável invalida o horário escolhido: ele era
-                    // livre na agenda do outro. Limpar evita gravar em cima de uma
-                    // reunião que já existe na agenda do novo.
-                    setMeeting((m) => ({
-                      ...m,
-                      responsavelId: id,
-                      responsavel: closers.find((c) => c.id === id)?.name ?? "",
-                      dataHora: id === m.responsavelId ? m.dataHora : "",
-                    }));
-                  }}
-                  className="w-full px-3 py-2 text-sm border border-gray-200 rounded-lg bg-gray-50 focus:outline-none focus:border-green-400"
-                >
-                  <option value="">Selecione...</option>
-                  {closers.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
-                </select>
-                {closers.length === 0 && (
-                  <p className="mt-1 text-[10.5px]" style={{ color: "#B45309" }}>
-                    Nenhum closer disponível para agendamento. Cadastre em <b>Configurações → Agenda dos Closers</b>.
-                  </p>
-                )}
+                <label className="text-xs font-medium text-gray-500 block mb-1">Horário da reunião *</label>
+                <p className="text-[10.5px] text-gray-400">
+                  Esta é a agenda do time de especialistas. O sistema define quem atende.
+                </p>
               </div>
-              {/* A agenda do especialista, aqui dentro: o SDR não sai mais do
-                  modal pra descobrir que horário oferecer — e clicar num horário
-                  livre preenche o campo abaixo. */}
               <AgendaMiniatura
-                responsavel={meeting.responsavel}
-                closerId={meeting.responsavelId || null}
                 dia={meeting.dataHora ? new Date(meeting.dataHora) : null}
                 selecionado={meeting.dataHora ? new Date(meeting.dataHora) : null}
                 onEscolher={(inicio) => setMeeting((m) => ({ ...m, dataHora: paraInputLocal(inicio) }))}
@@ -4878,7 +4858,7 @@ export default function TasksPanel({ onOpenLead, ownerFilter: ownerFilterProp, o
                   className="w-full px-3 py-2 text-sm border border-gray-200 rounded-lg bg-gray-50 focus:outline-none focus:border-green-400"
                 />
                 <p className="mt-1 text-[10.5px] text-gray-400">
-                  O horário é conferido contra a agenda do responsável antes de gravar.
+                  O horário é conferido contra a agenda do time antes de gravar.
                 </p>
               </div>
               </>)}
@@ -4902,7 +4882,7 @@ export default function TasksPanel({ onOpenLead, ownerFilter: ownerFilterProp, o
               ) : (
               <div className="flex gap-2">
                 <button onClick={() => cancelMeetingModal()} disabled={savingMeeting} className="flex-1 py-2.5 rounded-lg text-sm font-semibold text-gray-600 border border-gray-200 hover:bg-gray-50 disabled:opacity-50">Cancelar</button>
-                <button onClick={handleConfirmMeeting} disabled={savingMeeting || !produtoEsc.tipo || !meeting.responsavelId || !meeting.dataHora || !emailValido(meeting.emailCliente) || !meeting.temperaturaSdr} className="flex-1 py-2.5 rounded-lg text-sm font-semibold text-white disabled:opacity-50" style={{ background: "var(--green)" }}>
+                <button onClick={handleConfirmMeeting} disabled={savingMeeting || !produtoEsc.tipo || !meeting.dataHora || !emailValido(meeting.emailCliente) || !meeting.temperaturaSdr} className="flex-1 py-2.5 rounded-lg text-sm font-semibold text-white disabled:opacity-50" style={{ background: "var(--green)" }}>
                   {savingMeeting ? "Salvando..." : "Confirmar ganho"}
                 </button>
               </div>
@@ -4951,7 +4931,7 @@ export default function TasksPanel({ onOpenLead, ownerFilter: ownerFilterProp, o
                   {" · "}
                   {`${String(meetingDone.quando.getHours()).padStart(2, "0")}:${String(meetingDone.quando.getMinutes()).padStart(2, "0")}`}
                 </p>
-                <p className="mt-0.5 text-xs text-gray-500">Com {meetingDone.closerNome}</p>
+                <p className="mt-0.5 text-xs text-gray-500">Com um especialista do time</p>
                 <p className="mt-1.5 text-[11px] text-gray-500">
                   ✓ Convite enviado para <b>{meetingDone.emailCliente}</b>
                 </p>

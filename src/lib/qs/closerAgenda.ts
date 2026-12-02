@@ -640,3 +640,169 @@ export function chaveDoEspecialista(m: Meeting): string {
   const nome = (m.closer?.name || m.meeting_owner || "").trim();
   return nome ? `nome:${nome.toLowerCase()}` : "sem";
 }
+
+// ─────────────────────────────────────────────────────────────────────────────
+// AGENDA DO TIME — o SDR não escolhe o especialista (Bruno, 02/12/2026)
+// ─────────────────────────────────────────────────────────────────────────────
+//
+// "Os SDRs só devem fazer o agendamento seguindo os fluxos e não ficar vendo de
+// quem é realmente o agendamento." O SDR passou a ver UMA agenda só — a do time
+// — e um horário aparece livre quando PELO MENOS UM especialista está livre
+// nele. Quem leva a reunião o sistema decide na hora de gravar, com os dados
+// buscados de novo (a grade pode ter envelhecido enquanto o SDR falava).
+//
+// A REGRA DE QUEM LEVA (a mesma ideia do rodízio da Glória/autoagendamento,
+// sem precisar gravar "de quem foi a vez" — o SDR não escreve em qs_settings):
+//   1. só quem está livre nesse horário (mesma conferência do validarHorario);
+//   2. titulares antes da reserva (qs_settings.agenda_closers_reserva): a
+//      reserva só leva quando nenhum titular está livre;
+//   3. entre os livres, quem tem MENOS reuniões na semana do horário;
+//   4. empate → menos reuniões no dia; empate de novo → sorteio.
+// Contar a carga da semana é o rodízio sem memória: quem recebeu agora tem uma
+// a mais e deixa de ser o primeiro da fila.
+
+export interface Especialista { id: string; name: string }
+
+/** Closers ativos E aceitando agendamento — os únicos que entram no rodízio. */
+export async function closersDoRodizio(): Promise<{ closers: SdrUser[]; configs: CloserConfig[] }> {
+  const [lista, configs] = await Promise.all([fetchClosers(), fetchCloserConfigs()]);
+  return { closers: lista.filter((c) => configFor(c.id, configs).is_bookable), configs };
+}
+
+/** Ids marcados como reserva (supervisor). Leitura falhou = ninguém é reserva. */
+export async function fetchReservaIds(): Promise<Set<string>> {
+  const { data, error } = await supabase
+    .from("qs_settings")
+    .select("value")
+    .eq("key", "agenda_closers_reserva")
+    .maybeSingle();
+  if (error || !data) return new Set();
+  const v = (data as { value: unknown }).value as unknown;
+  const lista = Array.isArray(v) ? v : Array.isArray((v as { ids?: unknown })?.ids) ? (v as { ids: unknown[] }).ids : [];
+  return new Set(lista.map(String));
+}
+
+/** Segunda-feira 00:00 da semana de `d`. */
+export function inicioDaSemanaDe(d: Date): Date {
+  const base = startOfDay(d);
+  return addDays(base, -((base.getDay() + 6) % 7));
+}
+
+export interface DadosDoTime {
+  closers: SdrUser[];
+  configs: CloserConfig[];
+  availability: CloserAvailability[];
+  blocks: CloserBlock[];
+  meetings: Meeting[];
+  reserva: Set<string>;
+}
+
+function entradaDo(closerId: string, d: DadosDoTime): SlotInput {
+  return { closerId, config: configFor(closerId, d.configs), availability: d.availability, blocks: d.blocks, meetings: d.meetings };
+}
+
+/** Titulares; se todo mundo for reserva, todo mundo vira titular. */
+function titularesDe(d: DadosDoTime): SdrUser[] {
+  const t = d.closers.filter((c) => !d.reserva.has(c.id));
+  return t.length ? t : d.closers;
+}
+
+/**
+ * Os horários do dia na agenda do TIME: um início é livre quando algum
+ * especialista está livre nele. A reserva só soma quando nenhum titular tem
+ * horário livre no dia (mesma regra da gradePublica do servidor).
+ */
+export function slotsDoTime(d: DadosDoTime, day: Date, opts: SlotOptions = {}): Slot[] {
+  const titulares = titularesDe(d);
+  const reservas = d.closers.filter((c) => !titulares.includes(c));
+  const juntar = (lista: SdrUser[]) => {
+    const porInicio = new Map<number, Slot>();
+    for (const c of lista) {
+      for (const s of computeDaySlots(entradaDo(c.id, d), day, opts)) {
+        const k = s.start.getTime();
+        const atual = porInicio.get(k);
+        if (!atual || (!atual.available && s.available)) {
+          // Nada de reunião/bloqueio de alguém específico na grade do time.
+          porInicio.set(k, { start: s.start, end: s.end, available: s.available, reason: s.available ? "livre" : s.reason });
+        }
+      }
+    }
+    return [...porInicio.values()].sort((a, b) => a.start.getTime() - b.start.getTime());
+  };
+  const dosTitulares = juntar(titulares);
+  if (!reservas.length || dosTitulares.some((s) => s.available)) return dosTitulares;
+  return juntar(d.closers);
+}
+
+/** Quem leva a reunião deste horário (regra no topo da seção). null = ninguém livre. */
+export function escolherNoHorario(d: DadosDoTime, inicio: Date, duracaoMin: number, opts: { ignoreMeetingId?: string } = {}): Especialista | null {
+  // isSlotBookable não olha o expediente (agenda aberta desde 17/08), então
+  // "livre" sozinho daria um horário da grade a quem nem trabalha nessa hora.
+  // Primeiro quem ATENDE no horário; quem está só "sem reunião" fica de último
+  // recurso (horário digitado fora da grade de todo mundo).
+  const fim = inicio.getTime() + duracaoMin * 60_000;
+  const atende = (closerId: string) =>
+    d.availability.some((a) => {
+      if (a.closer_id !== closerId || a.weekday !== inicio.getDay()) return false;
+      return atTime(inicio, a.start_time).getTime() <= inicio.getTime() && atTime(inicio, a.end_time).getTime() >= fim;
+    });
+  const livres = (lista: SdrUser[]) => lista.filter((c) => isSlotBookable(entradaDo(c.id, d), inicio, duracaoMin, opts).ok);
+  const titulares = titularesDe(d);
+  const reservas = d.closers.filter((c) => !titulares.includes(c));
+  const lt = livres(titulares), lr = livres(reservas);
+  const candidatos = [lt.filter((c) => atende(c.id)), lr.filter((c) => atende(c.id)), lt, lr].find((g) => g.length) ?? [];
+  if (!candidatos.length) return null;
+
+  const semIni = inicioDaSemanaDe(inicio).getTime();
+  const semFim = addDays(new Date(semIni), 7).getTime();
+  const diaIni = startOfDay(inicio).getTime();
+  const diaFim = addDays(new Date(diaIni), 1).getTime();
+  const carga = (closerId: string, de: number, ate: number) =>
+    d.meetings.filter((m) => {
+      if (m.closer_id !== closerId || !STATUS_QUE_OCUPA.includes(m.status)) return false;
+      if (opts.ignoreMeetingId && m.id === opts.ignoreMeetingId) return false;
+      const t = new Date(m.scheduled_at).getTime();
+      return t >= de && t < ate;
+    }).length;
+
+  const ordenados = candidatos
+    .map((c) => ({ c, semana: carga(c.id, semIni, semFim), dia: carga(c.id, diaIni, diaFim), sorte: Math.random() }))
+    .sort((a, b) => a.semana - b.semana || a.dia - b.dia || a.sorte - b.sorte);
+  const v = ordenados[0].c;
+  return { id: v.id, name: v.name };
+}
+
+/** Busca a agenda do time no intervalo (closers do rodízio + o que os ocupa). */
+export async function carregarDadosDoTime(de: Date, ate: Date): Promise<DadosDoTime> {
+  const [{ closers, configs }, reserva] = await Promise.all([closersDoRodizio(), fetchReservaIds()]);
+  const ids = closers.map((c) => c.id);
+  if (!ids.length) return { closers, configs, availability: [], blocks: [], meetings: [], reserva };
+  const [availability, blocks, meetings] = await Promise.all([
+    fetchAvailability(ids),
+    fetchBlocks(de, ate, ids),
+    fetchMeetingsInRange(de, ate, ids),
+  ]);
+  return { closers, configs, availability, blocks, meetings, reserva };
+}
+
+/**
+ * Na hora de GRAVAR: busca a semana do horário de novo e decide quem leva.
+ * Devolve o especialista ou a mensagem pro SDR.
+ */
+export async function escolherEspecialista(
+  inicio: Date,
+  duracaoMin: number,
+  opts: { ignoreMeetingId?: string } = {}
+): Promise<{ ok: true; especialista: Especialista } | { ok: false; error: string }> {
+  if (Number.isNaN(inicio.getTime())) return { ok: false, error: "Data e hora inválidas." };
+  if (inicio.getTime() < Date.now()) return { ok: false, error: "Esse horário já passou." };
+  const semIni = inicioDaSemanaDe(inicio);
+  const dados = await carregarDadosDoTime(semIni, addDays(semIni, 7));
+  if (!dados.closers.length) {
+    return { ok: false, error: "Nenhum especialista está aceitando agendamentos agora. Avise a gestão." };
+  }
+  const v = escolherNoHorario(dados, inicio, duracaoMin, opts);
+  return v
+    ? { ok: true, especialista: v }
+    : { ok: false, error: "Nenhum especialista está livre nesse horário. Escolha outro horário na agenda." };
+}

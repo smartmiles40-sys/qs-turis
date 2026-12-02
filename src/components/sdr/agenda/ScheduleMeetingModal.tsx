@@ -15,6 +15,7 @@ import CampoBitrixId from "./CampoBitrixId";
 import TemperaturaSdrPicker from "./TemperaturaSdrPicker";
 import { normalizeTemperature, type LeadTemperature } from "@/lib/leadScore";
 import SlotPicker, { type SlotSelection } from "./SlotPicker";
+import { escolherEspecialista } from "@/lib/qs/closerAgenda";
 import ProdutoGanhoPicker from "../produto/ProdutoGanhoPicker";
 import { ESCOLHA_VAZIA, ROTA_PADRAO, problemaDaEscolha, tituloDoProduto, type EscolhaProduto, type ExpedicaoAVenda, type ProdutoTipo, type Rota } from "@/lib/qs/produtoGanho";
 import { fetchRotas } from "@/lib/qs/produtoGanhoDados";
@@ -68,6 +69,17 @@ export default function ScheduleMeetingModal({
   const { currentUser } = useQsAuth();
   const isManager = coordena(currentUser, "comercial");
   const remarcando = !!reschedule;
+  // SDR NÃO ESCOLHE O ESPECIALISTA (Bruno, 02/12/2026): quem não é gestor nem
+  // closer agenda na agenda do TIME e o sistema define quem atende. Ao remarcar,
+  // fica o mesmo especialista (sem o nome na tela); reunião antiga sem closer
+  // cai no automático.
+  const modoEspecialista: "automatico" | "oculto" | undefined =
+    isManager || currentUser?.role === "closer"
+      ? undefined
+      : remarcando && reschedule?.closer_id
+        ? "oculto"
+        : "automatico";
+  const semNome = !!modoEspecialista;
 
   const [leads, setLeads] = useState<Lead[]>([]);
   const [leadId, setLeadId] = useState<string>(lead?.id ?? reschedule?.lead_id ?? "");
@@ -186,11 +198,25 @@ export default function ScheduleMeetingModal({
 
   async function handleSave() {
     if (!pick) {
-      setError("Escolha um horário livre na agenda do closer.");
+      setError(semNome ? "Escolha um horário livre na agenda." : "Escolha um horário livre na agenda do closer.");
       return;
     }
     setSaving(true);
     setError(null);
+
+    // Automático: quem atende é decidido de novo AGORA, com a agenda fresca — a
+    // escolha feita no clique pode ter envelhecido enquanto o SDR preenchia o resto.
+    let especialista = { closerId: pick.closerId, closerName: pick.closerName };
+    if (modoEspecialista === "automatico") {
+      const e = await escolherEspecialista(pick.start, pick.durationMin, { ignoreMeetingId: reschedule?.id });
+      if (!e.ok) {
+        setSaving(false);
+        setError(e.error);
+        setPick(null);
+        return;
+      }
+      especialista = { closerId: e.especialista.id, closerName: e.especialista.name };
+    }
 
     if (remarcando && reschedule) {
       // Reagendar NÃO move mais a mesma linha: nasce uma reunião nova apontando
@@ -200,8 +226,8 @@ export default function ScheduleMeetingModal({
         meeting: reschedule,
         scheduledAt: pick.start,
         durationMin: pick.durationMin,
-        closerId: pick.closerId,
-        closerNome: pick.closerName,
+        closerId: especialista.closerId,
+        closerNome: especialista.closerName,
         por: currentUser?.name ?? null,
       });
       setSaving(false);
@@ -314,8 +340,8 @@ export default function ScheduleMeetingModal({
       cadence_id: selectedLead?.cadence_id ?? null,
       owner_id: responsavel.id,
       owner_name: responsavel.nome,
-      closer_id: pick.closerId,
-      closer_name: pick.closerName,
+      closer_id: especialista.closerId,
+      closer_name: especialista.closerName,
       title: tituloProduto || `Reunião — ${selectedLead?.full_name ?? "cliente"}`,
       produto: produtoEsc.tipo,
         desfecho_sdr: "agendou",
@@ -364,12 +390,12 @@ export default function ScheduleMeetingModal({
     // Agendou → o lead (e a conversa de WhatsApp dele) passa pro especialista.
     // POR ÚLTIMO de propósito: depois da transferência o SDR perde a posse e a
     // RLS recusaria qualquer gravação dele neste lead.
-    await transferirLeadProCloser(leadId, pick.closerId, pick.closerName);
+    await transferirLeadProCloser(leadId, especialista.closerId, especialista.closerName);
 
     notifySuccess(
       sala.link
-        ? `Reunião agendada com ${pick.closerName} e sala do Meet criada${emailLimpo ? " — convite enviado ao cliente" : ""}.`
-        : `Reunião agendada com ${pick.closerName}. A atividade de confirmação já está na sua fila.`
+        ? `Reunião agendada${semNome ? "" : ` com ${especialista.closerName}`} e sala do Meet criada${emailLimpo ? " — convite enviado ao cliente" : ""}.`
+        : `Reunião agendada${semNome ? "" : ` com ${especialista.closerName}`}. A atividade de confirmação já está na sua fila.`
     );
     onSaved(sala.link ? { ...res.meeting, meeting_link: sala.link } : res.meeting);
     onClose();
@@ -387,7 +413,9 @@ export default function ScheduleMeetingModal({
             <p className="text-xs text-gray-500">
               {remarcando
                 ? "O novo horário substitui o atual e a confirmação é reposicionada."
-                : "Só aparecem horários realmente livres na agenda do closer."}
+                : semNome
+                  ? "Escolha o horário na agenda do time — o sistema define quem atende."
+                  : "Só aparecem horários realmente livres na agenda do closer."}
             </p>
           </div>
           <button onClick={onClose} className="p-1.5 rounded-lg hover:bg-gray-100" aria-label="Fechar">
@@ -502,6 +530,7 @@ export default function ScheduleMeetingModal({
             initialCloserId={initialCloserId ?? reschedule?.closer_id ?? null}
             initialDate={initialDate ?? (reschedule ? new Date(reschedule.scheduled_at) : null)}
             allowManual={isManager}
+            modoEspecialista={modoEspecialista}
           />
 
           {!remarcando && (

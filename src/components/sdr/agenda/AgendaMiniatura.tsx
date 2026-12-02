@@ -21,6 +21,11 @@
 // atendimento − reuniões − bloqueios − antecedência mínima. Uma regra só pro
 // sistema inteiro; se mudar lá, muda aqui.
 //
+// AGENDA DO TIME (02/12/2026): o SDR não escolhe mais o especialista. A
+// miniatura mostra a agenda de TODOS os closers do rodízio juntos — um horário
+// é livre quando alguém está livre — e sem nome nenhum. Quem leva a reunião o
+// sistema decide ao gravar (escolherEspecialista, em lib/qs/closerAgenda).
+//
 // Degrada com elegância, e isso importa: sem especialista escolhido, sem
 // cadastro de closer ou sem janela configurada, ela some ou explica o motivo —
 // nunca impede o SDR de agendar na mão.
@@ -28,28 +33,18 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
-  fetchCloserConfigs,
-  fetchAvailability,
-  fetchBlocks,
-  fetchMeetingsInRange,
-  computeDaySlots,
-  configFor,
+  carregarDadosDoTime,
+  slotsDoTime,
   startOfDay,
   addDays,
   loadJanelaAgendamento,
   JANELA_AGENDAMENTO_PADRAO,
   type Slot,
   type JanelaAgendamento,
+  type DadosDoTime,
 } from "@/lib/qs/closerAgenda";
-import type { CloserAvailability, CloserBlock, CloserConfig, Meeting } from "../types";
 
 interface Props {
-  /** Nome escolhido no select "Responsável pela reunião" (só exibição). */
-  responsavel: string;
-  /** ID do closer — vem direto do select do Ganho, que é montado a partir dos
-   *  closers reais. (A tradução por nome que existia aqui morreu junto com a
-   *  lista de nomes em texto.) */
-  closerId: string | null;
   /** Dia do formulário. `null` = campo vazio ou pela metade — a agenda NÃO
    *  salta pra lugar nenhum; fica onde o SDR estava navegando. */
   dia: Date | null;
@@ -84,11 +79,8 @@ function rotuloDaSemana(inicio: Date, fim: Date): string {
     : `${dia(inicio)} ${mes(inicio)} a ${dia(fim)} ${mes(fim)}`;
 }
 
-export default function AgendaMiniatura({ responsavel, closerId, dia, onEscolher, selecionado }: Props) {
-  const [configs, setConfigs] = useState<CloserConfig[]>([]);
-  const [availability, setAvailability] = useState<CloserAvailability[]>([]);
-  const [blocks, setBlocks] = useState<CloserBlock[]>([]);
-  const [meetings, setMeetings] = useState<Meeting[]>([]);
+export default function AgendaMiniatura({ dia, onEscolher, selecionado }: Props) {
+  const [dados, setDados] = useState<DadosDoTime | null>(null);
   // Só a PRIMEIRA carga mostra texto de carregamento (ver o efeito abaixo).
   const [carregando, setCarregando] = useState(true);
   // Horário comercial da grade — o mesmo que o SlotPicker usa, para as duas
@@ -122,31 +114,15 @@ export default function AgendaMiniatura({ responsavel, closerId, dia, onEscolher
     // `toISOString()` mais abaixo ESTOURA — a promessa era rejeitada em silêncio e
     // a caixa ficava presa no estado anterior. Sai fora e espera a data ficar boa.
     if (Number.isNaN(semanaIniMs)) { setCarregando(false); return; }
-    if (!closerId) {
-      // Nome que não casa com usuário do QS: não há o que carregar, e o estado
-      // PRECISA sair de "carregando" — senão a caixa fica presa no texto de
-      // carregamento em vez de explicar que o responsável não está cadastrado.
-      setCarregando(false);
-      return;
-    }
     // A SEMANA inteira numa ida só: a contagem de livres por dia precisa dos
     // compromissos dos 7 dias, e buscar por dia seria 7× mais consultas.
     const de = new Date(semanaIniMs);
     const ate = addDays(de, 7);
-    const [cfg, av, bl, mt, jan] = await Promise.all([
-      fetchCloserConfigs(),
-      fetchAvailability([closerId]),
-      fetchBlocks(de, ate, [closerId]),
-      fetchMeetingsInRange(de, ate, [closerId]),
-      loadJanelaAgendamento(),
-    ]);
-    setConfigs(cfg);
-    setAvailability(av);
-    setBlocks(bl);
-    setMeetings(mt);
+    const [d, jan] = await Promise.all([carregarDadosDoTime(de, ate), loadJanelaAgendamento()]);
+    setDados(d);
     setJanela(jan);
     setCarregando(false);
-  }, [closerId, semanaIniMs]);
+  }, [semanaIniMs]);
 
   useEffect(() => {
     // "Carregando" só na PRIMEIRA vez. Numa recarga (trocou a semana ou o
@@ -156,22 +132,18 @@ export default function AgendaMiniatura({ responsavel, closerId, dia, onEscolher
     void carregar();
   }, [carregar]);
 
-  const entrada = useMemo(
-    () => (closerId ? { closerId, config: configFor(closerId, configs), availability, blocks, meetings } : null),
-    [closerId, configs, availability, blocks, meetings]
-  );
 
   // Os 7 dias da semana com a contagem de livres. Dias em que o closer não
   // atende continuam à vista, marcados com "—": some da grade daria a impressão
   // de que a semana é mais curta do que é.
   const semana = useMemo(() => {
-    if (!entrada || Number.isNaN(semanaIniMs)) return [];
+    if (!dados || Number.isNaN(semanaIniMs)) return [];
     return Array.from({ length: 7 }, (_, i) => {
       const d = addDays(new Date(semanaIniMs), i);
-      const slots = computeDaySlots(entrada, d, { janela });
+      const slots = slotsDoTime(dados, d, { janela });
       return { dia: d, livres: slots.filter((s) => s.available).length, atende: slots.length > 0 };
     });
-  }, [entrada, semanaIniMs, janela]);
+  }, [dados, semanaIniMs, janela]);
 
   // Fim de semana sem NENHUM atendimento configurado é ruído: se o closer não
   // trabalha sábado nem domingo, esses dois quadradinhos só ocupam espaço.
@@ -181,13 +153,9 @@ export default function AgendaMiniatura({ responsavel, closerId, dia, onEscolher
   }, [semana]);
 
   const slots: Slot[] = useMemo(() => {
-    if (!entrada || Number.isNaN(diaSelMs)) return [];
-    return computeDaySlots(entrada, diaSel, { janela });
-  }, [entrada, diaSel, diaSelMs, janela]);
-
-  // Sem responsável escolhido não há agenda pra mostrar — e o select do Ganho
-  // sempre entrega os dois juntos (nome + id), então basta uma das checagens.
-  if (!responsavel.trim() || !closerId) return null;
+    if (!dados || Number.isNaN(diaSelMs)) return [];
+    return slotsDoTime(dados, diaSel, { janela });
+  }, [dados, diaSel, diaSelMs, janela]);
 
   const moldura = "mt-2 rounded-xl border p-2.5";
   const estiloMoldura = { borderColor: "var(--line)", background: "var(--card2)" };
@@ -195,7 +163,17 @@ export default function AgendaMiniatura({ responsavel, closerId, dia, onEscolher
   if (carregando && slots.length === 0) {
     return (
       <div className={moldura} style={estiloMoldura}>
-        <p className="text-xs text-gray-400">Carregando a agenda de {responsavel}…</p>
+        <p className="text-xs text-gray-400">Carregando a agenda do time…</p>
+      </div>
+    );
+  }
+
+  if (dados && dados.closers.length === 0) {
+    return (
+      <div className={moldura} style={estiloMoldura}>
+        <p className="text-xs" style={{ color: "#B45309" }}>
+          Nenhum especialista está aceitando agendamentos agora. Avise a gestão (Configurações → Agenda dos Closers).
+        </p>
       </div>
     );
   }
@@ -279,8 +257,7 @@ export default function AgendaMiniatura({ responsavel, closerId, dia, onEscolher
 
       {slots.length === 0 ? (
         <p className="mt-1.5 text-xs text-gray-400">
-          <b>{responsavel.split(" ")[0]}</b> não atende em {diaLongo(diaSel)}. Escolha outro dia acima
-          — ou preencha a data e a hora na mão.
+          Ninguém do time atende em {diaLongo(diaSel)}. Escolha outro dia acima.
         </p>
       ) : (
         <>
@@ -289,12 +266,12 @@ export default function AgendaMiniatura({ responsavel, closerId, dia, onEscolher
             {slots.map((s) => {
               const ocupado = !s.available;
               const escolhido = selMs !== null && s.start.getTime() === selMs;
+              // Sem nome de cliente nem de especialista: na agenda do time,
+              // "lotado" quer dizer que ninguém está livre nesse horário.
               const rotulo = ocupado
-                ? s.reason === "ocupado"
-                  ? s.meeting?.lead_name ?? s.meeting?.lead?.full_name ?? "Reunião"
-                  : s.reason === "bloqueio"
-                    ? s.block?.reason ?? "Bloqueado"
-                    : s.reason === "antecedencia"
+                ? s.reason === "ocupado" || s.reason === "bloqueio"
+                  ? "lotado"
+                  : s.reason === "antecedencia"
                       ? "cedo demais"
                       : s.reason === "passado"
                         ? "já passou"
