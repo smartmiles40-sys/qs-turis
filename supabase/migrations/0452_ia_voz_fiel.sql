@@ -1,4 +1,4 @@
--- 0451 — IA de atendimento: voz FIEL de cada SDR (Bruno, 02/12/2026)
+-- 0452 — IA de atendimento: voz FIEL de cada SDR (Bruno, 02/12/2026)
 -- -----------------------------------------------------------------------------
 -- "Você consegue depurar mais ainda as conversas dos SDRs para ficar o mais
 --  próximo possível da maneira que eles falam?"
