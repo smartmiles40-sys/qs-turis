@@ -22,8 +22,8 @@ import {
   lerValor, pagamentoDaVenda, viajanteVazio,
   type PagamentoVenda, type PaxLinha, type PessoaVenda, type Viajante,
 } from "./vendaRegras";
-import { condicaoDe } from "./vendaRegras";
 import { familiaParaPayload, lerCancelamento, lerVendaDoContrato, linhasParaPayload, type ContratoDoCartao, type PaxAtivo, type ResultadoCancelamento, type VendaDoContrato } from "./vendaFinal";
+import { condicaoDe, extrasParaPayload, vinculoDeValido } from "./vendaRegras";
 import { comTrechos, dadosParaBanco, lerTrechos } from "./iata";
 
 export type OrigemVenda = "closer" | "rel" | "ops";
@@ -375,6 +375,10 @@ export function montarPayload(p: PayloadVenda, nomeDoItem: (i: ItemVenda) => str
     passaporte: v.comprador ? null : (v.passaporte ?? "").trim() || null,
     passaporte_validade: v.comprador ? null : v.passaporte_validade || null,
     vinculo: v.comprador ? null : v.vinculo || null, cliente_id: v.comprador ? null : v.cliente_id || null,
+    // 02/12 (0445): de quem é o vínculo (chave de outra pessoa desta lista; null = titular) +
+    // o que veio da busca na hora (contato do Bitrix, RG, endereço — a ficha só completa o vazio).
+    vinculo_de_chave: v.comprador ? null : vinculoDeValido(v, p.viajantes[i.k] ?? []) || null,
+    ...(v.comprador ? {} : extrasParaPayload(v.extras)),
     valor_contratado: lerValor(v.valor_contratado), valor_pago: lerValor(v.valor_pago) ?? 0,
     aereo_incluso: i.tipo === "expedicao" ? v.aereo_incluso : null, quarto_desejado: v.quarto_desejado || null,
     // 0444: qual preço da tabela (padrão / em call / sem aéreo) — a venda_subir grava em condicao_pagamento.
@@ -389,7 +393,7 @@ export function montarPayload(p: PayloadVenda, nomeDoItem: (i: ItemVenda) => str
   const pg = p.pagamento;
   return {
     origem: p.origem, negocio_id: p.negocio_id ?? null, viagem_id: p.viagem_id ?? null,
-    cliente: { ...p.cliente, id: p.cliente.id || null, passaporte_validade: p.cliente.passaporte_validade || null },
+    cliente: (({ extras, ...c }) => ({ ...c, ...extrasParaPayload(extras), id: c.id || null, passaporte_validade: c.passaporte_validade || null }))(p.cliente),
     itens, viajantes,
     pagamento: {
       forma: pg.forma, condicao: pg.condicao,

@@ -8,12 +8,19 @@
 // cada um. Valor por pessoa é o que vira o card FILHO no Bitrix (cada card =
 // 1 venda com o próprio valor); sem valor, tudo fica no titular.
 // Vira qs_venda_pessoas pela venda_subir (viajantes com `item`).
+//
+// 02/12 (Bruno): o vínculo pode ser com QUALQUER pessoa da lista ("Cônjuge de Ana"),
+// não só com o titular (CampoVinculo, 0445); e cada pessoa nova tem a busca na hora
+// no QS e no Bitrix (BuscaNoCartao) — escolheu, os dados vêm preenchidos.
 // -----------------------------------------------------------------------------
 import { Botao, Campo, Entrada } from "@/rel/ui";
 import { brl } from "@/closer/lib";
 import { viajanteNovo } from "./api";
-import { VINCULOS_VIAJANTE, lerValor, sugestoesDaFicha, viajanteDaFicha, type AcompFicha, type Viajante, type VinculoViajante } from "./vendaRegras";
+import { VINCULOS_VIAJANTE, lerValor, limparVinculosDe, sugestoesDaFicha, trocarPessoaNaLista, viajanteDaFicha, type AcompFicha, type Viajante, type VinculoViajante } from "./vendaRegras";
 import DadosDoViajante from "./DadosDoViajante";
+import CampoVinculo from "./CampoVinculo";
+import { BuscaNoCartao } from "./BuscaPessoa";
+import { acompanhanteDaSugestao } from "./buscaPessoaRegras";
 
 export default function QuemViaja({ viajantes, nomeComprador, dataViagem, totalVenda, onViajantes, modo = "tudo", daFicha = [], internacional = false }: {
   /** 30/11: viagem internacional → passaporte de cada um conta como falta. */
@@ -34,8 +41,9 @@ export default function QuemViaja({ viajantes, nomeComprador, dataViagem, totalV
 }) {
   const lista = viajantes.some((v) => v.comprador) ? viajantes : [viajanteNovo(true), ...viajantes];
   const mudar = (chave: string, p: Partial<Viajante>) => onViajantes(lista.map((v) => (v.chave === chave ? { ...v, ...p } : v)));
-  const tirar = (chave: string) => onViajantes(lista.filter((x) => x.chave !== chave)
-    .map((x) => ({ ...x, responsavel: x.responsavel === chave ? "" : x.responsavel })));
+  // 0445: quem era "de" quem saiu volta pro titular (limparVinculosDe).
+  const tirar = (chave: string) => onViajantes(limparVinculosDe(lista.filter((x) => x.chave !== chave)
+    .map((x) => ({ ...x, responsavel: x.responsavel === chave ? "" : x.responsavel }))));
   const acomp = lista.filter((v) => !v.comprador);
   const sugestoes = sugestoesDaFicha(daFicha, lista);
   const somaAcomp = Math.round(acomp.reduce((s, v) => s + (lerValor(v.valor_contratado) ?? 0), 0) * 100) / 100;
@@ -101,16 +109,14 @@ export default function QuemViaja({ viajantes, nomeComprador, dataViagem, totalV
             <Botao variante="fantasma" onClick={() => tirar(v.chave)}>Tirar</Botao>
           </div>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <BuscaNoCartao temNome={!!v.nome.trim()} clienteId={v.cliente_id} bitrixContatoId={v.extras?.bitrix_contato_id}
+              ocultarClientes={lista.filter((x) => x.chave !== v.chave).map((x) => x.cliente_id)}
+              onEscolher={(s) => onViajantes(trocarPessoaNaLista(lista, v.chave, acompanhanteDaSugestao(s)))} />
             <Campo rotulo="Nome completo *"><Entrada value={v.nome} onChange={(e) => mudar(v.chave, { nome: e.target.value })} /></Campo>
             <Campo rotulo="WhatsApp" dica="Ajuda a achar a ficha dela."><Entrada inputMode="tel" value={v.telefone} onChange={(e) => mudar(v.chave, { telefone: e.target.value })} /></Campo>
             {modo === "pessoas" ? (
-              <Campo rotulo={`É o quê de ${nomeComprador || "quem comprou"}? *`}>
-                <select className="rel-input" value={v.vinculo} aria-invalid={!v.vinculo || undefined}
-                  onChange={(e) => mudar(v.chave, { vinculo: e.target.value as VinculoViajante })}>
-                  <option value="">Escolha…</option>
-                  {Object.entries(VINCULOS_VIAJANTE).map(([k, r]) => <option key={k} value={k}>{r}</option>)}
-                </select>
-              </Campo>
+              <CampoVinculo obrigatorio marcarFalta vinculo={v.vinculo} vinculoDe={v.vinculo_de ?? ""} titular={nomeComprador}
+                outros={acomp.filter((x) => x.chave !== v.chave)} onMudar={(p) => mudar(v.chave, p)} />
             ) : (
               <Campo rotulo="Valor desta pessoa (opcional)" dica="Vira o valor do card dela no Bitrix; sai do valor do titular.">
                 <Entrada inputMode="decimal" placeholder="R$ 0,00" value={v.valor_contratado} onChange={(e) => mudar(v.chave, { valor_contratado: e.target.value })} />

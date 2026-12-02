@@ -156,6 +156,8 @@ export interface ContratoDaPessoa {
 }
 export interface PessoaContrato {
   venda_pessoa_id: string; cliente_id: string; nome: string | null; comprador: boolean; vinculo: string | null;
+  /** 0445: vínculo com outra pessoa da venda (nulo = do titular). */
+  vinculo_de?: string | null; vinculo_de_nome?: string | null;
   menor: boolean; idade: number | null; valor: number | null; aereo_incluso: boolean | null; bitrix_deal_id: string | null;
   /** Quem assina no ZapSign: o próprio, ou (menor) o responsável. */
   assina: { cliente_id: string | null; proprio: boolean; nome: string | null; email: string | null; telefone: string | null };

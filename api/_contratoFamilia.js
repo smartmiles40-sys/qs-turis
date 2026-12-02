@@ -117,6 +117,9 @@ export function planoDaFamilia({ pessoas, fichas, contratos = [], valorTotal, ho
       nome: ficha?.nome || null,
       comprador: Boolean(p.comprador),
       vinculo: p.vinculo || null,
+      // 0445: vínculo com outra pessoa da venda (não o titular) → a tela mostra "Cônjuge de Ana".
+      vinculo_de: p.vinculo_de || null,
+      vinculo_de_nome: p.vinculo_de ? (fichas?.get?.(ativas.find((o) => o.id === p.vinculo_de)?.cliente_id)?.nome || null) : null,
       menor: assina.menor,
       idade: idadeEm(ficha?.nascimento, hoje),
       valor,

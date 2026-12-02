@@ -32,6 +32,10 @@
 //        → depois do "Cancelar venda" de qualquer área: os cartões das vendas
 //          CANCELADAS desse cancelamento vão pro Bitrix agora (quem cancelou ou
 //          a gestão; trava em api/_closerCancelamento.js).
+//   POST { acao: 'buscar-pessoa', termo }  (02/12, Bruno)
+//        → busca na hora por nome, CPF ou telefone: { qs: [...], bitrix: [...] } —
+//          fichas do QS (rel_clientes) e contatos do Bitrix que ainda não têm ficha.
+//          Só leitura, sob demanda (api/_buscaPessoa.js). Qualquer usuário ativo do QS.
 //   POST { acao: 'espelhar-venda-ligada', vendaId }  (30/11)
 //        → venda do Rel/Ops ligada a um cartão do closer: o cartão vai pro
 //          Bitrix na hora (quem subiu/vendeu ou a gestão).
@@ -100,6 +104,7 @@ import {
   ativasDaVenda, decidirEnvio, linhaParaTela, planoDaFamilia, responsavelDaLinha, resumoDosContratos, statusDasLinhas, viajanteDaLinha,
 } from './_contratoFamilia.js';
 import { comSentry } from './_sentry.js';
+import { buscarPessoa } from './_buscaPessoa.js';
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 async function quemChama(req) {
@@ -354,7 +359,9 @@ async function planoDoCartao(n) {
   if (!venda) return null;
   let pessoas;
   try {
-    pessoas = (await rest(`qs_venda_pessoas?select=${COLS_PESSOAS}&venda_id=eq.${venda.id}&order=criado_em.asc`)) || [];
+    // 0445: + vinculo_de ("Cônjuge de Ana"); banco ainda sem a 0445 → lê sem ela.
+    pessoas = (await rest(`qs_venda_pessoas?select=${COLS_PESSOAS},vinculo_de&venda_id=eq.${venda.id}&order=criado_em.asc`)
+      .catch((e) => (/vinculo_de/.test(String(e?.message || '')) ? rest(`qs_venda_pessoas?select=${COLS_PESSOAS}&venda_id=eq.${venda.id}&order=criado_em.asc`) : Promise.reject(e)))) || [];
   } catch (e) {
     if (/qs_venda_pessoas/.test(String(e?.message || ''))) return null; // banco sem a 0351
     throw e;
@@ -836,6 +843,10 @@ async function handler(req, res) {
 
   try {
     if (acao === 'config') return res.status(200).json(await configDaArea());
+    // 02/12: busca na hora (Subir venda / Quem vai) — QS primeiro, depois Bitrix. Só leitura.
+    if (acao === 'buscar-pessoa') {
+      return res.status(200).json(await buscarPessoa(body.termo, { rest, bx: bitrixConfigurado() ? bx : null }));
+    }
     if (acao === 'importar') {
       if (!bitrixConfigurado()) return res.status(503).json({ error: 'Falta BITRIX_WEBHOOK_BASE na Vercel.' });
       if (!(u.role === 'closer' || ehGestao(u))) return res.status(403).json({ error: 'Só closer e gestão do Comercial.' });

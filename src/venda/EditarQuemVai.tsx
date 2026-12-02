@@ -11,13 +11,20 @@
 // 02/12 (Bruno: contrato de todos com 1 clique): campo "Valor desta pessoa" — o contrato
 // por pessoa exige o valor de cada um e a tela mandava pra cá, mas aqui não tinha o campo
 // (a venda_familia_salvar já gravava `valor`). Opcional; vazio = não mexe no que estava.
+//
+// 02/12 (Bruno): "É o quê de [titular / outra pessoa]?" (CampoVinculo, 0445 — a
+// chave de quem já foi gravado é o id da linha, então o vinculo_de do banco já é
+// a chave) e a busca na hora no QS e no Bitrix em cada pessoa (BuscaNoCartao).
 // -----------------------------------------------------------------------------
 import { useState } from "react";
 import { Aviso, Botao, Campo, Entrada, Modal } from "@/rel/ui";
 import { espelharNoBitrix } from "@/closer/lib";
 import { novaChave } from "@/propostas/lib";
 import { salvarFamilia } from "./api";
-import { VINCULOS_VIAJANTE, lerValor, mostrarValor, type VinculoViajante } from "./vendaRegras";
+import { VINCULOS_VIAJANTE, lerValor, limparVinculosDe, mostrarValor, type VinculoViajante } from "./vendaRegras";
+import CampoVinculo from "./CampoVinculo";
+import { BuscaNoCartao } from "./BuscaPessoa";
+import { acompanhanteDaSugestao, type SugestaoPessoa } from "./buscaPessoaRegras";
 import { familiaParaPayload, problemaQuemVai, type PessoaQuemVai } from "./vendaFinal";
 import type { PessoaFamilia } from "./familiaRegras";
 
@@ -25,6 +32,7 @@ const daFamilia = (p: PessoaFamilia): PessoaQuemVai => ({
   chave: p.id, pessoa_id: p.id, cliente_id: p.cliente_id, nome: p.nome ?? "",
   vinculo: ((p.vinculo ?? "") in VINCULOS_VIAJANTE ? p.vinculo : "") as VinculoViajante,
   cpf: p.cpf ?? "", nascimento: (p.nascimento ?? "").slice(0, 10), email: p.email ?? "", telefone: p.telefone ?? "", valor: p.valor,
+  vinculo_de: p.vinculo_de ?? "",
 });
 const nova = (): PessoaQuemVai => ({ chave: novaChave(), nome: "", vinculo: "", cpf: "", nascimento: "", email: "", telefone: "" });
 
@@ -37,7 +45,7 @@ export default function EditarQuemVai({ negocioId, titular, pessoas, onFechar, o
   onSalvo: (r: { tom: "ok" | "aviso"; t: string }) => void;
 }) {
   const [lista, setLista] = useState<PessoaQuemVai[]>(() => {
-    const l = pessoas.filter((p) => !p.comprador && !p.removida_em).map(daFamilia);
+    const l = limparVinculosDe(pessoas.filter((p) => !p.comprador && !p.removida_em).map(daFamilia));
     return l.length ? l : [nova()];
   });
   const [erro, setErro] = useState<string | null>(null);
@@ -47,7 +55,28 @@ export default function EditarQuemVai({ negocioId, titular, pessoas, onFechar, o
   const ativas = lista.filter((p) => !p.removida);
   const mudar = (chave: string, p: Partial<PessoaQuemVai>) => setLista((l) => l.map((x) => (x.chave === chave ? { ...x, ...p } : x)));
   // Quem já foi gravado sai marcado (a RPC cancela o passageiro); quem nunca foi gravado só some.
-  const tirar = (x: PessoaQuemVai) => setLista((l) => (x.pessoa_id ? l.map((y) => (y.chave === x.chave ? { ...y, removida: true } : y)) : l.filter((y) => y.chave !== x.chave)));
+  // 0445: quem era "de" quem saiu volta pro titular (limparVinculosDe ignora quem está marcado pra sair).
+  const tirar = (x: PessoaQuemVai) => setLista((l) => limparVinculosDe(x.pessoa_id ? l.map((y) => (y.chave === x.chave ? { ...y, removida: true } : y)) : l.filter((y) => y.chave !== x.chave)));
+
+  /**
+   * Escolheu alguém na busca. Pessoa ainda não gravada: só preenche. Pessoa JÁ gravada
+   * trocada por outra: a antiga sai (a RPC cancela a vaga dela) e entra a nova no lugar —
+   * quem era "de" a antiga passa a ser "de" a nova.
+   */
+  function escolher(p: PessoaQuemVai, s: SugestaoPessoa) {
+    const novo = acompanhanteDaSugestao(s);
+    if (s.origem === "qs" && s.cliente_id === p.cliente_id) { mudar(p.chave, novo); return; }
+    if (!p.pessoa_id) {
+      // Já era outra pessoa escolhida na busca: os documentos dela não ficam na nova.
+      const limpo = p.cliente_id || p.extras?.bitrix_contato_id ? { nome: "", cpf: "", nascimento: "", email: "", telefone: "", extras: undefined } : {};
+      mudar(p.chave, { ...limpo, ...novo });
+      return;
+    }
+    const chave = novaChave();
+    setLista((l) => l.flatMap((x) => x.chave === p.chave
+      ? [{ ...x, removida: true }, { ...nova(), chave, vinculo: x.vinculo, vinculo_de: x.vinculo_de, ...novo }]
+      : [x.vinculo_de === p.chave ? { ...x, vinculo_de: chave } : x]));
+  }
 
   async function salvar() {
     // Linha nova totalmente em branco não conta.
@@ -90,13 +119,12 @@ export default function EditarQuemVai({ negocioId, titular, pessoas, onFechar, o
               <Botao variante="fantasma" onClick={() => tirar(p)}>Tirar</Botao>
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <BuscaNoCartao temNome={!!p.nome.trim()} clienteId={p.cliente_id} bitrixContatoId={p.extras?.bitrix_contato_id}
+                ocultarClientes={ativas.filter((x) => x.chave !== p.chave).map((x) => x.cliente_id)}
+                onEscolher={(s) => escolher(p, s)} />
               <Campo rotulo="Nome completo *"><Entrada value={p.nome} onChange={(e) => mudar(p.chave, { nome: e.target.value })} /></Campo>
-              <Campo rotulo={`É o quê de ${titular || "quem comprou"}? *`}>
-                <select className="rel-input" value={p.vinculo} onChange={(e) => mudar(p.chave, { vinculo: e.target.value as VinculoViajante })}>
-                  <option value="">Escolha…</option>
-                  {Object.entries(VINCULOS_VIAJANTE).map(([k, r]) => <option key={k} value={k}>{r}</option>)}
-                </select>
-              </Campo>
+              <CampoVinculo obrigatorio vinculo={p.vinculo} vinculoDe={p.vinculo_de ?? ""} titular={titular}
+                outros={ativas.filter((x) => x.chave !== p.chave)} onMudar={(m) => mudar(p.chave, m)} />
               <Campo rotulo="CPF"><Entrada inputMode="numeric" placeholder="000.000.000-00" value={p.cpf} onChange={(e) => mudar(p.chave, { cpf: e.target.value })} /></Campo>
               <Campo rotulo="Nascimento"><Entrada type="date" value={p.nascimento} onChange={(e) => mudar(p.chave, { nascimento: e.target.value })} /></Campo>
               <Campo rotulo="E-mail"><Entrada type="email" value={p.email} onChange={(e) => mudar(p.chave, { email: e.target.value })} /></Campo>
