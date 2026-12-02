@@ -150,6 +150,15 @@ function blocoVoz(sdrNome, perfil) {
   if (m.pct_quebra_linha != null) num.push(`${m.pct_quebra_linha}% dos balões têm quebra de linha dentro`);
   if (m.pct_espaco_antes_interrogacao >= 15) num.push('costuma escrever com espaço antes do "?" ( ?)');
   if (m.curtas?.length) num.push(`respostas curtas que usa: ${m.curtas.slice(0, 10).map((c) => `"${c.t}"`).join(', ')}`);
+  const h = m.habitos;
+  if (h?.turnos) {
+    num.push(`por resposta manda 1 balão em ${h.baloes_1}% das vezes, 2 em ${h.baloes_2}%, 3 ou mais em ${h.baloes_3mais}% (siga essa proporção)`);
+    if (h.pct_ponto_final != null) num.push(h.pct_ponto_final <= 10 ? 'quase nunca põe ponto final no fim do balão' : `põe ponto final em ${h.pct_ponto_final}% dos balões`);
+    if (h.pct_exclamacao != null) num.push(`usa "!" em ${h.pct_exclamacao}% dos balões`);
+    if (h.pct_pra != null) num.push(h.pct_pra >= 50 ? 'escreve "pra/pro" (não "para")' : h.pct_pra <= 10 ? 'escreve "para" (quase nunca "pra")' : `mistura "pra" e "para" (${h.pct_pra}% "pra")`);
+    if (h.pct_vc != null) num.push(h.pct_vc >= 50 ? 'escreve "vc"' : 'escreve "você" por extenso (nunca "vc")');
+    if (h.abreviacoes?.length) num.push(`abreviações que usa: ${h.abreviacoes.join(', ')}`);
+  }
   if (num.length) linhas.push('Números: ' + num.join('; ') + '.');
   if (perfil.instrucoes?.trim()) linhas.push('Observações do gestor sobre esse SDR: ' + perfil.instrucoes.trim());
   const ex = (perfil.exemplos || []).slice(0, 3);
@@ -163,6 +172,26 @@ function blocoVoz(sdrNome, perfil) {
   return linhas.join('\n');
 }
 
+/**
+ * Respostas REAIS do SDR pra mensagens parecidas com a de agora (ia_atend_pares,
+ * 0451). É o que mais aproxima o jeito: a IA vê como ele(a) reagiu de verdade.
+ */
+export function blocoParecidos(sdrNome, pares) {
+  const l = (Array.isArray(pares) ? pares : []).filter((p) => p?.cliente && Array.isArray(p.resposta) && p.resposta.length);
+  if (!l.length) return '';
+  const linhas = [
+    `COMO ${sdrNome.toUpperCase()} RESPONDEU DE VERDADE A MENSAGENS PARECIDAS COM ESTA`,
+    `Copie o JEITO (tamanho, quantos balões, palavras, emoji, se pergunta ou afirma), como se fosse ${sdrNome} escrevendo. O CONTEÚDO não: preço, data, turma e especialista vêm só das ferramentas. [nome], [valor], [data], [hora] marcam dado que foi tirado. Cada item da lista é um balão separado.`,
+  ];
+  l.slice(0, 6).forEach((p, i) => {
+    const tag = p.abertura ? ' (1ª resposta da conversa)' : p.retomada ? ' (cliente voltando depois de um tempo)' : '';
+    linhas.push(`--- ${i + 1}${tag} ---`);
+    linhas.push(`Cliente: ${JSON.stringify(String(p.cliente).slice(0, 300))}`);
+    linhas.push(`${sdrNome}: ${JSON.stringify(p.resposta.map((b) => String(b).slice(0, 300)))}`);
+  });
+  return linhas.join('\n');
+}
+
 function blocoFicha(ficha) {
   const preenchidos = Object.entries(CAMPOS_FICHA).filter(([k]) => ficha?.[k]);
   const vazios = Object.entries(CAMPOS_FICHA).filter(([k]) => !ficha?.[k] && k !== 'observacoes');
@@ -173,7 +202,7 @@ function blocoFicha(ficha) {
   ].filter(Boolean).join('\n');
 }
 
-export function montarPrompt({ config, sdr, perfil, licoes, ficha, cenario = '' }) {
+export function montarPrompt({ config, sdr, perfil, licoes, ficha, cenario = '', parecidos = [] }) {
   const nome = nomeDoSdr(sdr?.name);
   const troca = (t) => String(t || '').replaceAll('{SDR}', nome);
   return [
@@ -182,6 +211,7 @@ export function montarPrompt({ config, sdr, perfil, licoes, ficha, cenario = '' 
     '\n# ' + blocoVoz(nome, perfil),
     licoes?.length ? '\n# LIÇÕES APRENDIDAS (aprovadas pelo gestor — siga sempre)\n' + licoes.map((l) => `- ${l.texto}`).join('\n') : '',
     '\n# ' + blocoFicha(ficha),
+    parecidos?.length ? '\n# ' + blocoParecidos(nome, parecidos) : '',
     cenario ? `\n# CONTEXTO DO LEAD\n${cenario}` : '',
     `\nAgora é ${hojeSP()} (horário de São Paulo).`,
     '\n# RITMO DA CONVERSA (siga sempre)\n' +
@@ -473,14 +503,31 @@ export function limparBaloes(baloes, { jaFalou = false } = {}) {
 
 // ── O agente ─────────────────────────────────────────────────────────────────
 
+/** Respostas reais do SDR pra mensagens parecidas (falhou = segue sem). */
+export async function paresParecidos({ sdrId, historico, situacao }) {
+  if (!sdrId || !Array.isArray(historico) || !historico.length) return [];
+  const ultima = historico[historico.length - 1];
+  if (ultima?.papel !== 'cliente') return [];
+  const texto = String(ultima.texto || '').split('\n').filter((l) => !/^\(mensagem mandada .* depois da anterior\)$/.test(l.trim())).join('\n').slice(0, 500);
+  const sit = situacao || (historico.some((h) => h.papel !== 'cliente') ? 'andamento' : 'nova');
+  try {
+    const r = await rest('rpc/ia_atend_pares_parecidos', { method: 'POST', body: { p_sdr: sdrId, p_texto: texto, p_situacao: sit, p_n: 6 }, timeoutMs: 6000 });
+    return Array.isArray(r) ? r : [];
+  } catch (e) {
+    console.warn('[ia-atend] pares parecidos falhou', String(e?.message || e).slice(0, 160));
+    return [];
+  }
+}
+
 /**
  * historico: [{ papel: 'cliente'|'ia', texto }] em ordem (a última é do cliente).
  * Devolve { baloes, ctx, chamadas: [{ nome, args, resultado }], avisos, uso, ms }.
  */
-export async function rodarAgente({ config, sdr, perfil, licoes, historico, ctx, cenario = '', prazoMs = 50_000 }) {
+export async function rodarAgente({ config, sdr, perfil, licoes, historico, ctx, cenario = '', situacao = null, prazoMs = 50_000 }) {
   const t0 = Date.now();
   const prazo = t0 + prazoMs;
-  const sistema = montarPrompt({ config, sdr, perfil, licoes, ficha: ctx.ficha || {}, cenario });
+  const parecidos = await paresParecidos({ sdrId: sdr?.id, historico, situacao });
+  const sistema = montarPrompt({ config, sdr, perfil, licoes, ficha: ctx.ficha || {}, cenario, parecidos });
   const messages = [{ role: 'system', content: sistema }];
   for (const h of historico.slice(-40)) {
     // Cliente pode mandar vários balões seguidos: viram uma mensagem só, um por linha.
@@ -546,6 +593,15 @@ export async function recalcularPerfil(sdrId, { forcarEstilo = false } = {}) {
   if (!sdr) throw Object.assign(new Error('SDR não encontrado.'), { status: 404, publico: true });
   const amostra = await rest('rpc/ia_atend_amostra_sdr', { method: 'POST', body: { p_sdr: sdrId, p_dias: 90 }, timeoutMs: 25_000 });
   const { amostra: msgs = [], exemplos = [], ...metricas } = amostra || {};
+  // 0451: banco de "cliente disse → SDR respondeu" + hábitos finos de escrita.
+  let pares = [];
+  try {
+    await rest('rpc/ia_atend_montar_pares', { method: 'POST', body: { p_sdr: sdrId, p_dias: 120 }, timeoutMs: 60_000 });
+    metricas.habitos = await rest('rpc/ia_atend_habitos', { method: 'POST', body: { p_sdr: sdrId }, timeoutMs: 15_000 });
+    pares = (await rest(`ia_atend_pares?select=cliente,resposta&sdr_id=eq.${encodeURIComponent(sdrId)}&order=em.desc&limit=80`)) || [];
+  } catch (e) {
+    console.warn('[ia-atend] pares/hábitos falharam', String(e?.message || e).slice(0, 160));
+  }
   const nome = nomeDoSdr(sdr.name);
 
   let estilo = atual?.estilo || '';
@@ -569,6 +625,7 @@ export async function recalcularPerfil(sdrId, { forcarEstilo = false } = {}) {
             'Responda em JSON: {"estilo": "- tópico 1\\n- tópico 2 ..."}',
             '\nNÚMEROS:\n' + JSON.stringify(metricas),
             '\nMENSAGENS (amostra aleatória):\n' + msgs.slice(0, 160).map((m) => `• ${JSON.stringify(String(m).slice(0, 260))}`).join('\n'),
+            pares.length ? '\nCLIENTE DISSE → ' + nome.toUpperCase() + ' RESPONDEU (cada item da lista é um balão; repare em como REAGE ao que o cliente diz):\n' + pares.slice(0, 60).map((p) => `• Cliente: ${JSON.stringify(String(p.cliente).slice(0, 200))}\n  ${nome}: ${JSON.stringify(p.resposta)}`).join('\n') : '',
             '\nCONVERSAS QUE VIRARAM REUNIÃO:\n' + exemplos.slice(0, 3).map((c, i) => `--- ${i + 1} ---\n` + (c.msgs || []).map((x) => `${x.de === 'cliente' ? 'Cliente' : nome}: ${JSON.stringify(String(x.t))}`).join('\n')).join('\n'),
           ].join('\n'),
         },

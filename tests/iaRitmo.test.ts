@@ -78,3 +78,30 @@ test("contexto do lead: retomada com reunião que o cliente faltou", () => {
   assert.match(t, /o cliente não apareceu/);
   assert.match(contextoDoLead({ nomeLead: "", nomeSdr: "Mariana", msgs: [{ direction: "in", sent_at: em(0) }] }), /conversa NOVA/);
 });
+
+// ── Voz fiel: respostas reais parecidas + hábitos (0451) ──
+import { blocoParecidos, montarPrompt } from "../api/_iaAtend.js";
+
+test("bloco de respostas parecidas: cada balão separado, sem bloco quando vazio", () => {
+  assert.equal(blocoParecidos("Yanca", []), "");
+  const t = blocoParecidos("Yanca", [
+    { cliente: "Oi [nome]", resposta: ["Oiie [nome], tudo bem ?", "Qual seria o seu interesse ?"], abertura: true, retomada: false },
+  ]);
+  assert.match(t, /COMO YANCA RESPONDEU DE VERDADE/);
+  assert.match(t, /1ª resposta da conversa/);
+  assert.match(t, /Yanca: \["Oiie \[nome\], tudo bem \?","Qual seria o seu interesse \?"\]/);
+});
+
+test("prompt leva hábitos e respostas parecidas", () => {
+  const p = montarPrompt({
+    config: { regras_base: "regras", metodo: "método" },
+    sdr: { name: "Mariana" },
+    perfil: { metricas: { mensagens: 10, habitos: { turnos: 100, baloes_1: 71, baloes_2: 22, baloes_3mais: 7, pct_ponto_final: 1, pct_exclamacao: 9, pct_pra: 1, pct_vc: 0, abreviacoes: [] } } },
+    licoes: [], ficha: {},
+    parecidos: [{ cliente: "Quanto custa em duplo?", resposta: ["O valor seria por pessoa"] }],
+  });
+  assert.match(p, /1 balão em 71%/);
+  assert.match(p, /quase nunca põe ponto final/);
+  assert.match(p, /escreve "você" por extenso/);
+  assert.match(p, /O valor seria por pessoa/);
+});

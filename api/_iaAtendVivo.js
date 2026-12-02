@@ -245,6 +245,7 @@ export async function responderAoVivo({ leadId, sdrId, phoneId, wamid, esperaMs 
     ).catch(() => []);
     const r = await rodarAgente({
       config, sdr, perfil, licoes, historico, ctx,
+      situacao: situacaoDaConversa(msgs).tipo,
       cenario: contextoDoLead({ nomeLead, nomeSdr: nomeDoSdr(sdr?.name), msgs, reunioes, criadoEm: lead.created_at }),
     });
 
