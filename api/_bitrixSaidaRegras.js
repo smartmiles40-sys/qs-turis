@@ -17,7 +17,11 @@
 // do que não mover, e ninguém decidiu ainda qual é a coluna de ganho. O mesmo
 // vale aqui: com ETAPA_GANHO vazia, o card não muda de coluna.
 // Quando decidirem, é UMA linha (ex.: 'WON' no funil 0 — confira o funil do card).
-export const ETAPA_GANHO = '';
+// 02/12 (Bruno): "Ganho de SDR vira agendamento mesmo" → coluna "Reunião Agendada"
+// do funil Pré-Vendas (C25:WON). Só move card que AINDA está no funil 25 — quem
+// já foi pro Comercial (funil 0) não volta (trava em _bitrixSaida.js).
+export const ETAPA_GANHO = 'C25:WON';
+export const FUNIL_GANHO = '25';
 
 /**
  * Monta o que o ganho escreve no card. `null` = sem negócio, nada a fazer.

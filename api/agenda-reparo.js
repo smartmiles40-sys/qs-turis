@@ -76,6 +76,7 @@
 // -----------------------------------------------------------------------------
 
 import { rest, segredoConfere } from './_supabaseAdmin.js';
+import { reuniaoEhExpedicao } from './_etapaRealizada.js';
 import { criarSalaDoMeet, enviarReuniaoAoBitrix } from './_agenda.js';
 import { googleConfigurado, motivoNaoConfigurado } from './_google.js';
 import { bitrixConfigurado } from './_bitrixLead.js';
@@ -355,6 +356,7 @@ export function montarDesfecho(m) {
     data: String(m.realizada_em ?? m.scheduled_at).slice(0, 10),
     valor: m.venda_valor ?? undefined,
     tipo_venda: m.venda_tipo || undefined,
+    expedicao: reuniaoEhExpedicao(m),
     sal: sal ?? undefined,
     motivo: motivo ?? undefined,
   };

@@ -26,6 +26,7 @@
 // -----------------------------------------------------------------------------
 
 import { rest, insert, segredoConfere } from './_supabaseAdmin.js';
+import { TIPO_VENDA_EXPEDICAO } from './_etapaRealizada.js';
 import { bx, comentarNoNegocio, bitrixConfigurado, moverNegocioParaReuniao, moverNovoLeadParaFollowUp } from './_bitrixLead.js';
 import { gravarGanhoNoBitrix, enviarReuniaoDireto } from './_bitrixSaida.js';
 import { deveLevarParaReuniao } from './_bitrixSaidaRegras.js';
@@ -81,7 +82,8 @@ const OPCAO = {
 // em 17/08. O lead do QS aponta pra ESTE negócio (bitrix_id), não pro do funil 25
 // de pré-vendas. Se uma etapa for recriada no Bitrix, o código muda: atualizar aqui.
 const ETAPA = {
-  negociacao:    'UC_YGG9JY',  // "Em Negociação"  — para onde vai quem fez a reunião
+  negociacao:    'UC_YGG9JY',  // "Em Negociação"  — reunião de EXPEDIÇÃO realizada (02/12)
+  cotacao:       'UC_3I8BDW',  // "Em cotação"     — reunião realizada de pacote/outros (02/12)
   no_show:       'UC_3Y96XD',  // "No-Show"
   reagendamento: 'UC_ANBZSL',  // "Reagendamento"  — separado do no-show a pedido do Bruno
   desistencia:   'UC_NV92A7',  // "Cancelamento/Desistência" (o Dashboard conta por ela)
@@ -102,6 +104,7 @@ const ETAPAS_DA_REUNIAO = new Set([
   'PREPAYMENT_INVOICE',  // SQL - Orçamentos e Propostas
   'EXECUTING',           // Reunião de Vendas
   ETAPA.negociacao,
+  ETAPA.cotacao,
   ETAPA.reagendamento,
   ETAPA.no_show,
 ]);
@@ -159,7 +162,8 @@ const CAMPOS_POR_DESFECHO = {
     [CAMPO.sal]: d.sal === 'aceito' ? OPCAO.sal_aceito : d.sal === 'recusado' ? OPCAO.sal_recusado : undefined,
     [CAMPO.valor]: d.valor,
     [CAMPO.tipo_venda]: d.tipo_venda,
-    STAGE_ID: ETAPA.negociacao,
+    // 02/12: expedição → Em Negociação; pacote/outros → Em cotação (igual ao cartão do closer, 0448).
+    STAGE_ID: (d.expedicao === true || String(d.tipo_venda ?? '') === TIPO_VENDA_EXPEDICAO) ? ETAPA.negociacao : ETAPA.cotacao,
   }),
   no_show: (d) => ({
     [CAMPO.no_show_data]: d.data,

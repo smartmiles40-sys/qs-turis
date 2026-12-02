@@ -24,22 +24,24 @@ const CATALOGO = R.montarCatalogo(
   ]
 );
 
-test("ganho: sem valor só comenta; não muda coluna (STAGE_GANHO vazio como no n8n)", () => {
-  const g = R.montarGanho({ bitrixId: "123", closedValue: null, fullName: "Ana" });
+test("ganho: sem etapa e sem valor só comenta", () => {
+  const g = R.montarGanho({ bitrixId: "123", closedValue: null, fullName: "Ana" }, "");
   assert.equal(g.id, 123);
   assert.equal(g.mexeNoCard, false);
   assert.deepEqual(g.fields, {});
   assert.equal(g.comentario, "🏆 Lead marcado como GANHO no QS.\nValor fechado: não informado\nLead: Ana");
-  assert.equal(R.ETAPA_GANHO, "");
+  // 02/12: ganho de SDR = "Reunião Agendada" da Pré-Vendas.
+  assert.equal(R.ETAPA_GANHO, "C25:WON");
+  assert.equal(R.FUNIL_GANHO, "25");
 });
 
 test("ganho: valor positivo vira OPPORTUNITY; zero/vazio não", () => {
-  const g = R.montarGanho({ bitrixId: 9, closedValue: "35000" });
+  const g = R.montarGanho({ bitrixId: 9, closedValue: "35000" }, "");
   assert.deepEqual(g.fields, { OPPORTUNITY: 35000 });
   assert.equal(g.mexeNoCard, true);
   assert.match(g.comentario, /Valor fechado: R\$ 35\.000/);
-  assert.equal(R.montarGanho({ bitrixId: 9, closedValue: 0 }).mexeNoCard, false);
-  assert.equal(R.montarGanho({ bitrixId: 9, closedValue: "" }).mexeNoCard, false);
+  assert.equal(R.montarGanho({ bitrixId: 9, closedValue: 0 }, "").mexeNoCard, false);
+  assert.equal(R.montarGanho({ bitrixId: 9, closedValue: "" }, "").mexeNoCard, false);
   assert.equal(R.montarGanho({ bitrixId: null, closedValue: 10 }), null);
 });
 

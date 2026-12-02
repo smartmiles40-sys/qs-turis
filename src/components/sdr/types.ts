@@ -259,6 +259,9 @@ export interface Meeting {
    */
   venda_valor?: number | null;
   venda_tipo?: string | null;
+  /** Produto da reunião (expedicao, pacote, outros…) e a expedição escolhida — decidem a coluna da reunião realizada (02/12). */
+  produto?: string | null;
+  expedicao_id?: string | null;
   /** Última vez que o /api/bitrix-sync aceitou este desfecho (0079). */
   desfecho_enviado_em?: string | null;
   /** Último erro do envio do desfecho (0085). Nulo com enviado_em = chegou. */

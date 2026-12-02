@@ -1512,6 +1512,8 @@ async function enviarDesfecho(meeting: Meeting): Promise<MeetingResult> {
     data: String(meeting.realizada_em ?? meeting.scheduled_at).slice(0, 10),
     valor: meeting.venda_valor ?? undefined,
     tipo_venda: meeting.venda_tipo || undefined,
+    // 02/12: expedição realizada → "Em Negociação"; o resto → "Em cotação" (api/_etapaRealizada.js, 0448).
+    expedicao: meeting.produto === "expedicao" || !!meeting.expedicao_id || meeting.venda_tipo === "69",
     sal: sal ?? undefined,
     motivo: motivo ?? undefined,
   });

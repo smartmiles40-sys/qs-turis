@@ -10,6 +10,8 @@ process.env.SUPABASE_SERVICE_ROLE_KEY = "chave";
 type Chamada = { url: string; method: string; body: unknown };
 let chamadas: Chamada[] = [];
 let recusarUpdate = false;
+// 02/12: o ganho lê o card antes (só move quem ainda está na Pré-Vendas, funil 25).
+let cardAtual: { CATEGORY_ID: string; STAGE_ID: string } = { CATEGORY_ID: "0", STAGE_ID: "EXECUTING" };
 
 function resposta(obj: unknown) {
   return { ok: true, status: 200, json: async () => obj, text: async () => (obj == null ? "" : JSON.stringify(obj)) };
@@ -21,6 +23,7 @@ function resposta(obj: unknown) {
   if (url.includes("/rest/v1/bitrix_fields")) return resposta([{ alias: "email_cliente", field_name: "UF_EMAIL" }]);
   if (url.includes("/rest/v1/v_opcoes_por_alias")) return resposta([]);
   if (url.includes("/rest/v1/qs_meetings")) return resposta(null);
+  if (url.endsWith("crm.deal.get.json")) return resposta({ result: { ID: "9", ...cardAtual } });
   if (url.endsWith("crm.deal.update.json")) return resposta(recusarUpdate ? { error: "ERR", error_description: "campo inválido" } : { result: true });
   if (url.endsWith("crm.timeline.comment.add.json")) return resposta({ result: 77 });
   throw new Error("url inesperada " + url);
@@ -28,7 +31,7 @@ function resposta(obj: unknown) {
 
 const S = await import("../../api/_bitrixSaida.js");
 
-beforeEach(() => { chamadas = []; recusarUpdate = false; });
+beforeEach(() => { chamadas = []; recusarUpdate = false; cardAtual = { CATEGORY_ID: "0", STAGE_ID: "EXECUTING" }; });
 
 test("reunião ok: update → comentário → marca sincronizada (amarrada ao lead)", async () => {
   const r = await S.enviarReuniaoDireto({ bitrix_id: "42", meeting_id: "m1", lead_id: "l1", client_email: "a@b.com" });
@@ -56,15 +59,29 @@ test("reunião recusada: marca o erro e não comenta", async () => {
 test("ganho sem valor: só o comentário", async () => {
   const r = await S.gravarGanhoNoBitrix({ bitrixId: "9", closedValue: null, fullName: "Ana" });
   assert.deepEqual(r, { ok: true, code: "comentado" });
-  assert.deepEqual(chamadas.map((c) => c.url.split("/").pop()), ["crm.timeline.comment.add.json"]);
+  assert.deepEqual(chamadas.map((c) => c.url.split("/").pop()), ["crm.deal.get.json", "crm.timeline.comment.add.json"]);
 });
 
 test("ganho com valor: update (com evento na timeline) e comentário, mesmo se o update falhar", async () => {
   let r = await S.gravarGanhoNoBitrix({ bitrixId: "9", closedValue: 1000 });
   assert.equal(r.code, "gravado");
-  assert.deepEqual(chamadas[0].body, { id: 9, fields: { OPPORTUNITY: 1000 }, params: { REGISTER_SONET_EVENT: "Y" } });
+  assert.deepEqual(chamadas.find((c) => c.url.endsWith("crm.deal.update.json"))!.body, { id: 9, fields: { OPPORTUNITY: 1000 }, params: { REGISTER_SONET_EVENT: "Y" } });
   chamadas = []; recusarUpdate = true;
   r = await S.gravarGanhoNoBitrix({ bitrixId: "9", closedValue: 1000 });
   assert.deepEqual(r, { ok: true, code: "so_comentario" });
   assert.equal(chamadas.at(-1)!.url.endsWith("crm.timeline.comment.add.json"), true);
+});
+
+test("ganho (02/12): card ainda na Pré-Vendas vai pra Reunião Agendada (C25:WON)", async () => {
+  cardAtual = { CATEGORY_ID: "25", STAGE_ID: "C25:UC_271QUB" };
+  const r = await S.gravarGanhoNoBitrix({ bitrixId: "9", closedValue: null });
+  assert.equal(r.code, "gravado");
+  const up = chamadas.find((c) => c.url.endsWith("crm.deal.update.json"))!;
+  assert.deepEqual((up.body as { fields: unknown }).fields, { STAGE_ID: "C25:WON" });
+});
+
+test("ganho (02/12): card que já está no Comercial não volta pra Pré-Vendas", async () => {
+  cardAtual = { CATEGORY_ID: "0", STAGE_ID: "UC_YGG9JY" };
+  await S.gravarGanhoNoBitrix({ bitrixId: "9", closedValue: null });
+  assert.equal(chamadas.some((c) => c.url.endsWith("crm.deal.update.json")), false);
 });

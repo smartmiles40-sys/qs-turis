@@ -16,7 +16,7 @@
 import { rest } from './_supabaseAdmin.js';
 import { bx, comentarNoNegocio, bitrixConfigurado } from './_bitrixLead.js';
 import {
-  ETAPA_GANHO, montarGanho, montarCatalogo, montarReuniao, marcaDeSincronizada, montarLinhasCatalogo,
+  ETAPA_GANHO, FUNIL_GANHO, montarGanho, montarCatalogo, montarReuniao, marcaDeSincronizada, montarLinhasCatalogo,
 } from './_bitrixSaidaRegras.js';
 
 const enc = encodeURIComponent;
@@ -52,6 +52,16 @@ export async function gravarGanhoNoBitrix({ bitrixId, closedValue, fullName }, {
   const g = montarGanho({ bitrixId, closedValue, fullName }, ETAPA_GANHO);
   if (!g) return { ok: false, code: 'sem-bitrix-id' };
 
+  // 02/12: a coluna "Reunião Agendada" (C25:WON) só vale pra card que ainda está
+  // na Pré-Vendas. Card que já foi pro Comercial (ou já está lá) não é puxado.
+  if (g.fields.STAGE_ID) {
+    let deal = null;
+    try { deal = await bx('crm.deal.get', { id: g.id }, timeoutMs); } catch (e) { console.error('[bitrix-saida] ganho: crm.deal.get', g.id, ':', e?.message); }
+    if (!deal || String(deal.CATEGORY_ID ?? '') !== FUNIL_GANHO || String(deal.STAGE_ID || '') === g.fields.STAGE_ID) {
+      delete g.fields.STAGE_ID;
+      g.mexeNoCard = Object.keys(g.fields).length > 0;
+    }
+  }
   let gravou = !g.mexeNoCard;
   if (g.mexeNoCard) {
     try {

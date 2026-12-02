@@ -32,6 +32,7 @@
 import { rest, insert, segredoConfere } from './_supabaseAdmin.js';
 import { procurarNegocioPorTelefone, bitrixConfigurado } from './_bitrixLead.js';
 import { rodadaRetentativa } from './_leadCardBitrix.js';
+import { rodadaDonoNoBitrix } from './_leadDonoBitrix.js';
 import { comSentry } from './_sentry.js';
 
 /** Quanto tempo entre o card e a reunião ainda conta como "o mesmo evento". */
@@ -81,7 +82,12 @@ async function handler(req, res) {
         offset: req.query?.offset,
       });
       if (acao === 'retentar') console.log(`[lead-card] rodada: ${JSON.stringify({ ...r, detalhes: undefined })}`);
-      return res.status(200).json({ ok: true, ...r });
+      // 02/12 (0449): lead transferido de SDR → troca o responsável do card (só na Pré-Vendas).
+      let dono = null;
+      try { dono = await rodadaDonoNoBitrix({ seco: acao === 'simular' }); }
+      catch (e) { console.error('[lead-dono] rodada falhou:', e?.message); dono = { erro: String(e?.message || e).slice(0, 200) }; }
+      if (acao === 'retentar' && dono?.fila) console.log(`[lead-dono] rodada: ${JSON.stringify(dono)}`);
+      return res.status(200).json({ ok: true, ...r, dono });
     } catch (e) {
       console.error('[lead-card] rodada falhou:', e?.message);
       return res.status(502).json({ ok: false, error: String(e?.message || 'falhou').slice(0, 300) });
