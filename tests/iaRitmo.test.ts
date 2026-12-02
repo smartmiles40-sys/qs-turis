@@ -42,3 +42,39 @@ test("pausas: crescem com o texto, com piso e teto", () => {
   const p = pausaEntreBaloes("Qual mês fica melhor pra você?", 0.5);
   assert.ok(p >= 3000 && p <= 16000, String(p));
 });
+
+// ── Contexto: nova × em andamento × retomando ──
+import { situacaoDaConversa, marcaDePausa, haQuanto } from "../api/_iaRitmo.js";
+import { contextoDoLead } from "../api/_iaAtendVivo.js";
+
+const em = (h: number) => new Date(Date.UTC(2026, 10, 20, 12) + h * 3600_000).toISOString();
+
+test("situação: nova, em andamento e retomando", () => {
+  assert.equal(situacaoDaConversa([{ direction: "in", sent_at: em(0) }]).tipo, "nova");
+  assert.equal(situacaoDaConversa([{ direction: "in", sent_at: em(0) }, { direction: "out", sent_at: em(0.1) }, { direction: "in", sent_at: em(0.5) }]).tipo, "andamento");
+  const r = situacaoDaConversa([{ direction: "in", sent_at: em(0) }, { direction: "out", sent_at: em(1) }, { direction: "in", sent_at: em(73) }, { direction: "in", sent_at: em(73.01) }]);
+  assert.equal(r.tipo, "retomando");
+  assert.equal(haQuanto(r.pausaMs), "há 3 dias");
+  // falou, ninguém respondeu, voltou dias depois
+  const s = situacaoDaConversa([{ direction: "in", sent_at: em(0) }, { direction: "in", sent_at: em(50) }]);
+  assert.equal(s.tipo, "retomando");
+  assert.equal(s.semResposta, true);
+});
+
+test("marca de pausa só depois de 12 h e não atrapalha o 'obrigada'", () => {
+  assert.equal(marcaDePausa(2 * 3600_000), "");
+  assert.equal(marcaDePausa(5 * 24 * 3600_000), "(mensagem mandada 5 dias depois da anterior)\n");
+  assert.equal(clienteEncerrando([{ papel: "ia", texto: "Fico à disposição!" }, { papel: "cliente", texto: "(mensagem mandada 2 dias depois da anterior)\nobrigada!" }]), true);
+});
+
+test("contexto do lead: retomada com reunião que o cliente faltou", () => {
+  const t = contextoDoLead({
+    nomeLead: "Ana", nomeSdr: "Mariana",
+    msgs: [{ direction: "in", sent_at: em(0) }, { direction: "out", sent_at: em(1) }, { direction: "in", sent_at: em(200) }],
+    reunioes: [{ status: "no_show", scheduled_at: em(30) }],
+  });
+  assert.match(t, /RETOMANDO/);
+  assert.match(t, /há 8 dias/);
+  assert.match(t, /o cliente não apareceu/);
+  assert.match(contextoDoLead({ nomeLead: "", nomeSdr: "Mariana", msgs: [{ direction: "in", sent_at: em(0) }] }), /conversa NOVA/);
+});

@@ -25,7 +25,7 @@
 import { waitUntil } from '@vercel/functions';
 import { rest } from './_supabaseAdmin.js';
 import { enviarTexto, marcarComoLida, mostrarDigitando } from './_meta.js';
-import { clienteEncerrando, pausaAntesDoPrimeiro, pausaEntreBaloes } from './_iaRitmo.js';
+import { clienteEncerrando, haQuanto, marcaDePausa, pausaAntesDoPrimeiro, pausaEntreBaloes, situacaoDaConversa } from './_iaRitmo.js';
 import { registrarSaida } from './_waSaida.js';
 import { pediuParaParar } from './_waOptout.js';
 import { assinarTexto, signatureEnabled, signatureName, toE164BR } from './_wa.js';
@@ -99,17 +99,55 @@ const semAssinatura = (t) => String(t || '').replace(/^\*[^*\n]{1,40}\*\n/, '');
 
 function historicoDoWhatsApp(msgs) {
   const out = [];
+  let anteriorEm = null;
   for (const m of msgs) {
-    const texto = m.direction === 'in'
+    let texto = m.direction === 'in'
       ? (m.transcricao || m.content || (m.attachments?.length ? '[mandou um arquivo/foto]' : ''))
       : semAssinatura(m.content);
     if (!String(texto).trim()) continue;
+    // 02/12: pausa grande antes de uma fala do cliente vira marca de tempo, pra
+    // ela saber que ele está RETOMANDO (e não continuando o assunto de agora).
+    const gap = anteriorEm && m.sent_at ? new Date(m.sent_at) - new Date(anteriorEm) : 0;
+    if (m.sent_at) anteriorEm = m.sent_at;
+    if (m.direction === 'in') texto = marcaDePausa(gap) + texto;
     const papel = m.direction === 'in' ? 'cliente' : 'ia';
     const ult = out[out.length - 1];
     if (ult && ult.papel === papel) ult.texto += papel === 'cliente' ? `\n${texto}` : `\n\n${texto}`;
     else out.push({ papel, texto: String(texto) });
   }
   return out;
+}
+
+const STATUS_REUNIAO = { agendada: 'marcada', confirmada: 'confirmada', realizada: 'realizada', no_show: 'o cliente não apareceu', cancelada: 'cancelada', reagendada: 'remarcada', desistencia: 'o cliente desistiu' };
+const dataBr = (iso) => new Date(iso).toLocaleDateString('pt-BR', { timeZone: 'America/Sao_Paulo', day: '2-digit', month: '2-digit' });
+
+/**
+ * 02/12: o que ela precisa saber ANTES de ler as mensagens — é conversa nova,
+ * em andamento ou o cliente voltando depois de dias? Já teve reunião?
+ */
+export function contextoDoLead({ nomeLead, nomeSdr, msgs, reunioes = [], criadoEm = null, agora = Date.now() }) {
+  const s = situacaoDaConversa(msgs);
+  const linhas = [];
+  if (nomeLead) linhas.push(`O cliente se chama ${nomeLead}. Conversa real no WhatsApp do ${nomeSdr}.`);
+  else linhas.push(`Conversa real no WhatsApp do ${nomeSdr}.`);
+  if (s.tipo === 'nova') {
+    linhas.push('SITUAÇÃO: conversa NOVA, é o primeiro contato dele por aqui. Apresente-se uma vez, de forma curta.');
+  } else if (s.tipo === 'retomando') {
+    linhas.push(`SITUAÇÃO: o cliente está RETOMANDO uma conversa que estava parada ${haQuanto(s.pausaMs)} (última mensagem em ${dataBr(s.ultimaEm)}).` +
+      ' Leia o histórico e continue de onde vocês pararam: não se reapresente, não repita o que já foi explicado e não pergunte de novo o que ele já respondeu.' +
+      ' Se ajudar, lembre em meia frase o ponto em que pararam ("da Islândia que você tinha perguntado…"). Se ele mudou de assunto, siga o assunto novo.' +
+      (s.semResposta ? ' Atenção: as mensagens antigas dele ficaram SEM resposta nossa; reconheça isso com leveza (sem se justificar demais).' : ''));
+  } else {
+    linhas.push('SITUAÇÃO: conversa em andamento, vocês estão falando agora. Siga o fio, sem cumprimentar de novo.');
+  }
+  if (msgs?.length >= 40) linhas.push('Você está vendo só as 40 últimas mensagens; pode haver conversa mais antiga.');
+  const passadas = (reunioes || []).filter((r) => r?.scheduled_at);
+  if (passadas.length) {
+    linhas.push('Reuniões com o especialista: ' + passadas.map((r) => `${dataBr(r.scheduled_at)} (${STATUS_REUNIAO[r.status] || r.status})`).join('; ') + '.' +
+      ' Se ele já teve reunião realizada, ele já conversou com o especialista: não ofereça reunião como se fosse a primeira vez; se faltou ou cancelou, ofereça remarcar.');
+  }
+  if (criadoEm && agora - new Date(criadoEm).getTime() > 30 * 24 * 3600_000) linhas.push(`Ele é nosso contato desde ${new Date(criadoEm).toLocaleDateString('pt-BR', { timeZone: 'America/Sao_Paulo' })}.`);
+  return linhas.join('\n');
 }
 
 /** Chegou mensagem nova do cliente depois de `desde` (ISO)? */
@@ -202,9 +240,12 @@ export async function responderAoVivo({ leadId, sdrId, phoneId, wamid, esperaMs 
 
     const ctx = { modo: 'real', lead, ficha: fichaRow?.ficha || {}, estado: 'aberta', desfecho: null, opcoes: trava.opcoes || [] };
     const nomeLead = lead.first_name || lead.full_name || '';
+    const reunioes = await rest(
+      `qs_meetings?select=status,scheduled_at&lead_id=eq.${q(leadId)}&order=scheduled_at.desc&limit=5`,
+    ).catch(() => []);
     const r = await rodarAgente({
       config, sdr, perfil, licoes, historico, ctx,
-      cenario: nomeLead ? `O cliente se chama ${nomeLead}. Conversa real no WhatsApp do ${nomeDoSdr(sdr?.name)}.` : '',
+      cenario: contextoDoLead({ nomeLead, nomeSdr: nomeDoSdr(sdr?.name), msgs, reunioes, criadoEm: lead.created_at }),
     });
 
     // Bem na hora de mandar: alguém assumiu enquanto ela pensava?

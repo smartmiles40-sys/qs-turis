@@ -50,7 +50,9 @@ export function clienteEncerrando(historico) {
   if (!ultima || ultima.papel !== 'cliente') return false;
   const nossa = [...h].reverse().find((x) => x.papel !== 'cliente');
   if (!nossa) return false; // a conversa nem começou: "oi" sozinho é começo, não fim
-  if (!String(ultima.texto || '').split('\n').every((l) => soEncerramento(l))) return false;
+  // A marca de tempo "(mensagem mandada 3 dias depois…)" não conta como fala.
+  const linhas = String(ultima.texto || '').split('\n').filter((l) => !/^\(mensagem mandada .* depois da anterior\)$/.test(l.trim()));
+  if (!linhas.every((l) => soEncerramento(l))) return false;
   const fimDaNossa = String(nossa.texto || '').trim().split('\n').filter(Boolean).slice(-2).join(' ');
   return !fimDaNossa.includes('?');
 }
@@ -74,4 +76,61 @@ export function pausaAntesDoPrimeiro(texto, jaPassouMs, sorte = Math.random()) {
 /** Pausa entre um balão e o próximo: o tempo de digitar o próximo + um respiro. */
 export function pausaEntreBaloes(proximo, sorte = Math.random()) {
   return tempoDeDigitar(proximo, sorte) + Math.round(600 + sorte * 1200);
+}
+
+// ── Contexto: conversa nova, em andamento ou RETOMADA (02/12) ───────────────
+// "Ela consegue ter um contexto das mensagens que já foram trocadas? ... e
+//  entender se a pessoa está retomando as conversas ou é uma conversa nova"
+
+const HORA = 3600_000;
+export const PAUSA_RETOMADA_MS = 12 * HORA;   // parada há 12 h ou mais = retomando
+
+/** "há 3 dias", "há 5 horas", "há 2 semanas", "há 1 mês". */
+export function haQuanto(ms) {
+  const h = Math.round(ms / HORA);
+  if (h < 24) return `há ${Math.max(1, h)} hora${h > 1 ? 's' : ''}`;
+  const d = Math.round(ms / (24 * HORA));
+  if (d < 14) return `há ${d} dia${d > 1 ? 's' : ''}`;
+  if (d < 60) return `há ${Math.round(d / 7)} semanas`;
+  const m = Math.round(d / 30);
+  return `há ${m} ${m > 1 ? 'meses' : 'mês'}`;
+}
+
+/**
+ * `msgs` = linhas de qs_wa_messages em ordem (mais antiga → mais nova), com
+ * direction e sent_at. A "rajada" atual = as mensagens do cliente no fim.
+ * Devolve { tipo: 'nova'|'andamento'|'retomando', pausaMs, ultimaEm, anteriores }.
+ */
+export function situacaoDaConversa(msgs) {
+  const l = (Array.isArray(msgs) ? msgs : []).filter((m) => m?.sent_at);
+  let i = l.length - 1;
+  while (i >= 0 && l[i].direction === 'in') i--;
+  // Começo da rajada atual = primeira 'in' depois da última 'out'.
+  const inicioRajada = l[i + 1];
+  const antes = l.slice(0, i + 1);
+  if (!antes.length) {
+    // Só mensagens do cliente: nova, a não ser que ele já tivesse falado há muito tempo.
+    const ins = l.filter((m) => m.direction === 'in');
+    if (ins.length >= 2) {
+      // procura uma pausa grande dentro das mensagens dele
+      for (let k = ins.length - 1; k > 0; k--) {
+        const gap = new Date(ins[k].sent_at) - new Date(ins[k - 1].sent_at);
+        if (gap >= PAUSA_RETOMADA_MS) return { tipo: 'retomando', pausaMs: gap, ultimaEm: ins[k - 1].sent_at, anteriores: k, semResposta: true };
+      }
+    }
+    return { tipo: 'nova', pausaMs: 0, ultimaEm: null, anteriores: 0 };
+  }
+  const ultima = antes[antes.length - 1];
+  const pausaMs = Math.max(0, new Date(inicioRajada?.sent_at || Date.now()) - new Date(ultima.sent_at));
+  return {
+    tipo: pausaMs >= PAUSA_RETOMADA_MS ? 'retomando' : 'andamento',
+    pausaMs,
+    ultimaEm: ultima.sent_at,
+    anteriores: antes.length,
+  };
+}
+
+/** Marca de tempo que vai no começo de uma fala do cliente depois de uma pausa grande. */
+export function marcaDePausa(gapMs) {
+  return gapMs >= PAUSA_RETOMADA_MS ? `(mensagem mandada ${haQuanto(gapMs).replace('há ', '')} depois da anterior)\n` : '';
 }
