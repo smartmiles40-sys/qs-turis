@@ -105,3 +105,35 @@ test("prompt leva hábitos e respostas parecidas", () => {
   assert.match(p, /escreve "você" por extenso/);
   assert.match(p, /O valor seria por pessoa/);
 });
+
+// ── Qualificação mínima antes de agendar (02/12) ──
+import { faltaParaAgendar, produtoDaFicha, resumoParaCloser, executarFerramenta } from "../api/_iaAtend.js";
+
+const fichaOk = { destino_interesse: "Japão 2027", produto: "expedicao", pessoas: "2, casal", momento: "outubro", orcamento: "faixa faz sentido" };
+
+test("falta pra agendar: lista o que o especialista ainda não sabe", () => {
+  assert.equal(faltaParaAgendar({}).length, 5);
+  assert.deepEqual(faltaParaAgendar({ ...fichaOk, orcamento: "" }), ["se a faixa de investimento faz sentido pra ele (já falou do valor?)"]);
+  assert.equal(faltaParaAgendar(fichaOk).length, 0);
+  assert.equal(produtoDaFicha({ produto: "Pacote personalizado" }), "pacote");
+  assert.equal(produtoDaFicha({ produto: "expedição em grupo" }), "expedicao");
+  assert.match(resumoParaCloser(fichaOk) || "", /Quantas pessoas: 2, casal/);
+});
+
+test("ver_horarios e agendar recusam sem qualificação", async () => {
+  const r = await executarFerramenta("ver_horarios", {}, { modo: "simulacao", ficha: { destino_interesse: "Japão" } });
+  assert.equal(r.ok, false);
+  assert.ok(r.falta.length === 4);
+  const a = await executarFerramenta("agendar_reuniao", { opcao_id: "x" }, { modo: "simulacao", ficha: {}, opcoes: ["x"] });
+  assert.equal(a.ok, false);
+  assert.match(a.erro, /qualificar/);
+  const semEmail = await executarFerramenta("agendar_reuniao", { opcao_id: "x" }, { modo: "simulacao", ficha: fichaOk, opcoes: ["x"] });
+  assert.match(semEmail.erro, /e-mail/);
+});
+
+test("prompt mostra o que falta antes de oferecer horário", () => {
+  const p = montarPrompt({ config: { regras_base: "", metodo: "" }, sdr: { name: "Mariana" }, perfil: null, licoes: [], ficha: { destino_interesse: "Peru" } });
+  assert.match(p, /Ainda falta saber: se é expedição em grupo/);
+  const ok = montarPrompt({ config: { regras_base: "", metodo: "" }, sdr: { name: "Mariana" }, perfil: null, licoes: [], ficha: fichaOk });
+  assert.match(ok, /pode oferecer horário/);
+});

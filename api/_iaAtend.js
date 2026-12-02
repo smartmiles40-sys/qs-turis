@@ -36,6 +36,7 @@ import { sincronizarSite } from './_iaSite.js';
 
 export const CAMPOS_FICHA = {
   destino_interesse: 'Destino/expedição de interesse',
+  produto: 'Tipo de viagem: "expedicao" (viagem em grupo, com data marcada) ou "pacote" (personalizado, data do cliente)',
   situacao: 'S — Situação (quem viaja, experiência, o que despertou)',
   problema: 'P — Problema (o que trava ou preocupa)',
   implicacao: 'I — Implicação (o que perde se adiar/for sozinho)',
@@ -49,6 +50,43 @@ export const CAMPOS_FICHA = {
   temperatura: 'Temperatura (fria / morna / quente)',
   observacoes: 'Observações',
 };
+
+// ── Qualificação mínima antes de agendar (Bruno, 02/12/2026) ──────────────────
+// "ela não pode fazer um agendamento direto com a pessoa caso ela não tenha
+//  minimamente qualificado ... coletar algumas informações para os closer
+//  minimamente conseguirem fazer a reunião".
+// Sem isso a IA não recebe horário (ver_horarios) nem marca (agendar_reuniao).
+export const MINIMO_PARA_AGENDAR = [
+  ['destino_interesse', 'qual destino ou expedição interessa'],
+  ['produto', 'se é expedição em grupo (com data) ou pacote personalizado'],
+  ['pessoas', 'quantas pessoas vão e quem são (casal, família, sozinho, amigos)'],
+  ['momento', 'quando quer viajar (mês, época ou a turma)'],
+  ['orcamento', 'se a faixa de investimento faz sentido pra ele (já falou do valor?)'],
+];
+
+/** O que ainda falta saber pro especialista conseguir fazer a reunião. */
+export function faltaParaAgendar(ficha) {
+  const f = ficha || {};
+  return MINIMO_PARA_AGENDAR.filter(([k]) => !String(f[k] || '').trim()).map(([, o]) => o);
+}
+
+/** "expedicao" | "pacote" | null, do que a IA anotou. */
+export function produtoDaFicha(ficha) {
+  const t = semAcentoBasico(ficha?.produto);
+  if (/pacote|personaliz/.test(t)) return 'pacote';
+  if (/expedi|grupo|turma/.test(t)) return 'expedicao';
+  return null;
+}
+function semAcentoBasico(x) { return String(x || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, ''); }
+
+/** Resumo que vai no card do especialista: tudo que a IA descobriu, em linhas. */
+export function resumoParaCloser(ficha) {
+  const f = ficha || {};
+  const linhas = Object.entries(CAMPOS_FICHA)
+    .filter(([k]) => k !== 'email' && String(f[k] || '').trim())
+    .map(([k, rot]) => `${rot.split(' (')[0].replace(/^[A-Z] — /, '')}: ${String(f[k]).trim()}`);
+  return linhas.length ? 'Qualificação feita pela IA no WhatsApp' + '\n' + linhas.join('\n') : null;
+}
 
 const SECOES = ['resumo', 'roteiro', 'incluso', 'nao-incluso', 'investimento', 'faq', 'contexto-do-destino', 'por-que-com-a-agencia'];
 const MAX_RODADAS = 6;
@@ -212,6 +250,9 @@ export function montarPrompt({ config, sdr, perfil, licoes, ficha, cenario = '',
     licoes?.length ? '\n# LIÇÕES APRENDIDAS (aprovadas pelo gestor — siga sempre)\n' + licoes.map((l) => `- ${l.texto}`).join('\n') : '',
     '\n# ' + blocoFicha(ficha),
     parecidos?.length ? '\n# ' + blocoParecidos(nome, parecidos) : '',
+    '\n# ANTES DE OFERECER HORÁRIO\n' + (faltaParaAgendar(ficha).length
+      ? 'O especialista entra na reunião só com o que você descobrir. Ainda falta saber: ' + faltaParaAgendar(ficha).join('; ') + '. Descubra conversando, uma pergunta por vez, no seu jeito (nada de questionário), e salve com salvar_ficha. Só ofereça horário depois disso, mesmo que o cliente peça pra marcar logo: aí diga que já já marca e faça a pergunta que falta. Se o orçamento claramente não cabe, não agende (encerrar).'
+      : 'O mínimo pro especialista já está na ficha: pode oferecer horário (ver_horarios). Na hora de marcar, peça o e-mail pro convite.'),
     cenario ? `\n# CONTEXTO DO LEAD\n${cenario}` : '',
     `\nAgora é ${hojeSP()} (horário de São Paulo).`,
     '\n# RITMO DA CONVERSA (siga sempre)\n' +
@@ -263,7 +304,7 @@ export const FERRAMENTAS = [
     type: 'function',
     function: {
       name: 'ver_horarios',
-      description: 'Dois horários livres reais pra reunião por vídeo com um especialista. Ofereça exatamente as duas opções devolvidas.',
+      description: 'Dois horários livres reais pra reunião por vídeo com um especialista. Ofereça exatamente as duas opções devolvidas. Só funciona depois que a ficha tem o mínimo pro especialista (destino, tipo de viagem, pessoas, quando, orçamento): salve com salvar_ficha antes. Se faltar algo, ela devolve o que falta.',
       parameters: {
         type: 'object',
         properties: {
@@ -277,7 +318,7 @@ export const FERRAMENTAS = [
     type: 'function',
     function: {
       name: 'agendar_reuniao',
-      description: 'Marca a reunião no horário que o cliente escolheu. Só aceita um id devolvido por ver_horarios.',
+      description: 'Marca a reunião no horário que o cliente escolheu. Só aceita um id devolvido por ver_horarios, e precisa do e-mail do cliente (vai o convite).',
       parameters: {
         type: 'object',
         properties: { opcao_id: { type: 'string' }, email: { type: 'string', description: 'E-mail do cliente pro convite.' } },
@@ -393,6 +434,10 @@ export async function executarFerramenta(nome, args, ctx) {
       return { ok: true, salvos: Object.keys(novo) };
     }
     case 'ver_horarios': {
+      const falta = faltaParaAgendar(ctx.ficha);
+      if (falta.length) {
+        return { ok: false, falta, recado: 'Ainda não dá pra oferecer horário: o especialista precisa saber disso antes da reunião. Descubra conversando, uma coisa por vez e sem cara de formulário, salve com salvar_ficha e só depois chame ver_horarios de novo. Não diga ao cliente que existe essa trava.' };
+      }
       const r = await duasOpcoes({ periodo: args?.periodo || null, dia: args?.dia || null });
       if (!r.ok) return { ok: false, motivo: r.motivo === 'sem_closer' ? 'Nenhum especialista com agenda.' : 'Sem horário livre nos próximos dias. Passe para o SDR.' };
       ctx.opcoes = r.opcoes.map((o) => o.id);
@@ -403,22 +448,22 @@ export async function executarFerramenta(nome, args, ctx) {
       if (!(ctx.opcoes || []).includes(id)) return { ok: false, erro: 'Esse id não foi oferecido. Chame ver_horarios e use um dos ids devolvidos.' };
       const op = lerOpcao(id);
       const email = String(args?.email || ctx.ficha?.email || '').trim();
+      const falta = faltaParaAgendar(ctx.ficha);
+      if (falta.length) return { ok: false, falta, erro: 'Falta qualificar antes de marcar. Descubra isso, salve com salvar_ficha e chame ver_horarios de novo.' };
+      if (!email) return { ok: false, erro: 'Peça o e-mail do cliente pra mandar o convite da reunião e chame agendar_reuniao de novo com ele.' };
       if (email && !emailValido(email)) return { ok: false, erro: 'E-mail parece inválido; confirme com o cliente.' };
       if (email) ctx.ficha = { ...(ctx.ficha || {}), email };
       // Fase 5: no número de verdade, marca na agenda dos closers (a mesma função do autoagendamento).
       if (ctx.modo === 'real') {
         if (!op || !ctx.lead) return { ok: false, erro: 'Opção inválida. Chame ver_horarios de novo.' };
         const f = ctx.ficha || {};
-        const resumo = [
-          f.destino_interesse && `Interesse: ${f.destino_interesse}`,
-          f.pessoas && `Pessoas: ${f.pessoas}`,
-          f.momento && `Quando: ${f.momento}`,
-          f.orcamento && `Orçamento: ${f.orcamento}`,
-        ].filter(Boolean).join(' · ') || null;
+        const produto = produtoDaFicha(f);
+        const temp = semAcentoBasico(f.temperatura).match(/quente|morn|fri/)?.[0];
         const m = await marcarReuniao({
           lead: ctx.lead, opcao: op, email: email || null,
-          titulo: f.destino_interesse ? `Expedição ${String(f.destino_interesse).slice(0, 60)}` : null,
-          resumo, origem: ORIGEM_IA_ATEND,
+          titulo: f.destino_interesse ? `${produto === 'pacote' ? 'Pacote' : 'Expedição'} ${String(f.destino_interesse).slice(0, 60)}` : null,
+          resumo: resumoParaCloser(f), origem: ORIGEM_IA_ATEND,
+          produto, temperatura: temp ? { quente: 'quente', morn: 'morno', fri: 'frio' }[temp] : null,
         });
         if (!m.ok) {
           ctx.opcoes = [];

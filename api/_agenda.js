@@ -984,7 +984,7 @@ export async function quemLevaOCredito(lead, closer) {
  * uma reunião marcada sem link do Meet é um problema pequeno; um cliente que
  * escolheu horário e não foi marcado é o problema grande.
  */
-export async function marcarReuniao({ lead, opcao, email = null, titulo = null, resumo = null, origem = ORIGEM_GLORIA, regras = null }) {
+export async function marcarReuniao({ lead, opcao, email = null, titulo = null, resumo = null, origem = ORIGEM_GLORIA, regras = null, produto = null, temperatura = null }) {
   const r = comRegras(regras);
   const closers = await closersAtivos();
   const closer = closers.find((c) => c.id === opcao.closerId);
@@ -1047,6 +1047,10 @@ export async function marcarReuniao({ lead, opcao, email = null, titulo = null, 
     client_email: emailLimpo,
     booking_date: (() => { const p = emSP(agora); return `${p.ano}-${String(p.mes).padStart(2, '0')}-${String(p.dia).padStart(2, '0')}`; })(),
     tipo: 'primeira',
+    // IA de atendimento (02/12): o produto alimenta o forecast do closer (0450)
+    // e a temperatura diz a ele quem atender primeiro, como no agendamento do SDR.
+    ...(produto ? { produto } : {}),
+    ...(temperatura ? { temperatura_sdr: temperatura } : {}),
     notes: [
       `${origem.frase} · Especialista: ${closer.name}`,
       emailLimpo ? `E-mail: ${emailLimpo}` : 'SEM E-MAIL — o cliente não quis passar, o convite do Google não vai pra ele',
