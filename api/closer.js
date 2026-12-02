@@ -75,6 +75,8 @@
 //   POST { acao: 'contrato-enviar', negocioId, vendaPessoaIds: [...] } → um contrato por pessoa
 //        (o comprador sempre vai junto); idempotente (quem já tem contrato ativo é pulado);
 //        erro numa pessoa não derruba as outras → { ok, resultados[] }
+//   POST { acao: 'contrato-para-cadastro', negocioId } (02/12) → depois de salvar a venda, os dados
+//        da pessoa de cada contrato vivo completam a ficha (rel_clientes) — só o vazio
 //   POST { acao: 'contrato-atualizar', contratoId }→ relê o documento no ZapSign
 //   POST { acao: 'contrato-cancelar', contratoId, motivo } → apaga no ZapSign + cancela
 //   POST ?acao=zapsign-webhook                     → o ZapSign avisa (header X-QS-Secret ou &s=)
@@ -368,13 +370,17 @@ async function planoDoCartao(n) {
     // Banco sem a 0352: tudo é contrato do cartão (= do comprador).
     contratos = ((await rest(`qs_contratos?select=${COLS_PLANO}&negocio_id=eq.${n.id}&order=criado_em.desc&limit=200`)) || []).map((k) => ({ ...k, venda_pessoa_id: null }));
   }
-  const linhas = planoDaFamilia({ pessoas, fichas, contratos, valorTotal: venda.valor_total, hoje: hojeBr() });
-  return { venda, linhas, familia: ativas.length > 1, compradorVpId: ativas.find((p) => p.comprador)?.id || null };
+  // 02/12: venda ainda em negociação (nasceu do "Quem vai") costuma estar sem total — vale o valor
+  // previsto do cartão (o mesmo que a prévia do contrato único usa por último). Sem isso o
+  // titular ficava "sem valor" e o "Enviar contrato para todos" travava nele.
+  const valorTotal = Number(venda.valor_total) > 0 ? venda.valor_total : (Number(n.valor_previsto) > 0 ? n.valor_previsto : venda.valor_total);
+  const linhas = planoDaFamilia({ pessoas, fichas, contratos, valorTotal, hoje: hojeBr() });
+  return { venda, valorTotal, linhas, familia: ativas.length > 1, compradorVpId: ativas.find((p) => p.comprador)?.id || null };
 }
 
 /** Os campos do contrato DAQUELA pessoa a partir da prévia da venda toda. */
 const previaDaLinha = (base, linha, plano) => montarPreviaDaPessoa(base, viajanteDaLinha(linha), {
-  responsavel: responsavelDaLinha(linha), totalDaVenda: plano.venda.valor_total, nViajantes: plano.linhas.length, menor: linha.menor,
+  responsavel: responsavelDaLinha(linha), totalDaVenda: plano.valorTotal ?? plano.venda.valor_total, nViajantes: plano.linhas.length, menor: linha.menor,
 });
 
 /** body.vendaPessoaId → { plano, linha } (ou { erro }). Sem vendaPessoaId → tudo nulo (contrato do cartão). */
@@ -543,6 +549,45 @@ async function enviarParaFamilia(u, n, cfg, body) {
   return { status: 200, body: { ok, resultados } };
 }
 
+/**
+ * 02/12 (Bruno: "o que tem no contrato tem que aparecer no registrar venda"): depois do
+ * venda_subir, os dados da PESSOA de cada contrato vivo (CPF, RG, nascimento, endereço,
+ * e-mail) completam a ficha de quem assinou — o contrato do cartão vai pra ficha de quem
+ * comprou (qs_vendas.cliente_id); o de uma pessoa da família, pra ficha de quem assinou.
+ * SÓ completa o vazio (gravarNoCadastro sem prévia = nunca sobrescreve). Serve pro caso
+ * comum de o lead não ter ficha na hora do contrato (o RG e o endereço ficavam só no contrato).
+ */
+async function contratoParaCadastro(u, body) {
+  const id = String(body.negocioId || '');
+  if (!UUID_RE.test(id)) return { status: 400, body: { error: 'Cartão inválido.' } };
+  const n = await carregarNegocio(id);
+  if (!n) return { status: 404, body: { error: 'Cartão não encontrado.' } };
+  if (!podeMexer(u, n)) return { status: 403, body: { error: 'Sem permissão neste cartão.' } };
+  const venda = (await rest(`qs_vendas?select=id,cliente_id&negocio_id=eq.${n.id}&limit=1`).catch(() => null))?.[0];
+  if (!venda?.cliente_id) return { status: 200, body: { ok: true, cadastros: [] } };
+  const filtro = `negocio_id=eq.${n.id}&status=in.(enviado,visualizado,assinado)&order=criado_em.desc&limit=50`;
+  let contratos;
+  try {
+    contratos = (await rest(`qs_contratos?select=id,status,criado_em,campos,venda_pessoa_id,assinante_cliente_id&${filtro}`)) || [];
+  } catch (e) {
+    if (!/venda_pessoa_id|assinante_cliente_id/.test(String(e?.message || ''))) throw e;
+    contratos = ((await rest(`qs_contratos?select=id,status,criado_em,campos&${filtro}`)) || []).map((k) => ({ ...k, venda_pessoa_id: null, assinante_cliente_id: null }));
+  }
+  // Um contrato por ficha: o assinado ganha, senão o mais novo (a lista já vem do mais novo pro mais velho).
+  const porFicha = new Map();
+  for (const k of contratos) {
+    const alvo = k.venda_pessoa_id ? k.assinante_cliente_id : venda.cliente_id;
+    if (!alvo || !UUID_RE.test(String(alvo)) || !k.campos) continue;
+    const ja = porFicha.get(alvo);
+    if (!ja || (k.status === 'assinado' && ja.status !== 'assinado')) porFicha.set(alvo, k);
+  }
+  const cadastros = [];
+  for (const [clienteId, k] of porFicha) {
+    cadastros.push(await gravarNoCadastro({ negocio: n, campos: normalizarCampos(k.campos), previa: null, userId: u.id, clienteId }));
+  }
+  return { status: 200, body: { ok: true, cadastros } };
+}
+
 /** Lê o documento no ZapSign e aplica o status (webhook e botão "Atualizar"). */
 async function conferirNoZapsign(contrato, autorId) {
   let doc;
@@ -690,6 +735,9 @@ async function acaoDeContrato(acao, req, u, body) {
   }
 
   if (acao === 'contrato-enviar') return enviarContrato(u, body);
+
+  // 02/12 (Bruno): venda salva → os dados da pessoa no contrato vão pra ficha (só o vazio).
+  if (acao === 'contrato-para-cadastro') return contratoParaCadastro(u, body);
 
   // O PDF exatamente como vai sair, com os campos da prévia — sem enviar nada.
   if (acao === 'contrato-pdf-teste') {

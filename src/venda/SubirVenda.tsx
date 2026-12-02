@@ -52,7 +52,7 @@ import {
 import {
   cartoesParaLigar, consolidarVenda, datasDaViagem, fichaDoComprador, itemDoVoucher, itensDaVenda, lerValor, lerVoucher, listarExpedicoesParaVenda,
   montarPayload, mostrarValor, passageirosDosItens, pessoaVazia, salvarRascunhoNoBanco, subirVenda, temModeloNovo, usuariosAtivos,
-  vendaDoContrato, vendaDoNegocio, vendaPorId, viajanteNovo,
+  vendaDoContrato, vendaDoNegocio, vendaPorId, viajanteNovo, contratosDoCartao, copiarContratoParaFicha,
   type CartaoParaLigar, type ExpedicaoVaga, type OrigemVenda, type PessoaVenda, type ResultadoVenda, type Viajante,
 } from "./api";
 import { completarPessoa, normNome, restaurarViajantes, viajantesParaJson, type AcompFicha, type PaxJson } from "./vendaRegras";
@@ -60,6 +60,7 @@ import {
   ESTADOS_VENDA, PASSO, VERSAO_RASCUNHO, chaveRascunho, escolherRascunho, estadoDaVenda, faltasDePassaporteNaTela, faltasParaConsolidar, faltasParaReservar, juntarPessoas,
   lerRascunho, linhaVazia, linhasDoBanco, linhasDoLegado, linhasParaPayload, pagamentoLegadoDasLinhas, pessoasQueOcupamVaga, primeiroPassoDasFaltas,
   problemaDaLinha, problemaParaSalvar, quemSaiu, tirarPessoas, vagasParaEstaVenda, vendaInternacional,
+  contratoMaisNovo, dadosDoContrato, itemPeloContrato, pessoaComContrato,
   type EstadoVenda, type LinhaPagamento, type PaxAtivo, type RascunhoTela,
 } from "./vendaFinal";
 import QuemViaja from "./QuemViaja";
@@ -191,6 +192,8 @@ export default function SubirVenda({ origem, aberto, onFechar, onSalvo, negocio,
   const [ativosPorExp, setAtivosPorExp] = useState<Record<string, PaxAtivo[]>>({});
   // 30/11: a pasta do cartão (closer) — passaporte de quem foi editado no cartão também vale na conferência.
   const [pasta, setPasta] = useState<Familia | null>(null);
+  // 02/12 (Bruno): o que veio do CONTRATO enviado (RG, endereço, o que trocou e a forma de pagamento escrita nele).
+  const [doContrato, setDoContrato] = useState<{ rg: string; endereco: string; mudou: string[]; forma_pagamento: string } | null>(null);
 
   const ehCloser = origem === "closer" && !!negocio;
   /** 30/11: Rel/Ops abrindo uma venda existente pelo id. */
@@ -228,7 +231,7 @@ export default function SubirVenda({ origem, aberto, onFechar, onSalvo, negocio,
     setLinhas([linhaVazia()]); setObsFin(""); setEspecial(false); setEspecialObs(""); setObs(""); setRelResp("");
     setAnalise(null); setErroAnalise(null); setRestaurado(null);
     setPropostasJa([]); setPropostasNovas([]); setDaFicha([]); setOutros([]); setVendaId(null); setAcompsFicha([]);
-    setVendedorId(""); setCartaoLigado(null); setBuscaCartao(""); setPeriodoViagemRel(null); setAtivosPorExp({}); setPasta(null);
+    setVendedorId(""); setCartaoLigado(null); setBuscaCartao(""); setPeriodoViagemRel(null); setAtivosPorExp({}); setPasta(null); setDoContrato(null);
     if (ehCloser) listarPropostasDaVenda({ negocioId: negocio!.id }).then((l) => vivo && setPropostasJa(l)).catch(() => undefined);
     else if (abrirPorId) listarPropostasDaVenda({ negocioId: null, vendaId: vendaIdProp }).then((l) => vivo && setPropostasJa(l)).catch(() => undefined);
     const base = pessoaVazia();
@@ -239,10 +242,12 @@ export default function SubirVenda({ origem, aberto, onFechar, onSalvo, negocio,
       let lista: ItemVenda[] = [];
       const avisos: string[] = [];
       // 30/11: Rel/Ops abrem QUALQUER venda pelo id (vendaPorId) — antes só o closer recarregava a venda salva.
-      const [venda, novo, contrato] = await Promise.all([
+      const [venda, novo, contrato, contratosK] = await Promise.all([
         ehCloser ? vendaDoNegocio(negocio!.id).catch(() => null) : abrirPorId ? vendaPorId(vendaIdProp!) : Promise.resolve(null),
         temModeloNovo(),
         ehCloser ? vendaDoContrato(negocio!.id).catch(() => null) : Promise.resolve(null),
+        // 02/12: os campos do contrato como o closer digitou/corrigiu (qs_contratos.campos — RLS: o closer do cartão e a gestão).
+        ehCloser ? contratosDoCartao(negocio!.id).catch(() => []) : Promise.resolve([]),
       ]);
       if (abrirPorId && !venda) throw new Error("Venda não encontrada (ou você não tem acesso a ela).");
       /** O cartão da venda: o do closer, ou o que a venda aberta pelo id já tem. */
@@ -303,6 +308,8 @@ export default function SubirVenda({ origem, aberto, onFechar, onSalvo, negocio,
       // "Quem vai" do passo 1: contrato (base) ← pasta do cartão ← lista do item ← lista da expedição (a mais completa manda).
       const doContratoVs: Viajante[] = doContrato.filter((x) => !x.comprador).map((x) => ({
         ...viajanteNovo(false, x.nome), cpf: x.cpf, nascimento: x.nascimento, email: x.email, telefone: x.telefone, vinculo: x.vinculo,
+        // 02/12: o valor que saiu no contrato desta pessoa já chega na venda.
+        valor_contratado: x.valor ? mostrarValor(x.valor) : "",
       }));
       const daPasta: Viajante[] = (fam?.pessoas ?? []).filter((x) => !x.comprador && !x.removida_em && x.nome).map((x) => ({
         ...viajanteNovo(false, x.nome ?? ""), cliente_id: x.cliente_id, cpf: x.cpf ?? "", nascimento: (x.nascimento ?? "").slice(0, 10),
@@ -312,7 +319,22 @@ export default function SubirVenda({ origem, aberto, onFechar, onSalvo, negocio,
       // O titular da pasta: passaporte editado no cartão completa quem comprou (só o vazio).
       const titularPasta = fam?.pessoas.find((x) => x.comprador && !x.removida_em);
       if (titularPasta) pessoaFinal = completarPessoa(pessoaFinal, { passaporte: titularPasta.passaporte, passaporte_validade: titularPasta.passaporte_validade });
+      // 02/12 (Bruno): o contrato do TITULAR manda no que foi corrigido nele (nome, CPF, nascimento,
+      // e-mail, telefone). Contrato mais novo que a venda gravada (ou venda ainda não gravada) =
+      // troca o que veio do lead/ficha; mais velho = só completa o vazio. Nunca troca por vazio.
+      const dc = dadosDoContrato(contratosK, titularPasta?.id ?? null);
+      const sobrescrever = !!dc && contratoMaisNovo(dc.criado_em, venda?.atualizado_em ?? null);
+      const comContrato = pessoaComContrato(pessoaFinal, dc?.pessoa, sobrescrever);
+      pessoaFinal = comContrato.pessoa;
       let quemVai = juntarPessoas(daPasta, doContratoVs, true);
+      // Contrato de menor (o pai/mãe assina): o "viajante menor" escrito no contrato entra em "Quem vai".
+      const menorK = dc?.menor ? { ...viajanteNovo(false, dc.menor.nome), nascimento: dc.menor.nascimento, vinculo: "filho" as Viajante["vinculo"] } : null;
+      if (menorK) {
+        const antes = quemVai.length;
+        quemVai = juntarPessoas([menorK], quemVai, true);
+        if (quemVai.length > antes) avisos.push(`O contrato tem ${dc!.menor!.nome} como viajante menor de idade: já entrou em "Quem vai". Confira se o responsável (${pessoaFinal.nome || "quem assinou"}) também viaja.`);
+        for (const k of Object.keys(vjs)) vjs[k] = juntarPessoas([menorK], vjs[k], true);
+      }
       quemVai = juntarPessoas(vOutros, quemVai, true);
       const exp1 = exps[0] ? vjs[exps[0].k] ?? [] : [];
       quemVai = juntarPessoas(exp1, quemVai, true);
@@ -320,15 +342,26 @@ export default function SubirVenda({ origem, aberto, onFechar, onSalvo, negocio,
       const outrosFinal = quemVai.filter((v) => !v.comprador);
 
       // O que vendeu: o tipo do contrato já vem marcado (só se ainda não tem nada).
-      if (!lista.length && contrato?.tipo) {
-        const it = itemVendaVazio(contrato.tipo);
-        if (contrato.tipo === "expedicao" && contrato.expedicao_id) it.dados = { ...it.dados, expedicao_id: contrato.expedicao_id };
-        if (contrato.tipo !== "expedicao" && contrato.valor) it.valor = contrato.valor;
+      // 02/12: contrato de PACOTE também (antes só expedição/aéreo) + ida/volta, destino e o que inclui.
+      const tipoDoContrato = contrato?.tipo ?? dc?.tipo ?? null;
+      if (!lista.length && tipoDoContrato) {
+        const it = itemVendaVazio(tipoDoContrato);
+        if (tipoDoContrato === "expedicao" && contrato?.expedicao_id) it.dados = { ...it.dados, expedicao_id: contrato.expedicao_id };
+        if (dc) {
+          const doK = itemPeloContrato(dc, tipoDoContrato);
+          it.data_inicio = doK.data_inicio; it.data_fim = doK.data_fim; it.dados = { ...it.dados, ...doK.dados };
+        }
+        const valorK = contrato?.valor ?? dc?.valor ?? null;
+        if (tipoDoContrato !== "expedicao" && valorK) it.valor = valorK;
         lista = [it];
-        if (contrato.tipo === "expedicao") vjs[it.k] = [viajanteNovo(true), ...outrosFinal.map((v) => ({ ...v }))];
+        if (tipoDoContrato === "expedicao") vjs[it.k] = [viajanteNovo(true), ...outrosFinal.map((v) => ({ ...v }))];
       }
       if (contrato && (doContrato.length || contrato.tipo)) {
         avisos.push(`Trouxe do contrato enviado: ${[doContrato.length ? `${doContrato.length} pessoa(s)` : "", contrato.tipo ? TIPOS[contrato.tipo].rotulo : ""].filter(Boolean).join(" e ")}. Confira.`);
+      }
+      if (comContrato.mudou.length) {
+        const nomes: Record<string, string> = { nome: "nome", telefone: "telefone", email: "e-mail", cpf: "CPF", nascimento: "nascimento" };
+        avisos.push(`Dados de quem comprou que vieram do contrato: ${comContrato.mudou.map((k) => nomes[k] ?? k).join(", ")}.`);
       }
 
       // Pagamento em linhas: as gravadas → o `pagamento` antigo convertido → 1 linha vazia.
@@ -356,7 +389,8 @@ export default function SubirVenda({ origem, aberto, onFechar, onSalvo, negocio,
       // 0368: com a venda gravada, a lista de vagas diz quantos ocupados já são dela (inclusive na fila do espelho).
       if (venda?.id) void listarExpedicoesParaVenda(venda.id).then((l) => vivo && setExpedicoes(l)).catch(() => undefined);
       setPessoa(pessoaFinal);
-      setDaFicha([...veio]);
+      setDaFicha(veio.filter((k) => !comContrato.mudou.includes(k)));
+      setDoContrato(dc ? { rg: dc.rg, endereco: dc.endereco, mudou: comContrato.mudou, forma_pagamento: dc.forma_pagamento } : null);
       if (venda) {
         setEspecial(venda.condicao_especial); setEspecialObs(venda.condicao_obs); setObs(venda.observacoes);
         setObsFin(venda.obs_financeiro || venda.pagamento.obs || "");
@@ -377,7 +411,9 @@ export default function SubirVenda({ origem, aberto, onFechar, onSalvo, negocio,
       ignorarRascunho.current = false;
       if (pick) {
         const r = pick.r;
-        setPessoa(pessoaTravada ? pessoaFinal : r.pessoa);
+        // 02/12: contrato enviado DEPOIS do rascunho → o que foi corrigido nele vale por cima (nunca com vazio).
+        setPessoa(pessoaTravada ? pessoaFinal
+          : dc && contratoMaisNovo(dc.criado_em, r.salvo_em) ? pessoaComContrato(r.pessoa, dc.pessoa, true).pessoa : r.pessoa);
         setItens(r.itens as ItemVenda[]);
         setValores(r.valores); setViajantes(r.viajantes); setOutros(r.outros.filter((v) => !v.comprador));
         setLinhas(r.linhas.length ? r.linhas : [linhaVazia()]);
@@ -708,6 +744,9 @@ export default function SubirVenda({ origem, aberto, onFechar, onSalvo, negocio,
       throw e;
     }
     let aviso = "";
+    // 02/12: RG e endereço (e o que mais o contrato tiver) vão pra ficha de quem comprou — só o
+    // que estiver VAZIO lá. Importa quando o lead não tinha ficha: ela nasce agora, no venda_subir.
+    if (ehCloser && r.venda_id) void copiarContratoParaFicha(negocio!.id).catch(() => undefined);
     if (r.venda_id) {
       setVendaId(r.venda_id);
       const ids = [...novosIds, ...propostasJa.filter((a) => !a.venda_id).map((a) => a.id)];
@@ -1013,7 +1052,8 @@ A regra é subir a venda com a maior parte já emitida. Consolidar mesmo assim? 
             {internacional && (
               <Aviso>Viagem <b>internacional</b>: pra consolidar, todos precisam de passaporte e validade (o que falta fica em vermelho).</Aviso>
             )}
-            <DadosDaPessoaNaVenda pessoa={pessoa} onMudar={setPessoa} travada={pessoaTravada} daFicha={daFicha} internacional={internacional} />
+            <DadosDaPessoaNaVenda pessoa={pessoa} onMudar={setPessoa} travada={pessoaTravada} daFicha={daFicha} internacional={internacional}
+              doContrato={doContrato} />
             <QuemViaja modo="pessoas" daFicha={acompsFicha} viajantes={outros} nomeComprador={pessoa.nome} dataViagem={dataViagem} totalVenda={total} onViajantes={mudarOutros}
               internacional={internacional} />
           </div>
@@ -1204,6 +1244,12 @@ A regra é subir a venda com a maior parte já emitida. Consolidar mesmo assim? 
                 <p className="text-[14px] font-bold" style={{ color: "var(--ink)" }}>Como vai pagar?</p>
                 <p className="text-[12.5px]" style={{ color: "var(--ink3)" }}>Uma linha pra cada forma (ex.: entrada no Pix + resto no cartão em 10x). A soma tem que dar o total pra consolidar.</p>
               </div>
+              {/* 02/12: a forma de pagamento escrita no contrato, pra lançar nas linhas sem reabrir o contrato. */}
+              {doContrato?.forma_pagamento && (
+                <p className="text-[12.5px] rounded-lg px-3 py-2" style={{ background: "var(--rel-soft)", color: "var(--ink2)" }}>
+                  <b>No contrato está:</b> {doContrato.forma_pagamento}
+                </p>
+              )}
               <PagamentoLinhas linhas={linhas} total={total} onLinhas={setLinhas} />
               <Campo rotulo="Observação para o Financeiro" dica="Ex.: boleto todo dia 10, parte no cartão da mãe, Pix do sinal já caiu.">
                 <textarea className="rel-input" rows={2} value={obsFin} onChange={(e) => setObsFin(e.target.value)} />

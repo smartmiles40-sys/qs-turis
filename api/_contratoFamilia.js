@@ -83,7 +83,12 @@ export function bloqueiosDaPessoa(pessoa, { ficha, assina, valor }) {
     if (!EMAIL_OK.test(String(f.email || '').trim())) b.push(`${quem} está sem e-mail no cadastro (o ZapSign manda o contrato por e-mail).`);
     if (soDigitos(f.telefone).length < 10) b.push(`${quem} está sem telefone com DDD no cadastro.`);
   }
-  if (!(valor > 0)) b.push(`Sem valor de ${nome} na venda — separe o valor desta pessoa em "Editar quem vai".`);
+  // 02/12: o texto aponta pro lugar que TEM o campo (antes mandava pra "Editar quem vai", que não tinha valor).
+  if (!(valor > 0)) {
+    b.push(pessoa.comprador
+      ? `Sem valor de ${nome}: ponha o valor previsto no cartão (ou o valor de cada pessoa em "Quem vai" → "Adicionar ou tirar pessoas").`
+      : `Sem valor de ${nome} na venda — coloque o valor desta pessoa em "Quem vai" → "Adicionar ou tirar pessoas".`);
+  }
   return b;
 }
 

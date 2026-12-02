@@ -95,6 +95,8 @@ export default function NegocioPainel({ id, onVoltar, links }: { id: string; onV
   const [versaoAnexos, setVersaoAnexos] = useState(0);
   // 12/11: muda quando a família (quem vai) muda — o bloco do contrato relê quem recebe.
   const [versaoFamilia, setVersaoFamilia] = useState(0);
+  // 02/12: quem vai mudou pelo bloco do contrato ("Adicionar quem vai junto") → o bloco "Quem vai" relê.
+  const [versaoQuemVai, setVersaoQuemVai] = useState(0);
   // Motivo pedido ao mover pra Perdido ou Venda cancelada.
   const [perdendo, setPerdendo] = useState<{ etapa: Etapa; motivo: string } | null>(null);
   // 0367: a venda (qs_vendas) que ainda vale neste cartão + a janela "Cancelar venda".
@@ -219,7 +221,7 @@ export default function NegocioPainel({ id, onVoltar, links }: { id: string; onV
         <div className="space-y-4">
           {/* ── 12/11: QUEM VAI = a base comum do cartão, aberta e no topo (0351 → dados de todos à vista) ── */}
           {/* 30/11: regra única — entra/sai gente também depois de consolidada (aqui e no Subir venda), sempre reconsolidando. */}
-          <FamiliaDaVenda negocioId={n.id} leadId={n.lead_id} versao={versaoAnexos} nomeTitular={nome} podeEditar={!encerrado}
+          <FamiliaDaVenda negocioId={n.id} leadId={n.lead_id} versao={versaoAnexos + versaoQuemVai} nomeTitular={nome} podeEditar={!encerrado}
             onMudou={(r) => { setVersaoFamilia((v) => v + 1); void reconsolidarSePreciso(r); }}
             onDadosMudaram={() => setVersaoFamilia((v) => v + 1)} />
 
@@ -302,7 +304,8 @@ export default function NegocioPainel({ id, onVoltar, links }: { id: string; onV
           )}
           {/* Contrato à parte da venda (29/10): sempre no cartão, antes ou depois de consolidar; sem ZapSign, modo manual. */}
           {(!encerrado || n.status_contrato) && (
-            <ContratoBloco negocio={n} versaoFamilia={versaoFamilia + versaoAnexos} onMudou={() => void carregar()} />
+            <ContratoBloco negocio={n} versaoFamilia={versaoFamilia + versaoAnexos} onMudou={() => void carregar()}
+              onQuemVaiMudou={() => setVersaoQuemVai((v) => v + 1)} />
           )}
 
           {/* ── 0295: a proposta enviada ao cliente, anexada ao registrar a venda ── */}

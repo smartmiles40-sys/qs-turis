@@ -190,6 +190,15 @@ export interface ResultadoPessoa {
 export const enviarContratosDaFamilia = (negocioId: string, vendaPessoaIds: string[]) =>
   api<{ ok: boolean; resultados: ResultadoPessoa[] }>("contrato-enviar", { negocioId, vendaPessoaIds });
 
+/**
+ * 02/12 (Bruno): depois de salvar a venda, os dados da pessoa que estão no contrato (CPF, RG,
+ * nascimento, endereço, e-mail, telefone) vão pra ficha de quem comprou — SÓ o que está vazio
+ * lá (nunca sobrescreve). Importa quando o lead não tinha ficha na hora do contrato: a ficha
+ * nasce no venda_subir e o RG/endereço do contrato se perdiam. Nunca derruba a venda.
+ */
+export const copiarContratoParaFicha = (negocioId: string) =>
+  api<{ ok: boolean; cadastros: ResultadoCadastro[] }>("contrato-para-cadastro", { negocioId });
+
 /** O que voltou pro cadastro do cliente (rel_clientes) depois de gerar/enviar. */
 export interface ResultadoCadastro { clienteId: string | null; gravados: string[]; aviso?: string | null }
 /** A prévia como chegou (sugestão + origem): o servidor compara pra saber o que o closer EDITOU. */

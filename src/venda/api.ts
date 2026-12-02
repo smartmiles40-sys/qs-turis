@@ -23,7 +23,7 @@ import {
   type PagamentoVenda, type PaxLinha, type PessoaVenda, type Viajante,
 } from "./vendaRegras";
 import { condicaoDe } from "./vendaRegras";
-import { familiaParaPayload, lerCancelamento, lerVendaDoContrato, linhasParaPayload, type PaxAtivo, type ResultadoCancelamento, type VendaDoContrato } from "./vendaFinal";
+import { familiaParaPayload, lerCancelamento, lerVendaDoContrato, linhasParaPayload, type ContratoDoCartao, type PaxAtivo, type ResultadoCancelamento, type VendaDoContrato } from "./vendaFinal";
 import { comTrechos, dadosParaBanco, lerTrechos } from "./iata";
 
 export type OrigemVenda = "closer" | "rel" | "ops";
@@ -486,6 +486,22 @@ export async function blocosDaVenda(vendaId: string): Promise<BlocosVenda | null
   const o = (data ?? {}) as Partial<BlocosVenda>;
   return { marketing: o.marketing ?? null, sdr: o.sdr ?? null, closer: o.closer ?? null, pos_venda: o.pos_venda ?? null };
 }
+
+/**
+ * 02/12 (Bruno): os contratos VIVOS do cartão com os campos como o closer digitou/corrigiu
+ * (qs_contratos.campos: nome, CPF, RG, nascimento, endereço, e-mail, telefone, viajante menor,
+ * ida/volta, valor, forma de pagamento…). O RLS deixa o closer do cartão e a gestão lerem;
+ * quem não pode recebe [] (a tela só não pré-preenche). Escolha do titular: dadosDoContrato.
+ */
+export async function contratosDoCartao(negocioId: string): Promise<ContratoDoCartao[]> {
+  const sel = (cols: string) => supabase.from("qs_contratos").select(cols).eq("negocio_id", negocioId)
+    .in("status", ["enviado", "visualizado", "assinado"]).order("criado_em", { ascending: false }).limit(20);
+  let { data, error } = await sel("id, status, criado_em, venda_pessoa_id, campos");
+  if (error && /venda_pessoa_id/.test(error.message)) ({ data, error } = await sel("id, status, criado_em, campos")); // banco sem a 0352
+  if (error) return [];
+  return (data ?? []) as unknown as ContratoDoCartao[];
+}
+export { copiarContratoParaFicha } from "@/closer/contrato";
 
 /** O que os contratos já enviados do cartão dizem (pessoas e tipo). null = banco sem a RPC ou nada útil. */
 export async function vendaDoContrato(negocioId: string): Promise<VendaDoContrato | null> {

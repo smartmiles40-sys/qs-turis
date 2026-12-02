@@ -8,13 +8,16 @@
 //            Bitrix, na mesma coluna do pai).
 // O titular não aparece pra editar: é o cliente do cartão (a RPC sempre põe).
 // Regras puras: ./vendaFinal (problemaQuemVai, familiaParaPayload).
+// 02/12 (Bruno: contrato de todos com 1 clique): campo "Valor desta pessoa" — o contrato
+// por pessoa exige o valor de cada um e a tela mandava pra cá, mas aqui não tinha o campo
+// (a venda_familia_salvar já gravava `valor`). Opcional; vazio = não mexe no que estava.
 // -----------------------------------------------------------------------------
 import { useState } from "react";
 import { Aviso, Botao, Campo, Entrada, Modal } from "@/rel/ui";
 import { espelharNoBitrix } from "@/closer/lib";
 import { novaChave } from "@/propostas/lib";
 import { salvarFamilia } from "./api";
-import { VINCULOS_VIAJANTE, type VinculoViajante } from "./vendaRegras";
+import { VINCULOS_VIAJANTE, lerValor, mostrarValor, type VinculoViajante } from "./vendaRegras";
 import { familiaParaPayload, problemaQuemVai, type PessoaQuemVai } from "./vendaFinal";
 import type { PessoaFamilia } from "./familiaRegras";
 
@@ -39,6 +42,8 @@ export default function EditarQuemVai({ negocioId, titular, pessoas, onFechar, o
   });
   const [erro, setErro] = useState<string | null>(null);
   const [salvando, setSalvando] = useState(false);
+  // Valor digitado (texto: "2.500,00" no meio da digitação não pode virar número e sumir).
+  const [valores, setValores] = useState<Record<string, string>>(() => Object.fromEntries(lista.map((p) => [p.chave, mostrarValor(p.valor ?? null)])));
   const ativas = lista.filter((p) => !p.removida);
   const mudar = (chave: string, p: Partial<PessoaQuemVai>) => setLista((l) => l.map((x) => (x.chave === chave ? { ...x, ...p } : x)));
   // Quem já foi gravado sai marcado (a RPC cancela o passageiro); quem nunca foi gravado só some.
@@ -46,7 +51,10 @@ export default function EditarQuemVai({ negocioId, titular, pessoas, onFechar, o
 
   async function salvar() {
     // Linha nova totalmente em branco não conta.
-    const limpa = lista.filter((p) => p.pessoa_id || p.removida || p.nome.trim() || p.vinculo || p.cpf.trim() || p.email.trim() || p.telefone.trim());
+    const limpa = lista.filter((p) => p.pessoa_id || p.removida || p.nome.trim() || p.vinculo || p.cpf.trim() || p.email.trim() || p.telefone.trim())
+      .map((p) => ({ ...p, valor: valores[p.chave]?.trim() ? lerValor(valores[p.chave]) : p.valor ?? null }));
+    const valorRuim = limpa.find((p) => !p.removida && valores[p.chave]?.trim() && lerValor(valores[p.chave]) == null);
+    if (valorRuim) { setErro(`${valorRuim.nome.trim() || "Pessoa"}: valor que não entendi (ex.: 12.990,00).`); return; }
     const prob = problemaQuemVai(limpa);
     if (prob) { setErro(prob); return; }
     setErro(null); setSalvando(true);
@@ -93,6 +101,9 @@ export default function EditarQuemVai({ negocioId, titular, pessoas, onFechar, o
               <Campo rotulo="Nascimento"><Entrada type="date" value={p.nascimento} onChange={(e) => mudar(p.chave, { nascimento: e.target.value })} /></Campo>
               <Campo rotulo="E-mail"><Entrada type="email" value={p.email} onChange={(e) => mudar(p.chave, { email: e.target.value })} /></Campo>
               <Campo rotulo="WhatsApp"><Entrada inputMode="tel" value={p.telefone} onChange={(e) => mudar(p.chave, { telefone: e.target.value })} /></Campo>
+              <Campo rotulo="Valor desta pessoa (R$)" dica="Sai no contrato dela. Pode vir depois, no Subir venda.">
+                <Entrada inputMode="decimal" placeholder="12.990,00" value={valores[p.chave] ?? ""} onChange={(e) => setValores((m) => ({ ...m, [p.chave]: e.target.value }))} />
+              </Campo>
             </div>
           </div>
         ))}

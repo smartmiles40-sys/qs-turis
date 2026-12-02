@@ -502,8 +502,12 @@ export function familiaParaPayload(negocioId: string, ps: PessoaQuemVai[]) {
 }
 
 // ── Pré-preencher pelo contrato (venda_do_contrato) ─────────────────────────
-export interface PessoaDoContrato { nome: string; cpf: string; nascimento: string; email: string; telefone: string; vinculo: VinculoViajante; comprador: boolean }
-export interface VendaDoContrato { pessoas: PessoaDoContrato[]; tipo: "expedicao" | "aereo" | null; expedicao_id: string | null; valor: number | null }
+export interface PessoaDoContrato {
+  nome: string; cpf: string; nascimento: string; email: string; telefone: string; vinculo: VinculoViajante; comprador: boolean;
+  /** 02/12: o valor que saiu no contrato DESTA pessoa (null = não veio). */
+  valor?: number | null;
+}
+export interface VendaDoContrato { pessoas: PessoaDoContrato[]; tipo: "expedicao" | "aereo" | "pacote" | null; expedicao_id: string | null; valor: number | null }
 
 const VINCULOS_OK = new Set(Object.keys(VINCULOS_VIAJANTE));
 
@@ -518,12 +522,148 @@ export function lerVendaDoContrato(j: unknown): VendaDoContrato | null {
       nome: txt(p.nome).trim(), cpf: txt(p.cpf), nascimento: txt(p.nascimento).slice(0, 10), email: txt(p.email), telefone: txt(p.telefone),
       vinculo: (VINCULOS_OK.has(txt(p.vinculo)) ? txt(p.vinculo) : "") as VinculoViajante,
       comprador: p.comprador === true || p.titular === true || (i === 0 && !("comprador" in p) && !("titular" in p) && !txt(p.vinculo)),
+      valor: p.valor == null || p.valor === "" || !(Number(p.valor) > 0) ? null : Number(p.valor),
     }));
-  const tb = txt(o.tipo).toLowerCase();
-  const tipo = tb.startsWith("exped") ? "expedicao" : tb.startsWith("aer") || tb.startsWith("aér") ? "aereo" : null;
+  // 02/12 (Bruno): a RPC manda `tipo` = o modelo do contrato (pacote | expedicao) e `servico` = o
+  // que foi vendido (expedicao | aereo | pacote). Antes só lia `tipo` e jogava "pacote" fora — o
+  // contrato de PACOTE nunca marcava o item no Subir venda. Agora: `servico` primeiro, depois `tipo`.
+  const tb = (txt(o.servico) || txt(o.tipo)).toLowerCase();
+  const tipo = tb.startsWith("exped") ? "expedicao" : tb.startsWith("aer") || tb.startsWith("aér") ? "aereo" : tb.startsWith("pacote") ? "pacote" : null;
   const valor = o.valor == null || o.valor === "" ? null : Number(o.valor);
   const r: VendaDoContrato = { pessoas, tipo, expedicao_id: txt(o.expedicao_id) || null, valor: Number.isFinite(valor) && (valor as number) > 0 ? valor : null };
   return r.pessoas.length || r.tipo ? r : null;
+}
+
+// ── 02/12 (Bruno): o que foi digitado/corrigido no CONTRATO aparece no Subir venda ──
+// "Quando as pessoas cadastrarem um contrato com os dados das pessoas, já reflita no
+// registrar venda — hoje tem dado que aparece no contrato mas não no registrar venda."
+// O contrato mora em qs_contratos.campos (o closer lê os do próprio cartão, RLS). Aqui:
+//   • qual contrato vale pro TITULAR (o do cartão ou o do comprador; assinado > mais novo);
+//   • os campos dele no formato da venda (datas ISO, CPF só números);
+//   • o "viajante menor" (texto livre do contrato de menor) vira uma pessoa de "Quem vai";
+//   • ida/volta/destino/inclusos viram o item quando a venda nasce do contrato.
+// Regra: nunca troca um valor preenchido por VAZIO. Sobrescrever (com valor) só quando o
+// contrato é MAIS NOVO que a venda gravada (ou não há venda) — senão só completa o vazio.
+export interface ContratoDoCartao {
+  id: string;
+  status: string;
+  criado_em: string;
+  venda_pessoa_id?: string | null;
+  campos: Record<string, unknown> | null;
+}
+export interface DadosDoContrato {
+  contratoId: string;
+  criado_em: string;
+  tipo: "expedicao" | "pacote" | null;
+  /** Do titular (quem assina o contrato do cartão), no formato da tela da venda. */
+  pessoa: Partial<PessoaVenda>;
+  rg: string;
+  endereco: string;
+  /** "Viajante menor de idade" do contrato do responsável (null = não tem). */
+  menor: { nome: string; nascimento: string } | null;
+  ida: string;
+  volta: string;
+  destino: string;
+  inclusos: string;
+  expedicao: string;
+  forma_pagamento: string;
+  valor: number | null;
+}
+const VIVOS = new Set(["enviado", "visualizado", "assinado"]);
+
+/** "dd/mm/aaaa" ou "aaaa-mm-dd…" → "aaaa-mm-dd" ('' se não for data de verdade). */
+export function dataIsoDoContrato(v: unknown): string {
+  const s = txt(v).trim();
+  const br = s.match(/^(\d{2})\/(\d{2})\/(\d{4})$/);
+  const iso = s.match(/^(\d{4})-(\d{2})-(\d{2})/);
+  const [d, m, a] = br ? [+br[1], +br[2], +br[3]] : iso ? [+iso[3], +iso[2], +iso[1]] : [0, 0, 0];
+  if (!a) return "";
+  const x = new Date(Date.UTC(a, m - 1, d, 12));
+  if (x.getUTCDate() !== d || x.getUTCMonth() !== m - 1) return "";
+  return `${a}-${String(m).padStart(2, "0")}-${String(d).padStart(2, "0")}`;
+}
+
+/** "Ana Souza, nascida em 10/03/2015, CPF …" → { nome: "Ana Souza", nascimento: "2015-03-10" }. */
+export function menorDoContrato(texto: unknown): { nome: string; nascimento: string } | null {
+  const s = txt(texto).replace(/\s+/g, " ").trim();
+  if (!s) return null;
+  const nome = s.split(/[,;(]| - | – /)[0].replace(/\b(nascid[oa]|menor)\b.*$/i, "").trim();
+  if (!nome || /\d/.test(nome)) return null;
+  const dt = s.match(/(\d{2}\/\d{2}\/\d{4})/);
+  return { nome, nascimento: dt ? dataIsoDoContrato(dt[1]) : "" };
+}
+
+/**
+ * O contrato que vale pro TITULAR: vivo (enviado/visto/assinado), do cartão (sem pessoa) ou
+ * do comprador da família; assinado ganha, depois o mais novo. null = nenhum.
+ */
+export function dadosDoContrato(contratos: ContratoDoCartao[] | null | undefined, compradorVendaPessoaId?: string | null): DadosDoContrato | null {
+  const doTitular = (contratos ?? []).filter((k) => VIVOS.has(k.status) && k.campos && typeof k.campos === "object"
+    && (!k.venda_pessoa_id || (compradorVendaPessoaId != null && k.venda_pessoa_id === compradorVendaPessoaId)));
+  if (!doTitular.length) return null;
+  const k = [...doTitular].sort((a, b) => Number(b.status === "assinado") - Number(a.status === "assinado") || txt(b.criado_em).localeCompare(txt(a.criado_em)))[0];
+  const c = k.campos as Record<string, unknown>;
+  const t = (x: string) => txt(c[x]).replace(/\s+/g, " ").trim();
+  const cpf = t("cpf").replace(/\D/g, "");
+  const email = t("email").toLowerCase();
+  const pessoa: Partial<PessoaVenda> = {
+    nome: t("nome") === "." ? "" : t("nome"),
+    cpf: cpf.length === 11 ? cpf : "",
+    nascimento: dataIsoDoContrato(t("nascimento")),
+    email: /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email) ? email : "",
+    telefone: t("telefone").replace(/\D/g, "").length >= 10 ? t("telefone") : "",
+  };
+  const v = lerValor(t("valor_total").replace(/^R\$\s*/i, ""));
+  const tp = t("tipo");
+  return {
+    contratoId: k.id, criado_em: k.criado_em, tipo: tp === "expedicao" || tp === "pacote" ? tp : null, pessoa,
+    rg: t("rg"), endereco: txt(c.endereco).trim(), menor: menorDoContrato(c.viajante),
+    ida: dataIsoDoContrato(t("ida")), volta: dataIsoDoContrato(t("volta")),
+    destino: txt(c.destino).trim(), inclusos: txt(c.inclusos).trim(), expedicao: t("expedicao"),
+    forma_pagamento: txt(c.forma_pagamento).trim(), valor: v != null && v > 0 ? v : null,
+  };
+}
+
+/** O contrato é mais novo que a referência (venda gravada / rascunho)? Sem referência = sim. */
+export function contratoMaisNovo(criadoEm: string | null | undefined, referencia: string | null | undefined): boolean {
+  if (!criadoEm) return false;
+  if (!referencia) return true;
+  const a = Date.parse(criadoEm), b = Date.parse(referencia);
+  return !Number.isFinite(b) || (Number.isFinite(a) && a > b);
+}
+
+const CAMPOS_DO_CONTRATO = ["nome", "telefone", "email", "cpf", "nascimento"] as const;
+/**
+ * Põe os dados do contrato em quem comprou. `sobrescrever` = o contrato é mais novo:
+ * o valor do contrato troca o que estava (nunca por vazio). Senão: só completa o vazio.
+ * → { pessoa, mudou } (mudou = campos que vieram do contrato).
+ */
+export function pessoaComContrato(atual: PessoaVenda, doContrato: Partial<PessoaVenda> | null | undefined, sobrescrever: boolean): { pessoa: PessoaVenda; mudou: string[] } {
+  const pessoa = { ...atual };
+  const mudou: string[] = [];
+  if (!doContrato) return { pessoa, mudou };
+  for (const k of CAMPOS_DO_CONTRATO) {
+    const novo = txt(doContrato[k]).trim();
+    if (!novo) continue;
+    const velho = txt(pessoa[k]).trim();
+    const igual = k === "cpf" || k === "telefone" ? velho.replace(/\D/g, "") === novo.replace(/\D/g, "")
+      : k === "nome" || k === "email" ? velho.toLowerCase() === novo.toLowerCase() : velho === novo;
+    if (igual) continue;
+    if (!velho || sobrescrever) { pessoa[k] = novo; mudou.push(k); }
+  }
+  return { pessoa, mudou };
+}
+
+/** Venda que nasce do contrato: datas e o que dá pra tirar do contrato pro item (pacote). */
+export function itemPeloContrato(d: Pick<DadosDoContrato, "ida" | "volta" | "destino" | "inclusos">, tipo: string): { data_inicio: string; data_fim: string; dados: Record<string, string> } {
+  const dados: Record<string, string> = {};
+  if (tipo === "pacote") {
+    if (d.destino) dados.destino = d.destino.replace(/\s+/g, " ").slice(0, 300);
+    if (d.inclusos) dados.inclui = d.inclusos;
+  }
+  // Expedição: as datas vêm da própria expedição escolhida.
+  const comDatas = tipo !== "expedicao";
+  return { data_inicio: comDatas ? d.ida : "", data_fim: comDatas && (!d.ida || !d.volta || d.volta >= d.ida) ? d.volta : "", dados };
 }
 
 // ── Rascunho da tela inteira ────────────────────────────────────────────────

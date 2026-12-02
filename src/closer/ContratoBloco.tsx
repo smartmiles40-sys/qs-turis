@@ -23,11 +23,23 @@
 //     comprador sempre), o valor de cada um, quem assina (o próprio ou o
 //     responsável, no menor), o que falta (bloqueia só aquela pessoa) e o
 //     status/link de cada contrato. Venda de 1 pessoa: exatamente como antes.
+//   • 02/12 (Bruno: "não dá pra mandar o contrato pra mais de uma pessoa de uma vez"):
+//     CAUSA — o "um por pessoa" só aparece quando a venda já tem a lista de quem vai
+//     (qs_vendas + qs_venda_pessoas), e o time manda o contrato ANTES de subir a venda
+//     (0 de 7 contratos tinham venda). Sem essa lista o bloco mostrava só o contrato
+//     único, sem dizer como chegar no de cada um. Agora: venda de 1 pessoa mostra
+//     "Vai mais alguém? Adicionar quem vai junto" (abre o mesmo EditarQuemVai do cartão
+//     → venda_familia_salvar cria a venda em negociação) e, com 2+ pessoas, o botão
+//     grande vira "Enviar contrato para todos (N)" com o resultado de cada um
+//     (enviado / falta dado X / erro). Quem falta dado fica com o motivo à vista; corrige
+//     e clica de novo — quem já recebeu é pulado (regras em ./contratoFamiliaTela.ts).
 // -----------------------------------------------------------------------------
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Aviso, Botao, Campo, Entrada, Etiqueta, Modal } from "@/rel/ui";
-import { brl, dataHoraBr, useConfigDaArea, type Negocio } from "./lib";
+import { brl, dataHoraBr, nomeDoLead, useConfigDaArea, type Negocio } from "./lib";
 import { rotuloVinculo } from "@/venda/familiaRegras";
+import EditarQuemVai from "@/venda/EditarQuemVai";
+import { comFaltaDeDado, quemRecebeAgora, resumoDoEnvio, rotuloEnviarTodos } from "./contratoFamiliaTela";
 import {
   NOME_STATUS_CONTRATO, ROTULOS, TOM_STATUS_CONTRATO, atualizarContrato, cancelarContrato, contratoManual, enviarContrato,
   enviarContratosDaFamilia, enviosDoCartao, errosDoContrato, familiaDoContrato, linkDoPdf, pdfDeTeste, previaDoContrato, textoDoCadastro,
@@ -67,7 +79,11 @@ function BotaoPdf({ contratoId, qual, rotulo }: { contratoId: string; qual: "ger
   );
 }
 
-export default function ContratoBloco({ negocio, onMudou, versaoFamilia = 0 }: { negocio: Negocio; onMudou: () => void; versaoFamilia?: number }) {
+export default function ContratoBloco({ negocio, onMudou, versaoFamilia = 0, onQuemVaiMudou }: {
+  negocio: Negocio; onMudou: () => void; versaoFamilia?: number;
+  /** 02/12: alguém entrou em "Quem vai" por aqui — o bloco "Quem vai" do cartão relê. */
+  onQuemVaiMudou?: () => void;
+}) {
   const [envios, setEnvios] = useState<EnvioContrato[] | null>(null);
   // 0352: família → contrato por pessoa (familia=false: venda de 1 pessoa, o bloco de sempre).
   const [familia, setFamilia] = useState<FamiliaContrato | null>(null);
@@ -77,10 +93,15 @@ export default function ContratoBloco({ negocio, onMudou, versaoFamilia = 0 }: {
   const [previaAberta, setPreviaAberta] = useState(false);
   const [manual, setManual] = useState<null | "enviado" | "assinado" | "cancelar">(null);
   const [texto, setTexto] = useState("");
+  const [addQuemVai, setAddQuemVai] = useState(false);
+  // Leitura de "quem vai" falhou → não oferece "Adicionar quem vai junto" (salvar uma lista vazia por cima seria perigoso).
+  const [famFalhou, setFamFalhou] = useState(false);
 
   const carregar = useCallback(async () => {
     // 12/11: erro ao ler a família NÃO vira "venda de 1 pessoa" calado — avisa (senão o closer manda 1 contrato achando que é o certo).
+    setFamFalhou(false);
     const fam = familiaDoContrato(negocio.id).catch((e: Error) => {
+      setFamFalhou(true);
       setAviso({ tom: "erro", t: `Não deu pra ler quem vai na viagem (${e.message}). Recarregue antes de enviar o contrato.` });
       return { familia: false } as FamiliaContrato;
     });
@@ -185,6 +206,21 @@ export default function ContratoBloco({ negocio, onMudou, versaoFamilia = 0 }: {
         </div>
       )}
 
+      {/* 02/12: o "um contrato por pessoa" precisa da lista de quem vai — aqui fica o caminho. */}
+      {!perdido && !famFalhou && !negocio.consolidada_em && (
+        <div className="mt-3 rounded-lg p-3 flex flex-wrap items-center gap-2" style={{ background: "var(--card2)" }}>
+          <p className="text-[12.5px] flex-1 min-w-[220px]" style={{ color: "var(--ink2)" }}>
+            <b>Vai mais de uma pessoa?</b> Adicione quem vai junto e aqui aparece <b>"Enviar contrato para todos"</b>: cada um recebe
+            o contrato dele, com o valor dele (menor de idade: o pai/mãe assina).
+          </p>
+          <Botao variante="secundario" disabled={ocupado} onClick={() => setAddQuemVai(true)}>Adicionar quem vai junto</Botao>
+        </div>
+      )}
+      {addQuemVai && (
+        <EditarQuemVai negocioId={negocio.id} titular={nomeDoLead(negocio.lead)} pessoas={[]} onFechar={() => setAddQuemVai(false)}
+          onSalvo={(r) => { setAddQuemVai(false); setAviso({ tom: r.tom, t: `${r.t} Agora dá pra mandar o contrato de cada um aqui embaixo.` }); void carregar(); onMudou(); onQuemVaiMudou?.(); }} />
+      )}
+
       {lista.length > 1 && (
         <details className="mt-3">
           <summary className="text-[12px] cursor-pointer" style={{ color: "var(--ink3)" }}>Envios anteriores ({lista.length - 1})</summary>
@@ -239,8 +275,6 @@ function ContratosDaFamilia({ negocio, fam, automatico, perdido, onRecarregar }:
   negocio: Negocio; fam: FamiliaContrato; automatico: boolean; perdido: boolean; onRecarregar: () => Promise<void>;
 }) {
   const pessoas = useMemo(() => fam.pessoas ?? [], [fam.pessoas]);
-  // Quem PODE receber agora: sem bloqueio e sem contrato vivo.
-  const podeReceber = (p: PessoaContrato) => p.bloqueios.length === 0 && !p.ativo;
   // Todos marcados por padrão (guarda só quem o closer DESMARCOU); o comprador sempre (caixinha travada).
   const [desmarcados, setDesmarcados] = useState<Set<string>>(() => new Set());
   const [ocupado, setOcupado] = useState(false);
@@ -250,7 +284,8 @@ function ContratosDaFamilia({ negocio, fam, automatico, perdido, onRecarregar }:
   const [manual, setManual] = useState<null | { acao: "enviado" | "assinado" | "cancelar"; p: PessoaContrato }>(null);
   const [texto, setTexto] = useState("");
 
-  const aEnviar = pessoas.filter((p) => (p.comprador || !desmarcados.has(p.venda_pessoa_id)) && podeReceber(p));
+  const aEnviar = quemRecebeAgora(pessoas, desmarcados);
+  const faltando = comFaltaDeDado(pessoas);
   const resumo = fam.resumo;
 
   async function rodar(f: () => Promise<unknown>, ok?: string) {
@@ -268,10 +303,8 @@ function ContratosDaFamilia({ negocio, fam, automatico, perdido, onRecarregar }:
     try {
       const r = await enviarContratosDaFamilia(negocio.id, aEnviar.map((p) => p.venda_pessoa_id));
       setResultados(r.resultados);
-      const env = r.resultados.filter((x) => x.resultado === "enviado").length;
-      setAviso(r.ok
-        ? { tom: "ok", t: `${env} contrato${env === 1 ? "" : "s"} enviado${env === 1 ? "" : "s"} pelo ZapSign — cada um recebe o seu por e-mail.` }
-        : { tom: "aviso", t: `${env} enviado${env === 1 ? "" : "s"}; veja abaixo quem ficou de fora e por quê. Os outros não foram afetados.` });
+      const resumo = resumoDoEnvio(r.resultados);
+      setAviso({ tom: resumo.tom, t: resumo.texto });
       await onRecarregar();
     } catch (e) {
       setAviso({ tom: "erro", t: (e as Error).message });
@@ -315,7 +348,11 @@ function ContratosDaFamilia({ negocio, fam, automatico, perdido, onRecarregar }:
                 Assina: {p.assina.proprio ? <b>o próprio</b> : <>responsável: <b>{p.assina.nome ?? "—"}</b></>}
                 {p.assina.email ? ` · ${p.assina.email}` : ""}
               </p>
-              {bloqueado && <p className="text-[12px] mt-1" style={{ color: "var(--err-ink)", fontWeight: 600 }}>Não dá pra gerar: {p.bloqueios.join(" ")}</p>}
+              {bloqueado && (
+                <p className="text-[12px] mt-1" style={{ color: "var(--err-ink)", fontWeight: 600 }}>
+                  Falta dado: {p.bloqueios.join(" ")} <span style={{ fontWeight: 400 }}>Complete em "Quem vai — dados de todos" e clique em enviar de novo.</span>
+                </p>
+              )}
               <div className="flex flex-wrap items-center gap-2 mt-1.5 text-[12.5px]">
                 {k ? (
                   <>
@@ -331,9 +368,9 @@ function ContratosDaFamilia({ negocio, fam, automatico, perdido, onRecarregar }:
                     {k.pdf_assinado_url && <BotaoPdf contratoId={k.id} qual="assinado" rotulo="PDF assinado" />}
                   </>
                 ) : <span style={{ color: "var(--ink3)" }}>Sem contrato ainda.</span>}
-                {res && res.resultado !== "enviado" && (
-                  <span style={{ color: res.resultado === "pulado" ? "var(--ink3)" : "var(--err-ink)" }}>
-                    Último envio: {NOME_RESULTADO[res.resultado]}{res.motivo ? ` — ${res.motivo}` : ""}
+                {res && (
+                  <span style={{ color: res.resultado === "enviado" ? "var(--rel-ink)" : res.resultado === "pulado" ? "var(--ink3)" : "var(--err-ink)", fontWeight: 600 }}>
+                    Agora: {NOME_RESULTADO[res.resultado]}{res.motivo ? ` — ${res.motivo}` : ""}
                   </span>
                 )}
               </div>
@@ -366,10 +403,11 @@ function ContratosDaFamilia({ negocio, fam, automatico, perdido, onRecarregar }:
       {automatico && !perdido && (
         <div className="flex flex-wrap items-center gap-2 mt-3">
           <Botao variante="primario" disabled={ocupado || aEnviar.length === 0} onClick={() => void enviarTodos()}>
-            {ocupado ? "Gerando e enviando… (pode levar 1 min)" : aEnviar.length ? `Enviar ${aEnviar.length} contrato${aEnviar.length === 1 ? "" : "s"} pelo ZapSign` : "Ninguém a enviar"}
+            {rotuloEnviarTodos(aEnviar.length, ocupado)}
           </Botao>
           <span className="text-[12px]" style={{ color: "var(--ink3)" }}>
-            {aEnviar.length ? `Vai: ${aEnviar.map((p) => p.nome?.split(" ")[0] ?? "—").join(", ")}.` : "Todos já têm contrato ou estão bloqueados."}
+            {aEnviar.length ? `Vai pelo ZapSign pra: ${aEnviar.map((p) => p.nome?.split(" ")[0] ?? "—").join(", ")}.` : "Todos já têm contrato ou falta dado."}
+            {faltando.length ? ` Falta dado de ${faltando.map((p) => p.nome?.split(" ")[0] ?? "—").join(", ")} (motivo em vermelho acima).` : ""}
           </span>
         </div>
       )}
@@ -514,7 +552,7 @@ function PreviaContrato({ negocio, jaTemAtivo, onFechar, onEnviado, pessoa = nul
           {!pessoa && (previa.viajantes?.length ?? 0) > 1 && (
             <Aviso>
               A venda tem {previa.viajantes!.length} viajantes ({previa.viajantes!.map((v) => v.nome).filter(Boolean).join(", ")}). Aqui sai
-              um contrato só, com o valor total. Pra um contrato por pessoa, a venda precisa da lista de quem vai ("Editar quem vai").
+              um contrato só, com o valor total. Pra um contrato por pessoa, feche aqui e use "Adicionar quem vai junto" no bloco do contrato.
             </Aviso>
           )}
           {pessoa && (

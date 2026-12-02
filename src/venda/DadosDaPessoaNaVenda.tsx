@@ -11,6 +11,11 @@
 // "Pedir só o que falta" (Bruno 09/11): o que já está no lead ou na ficha única
 // (CPF, nascimento…) chega PREENCHIDO e editável — `daFicha` diz quais campos
 // vieram da ficha, pra tela avisar e não pedir de novo.
+//
+// 02/12 (Bruno): "o que aparece no contrato tem que aparecer no registrar venda". O que o
+// closer corrigiu no contrato já chega nos campos acima (SubirVenda: pessoaComContrato) e
+// aqui aparece de onde veio; RG e endereço (que a venda não tem campo) aparecem só pra ver —
+// ao salvar a venda eles vão pra ficha do cliente, se ela ainda não tiver.
 // -----------------------------------------------------------------------------
 import { Campo, Entrada } from "@/rel/ui";
 import type { PessoaVenda } from "./api";
@@ -22,7 +27,7 @@ const ROTULO: Record<string, string> = {
 /** 30/11: o que falta fica com a borda vermelha (o que já veio da ficha/pasta não se pede de novo). */
 const VERMELHO = { borderColor: "var(--err-ink)" } as const;
 
-export default function DadosDaPessoaNaVenda({ pessoa, onMudar, travada, daFicha = [], internacional = false }: {
+export default function DadosDaPessoaNaVenda({ pessoa, onMudar, travada, daFicha = [], internacional = false, doContrato = null }: {
   pessoa: PessoaVenda;
   onMudar: (p: PessoaVenda) => void;
   /** A ficha já existe (veio da ficha/viagem): só mostra. */
@@ -31,6 +36,8 @@ export default function DadosDaPessoaNaVenda({ pessoa, onMudar, travada, daFicha
   daFicha?: string[];
   /** 30/11: viagem internacional → passaporte + validade obrigatórios pra consolidar. */
   internacional?: boolean;
+  /** 02/12: o que veio do contrato enviado (campos trocados + RG/endereço, só pra ver). */
+  doContrato?: { rg: string; endereco: string; mudou: string[] } | null;
 }) {
   const set = (k: keyof PessoaVenda) => (e: React.ChangeEvent<HTMLInputElement>) => onMudar({ ...pessoa, [k]: e.target.value });
   const vazio = (k: keyof PessoaVenda) => !String(pessoa[k] ?? "").trim();
@@ -41,7 +48,14 @@ export default function DadosDaPessoaNaVenda({ pessoa, onMudar, travada, daFicha
     ...(internacional ? (["passaporte", "passaporte_validade"] as const).filter(vazio) : []),
   ];
   const marca = (k: keyof PessoaVenda) => (falta.includes(k) || (k === "email" && semContato) ? VERMELHO : undefined);
-  const dica = (k: keyof PessoaVenda, normal: string) => (daFicha.includes(k) ? "Veio da ficha do cliente. Confira." : normal);
+  const dica = (k: keyof PessoaVenda, normal: string) => (doContrato?.mudou.includes(k) ? "Veio do contrato enviado. Confira."
+    : daFicha.includes(k) ? "Veio da ficha do cliente. Confira." : normal);
+  const extrasDoContrato = doContrato && (doContrato.rg || doContrato.endereco) ? (
+    <p className="sm:col-span-2 text-[12.5px] rounded-lg px-3 py-2" style={{ background: "var(--rel-soft)", color: "var(--ink2)" }}>
+      <b>Também no contrato:</b>{doContrato.rg ? <> RG <b>{doContrato.rg}</b></> : null}{doContrato.rg && doContrato.endereco ? " ·" : ""}
+      {doContrato.endereco ? <> Endereço <b>{doContrato.endereco}</b></> : null}. Ao salvar a venda, isso vai pra ficha do cliente (se ela ainda não tiver).
+    </p>
+  ) : null;
   if (travada && pessoa.id) return <CadastroPessoa clienteId={pessoa.id} />;
   if (travada) {
     return (
@@ -61,15 +75,16 @@ export default function DadosDaPessoaNaVenda({ pessoa, onMudar, travada, daFicha
           {falta.length ? <> Falta só: {falta.map((k) => ROTULO[k]).join(", ")} (em vermelho; dá pra salvar sem, consolidar não).</> : " Está tudo aqui — só conferir."}
         </p>
       )}
+      {extrasDoContrato}
       <div className="sm:col-span-2">
-        <Campo rotulo="Nome completo *" dica="Como no documento — é o nome que vai pra expedição e pro voucher.">
+        <Campo rotulo="Nome completo *" dica={doContrato?.mudou.includes("nome") ? "Veio do contrato enviado (como no documento). Confira." : "Como no documento — é o nome que vai pra expedição e pro voucher."}>
           <Entrada value={pessoa.nome} onChange={set("nome")} autoComplete="off" />
         </Campo>
       </div>
       <Campo rotulo="WhatsApp" dica={dica("telefone", "Com DDD. Ajuda a achar a ficha que já existe.")}>
         <Entrada inputMode="tel" value={pessoa.telefone} onChange={set("telefone")} placeholder="(11) 99999-9999" style={marca("telefone")} />
       </Campo>
-      <Campo rotulo="E-mail" dica={daFicha.includes("email") ? "Veio da ficha do cliente. Confira." : undefined}>
+      <Campo rotulo="E-mail" dica={doContrato?.mudou.includes("email") ? "Veio do contrato enviado. Confira." : daFicha.includes("email") ? "Veio da ficha do cliente. Confira." : undefined}>
         <Entrada type="email" value={pessoa.email} onChange={set("email")} style={marca("email")} />
       </Campo>
       <Campo rotulo="CPF" dica={dica("cpf", "Pode subir sem, mas a venda só fecha (consolida) com CPF.")}>
