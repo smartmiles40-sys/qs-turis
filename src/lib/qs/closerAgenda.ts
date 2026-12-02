@@ -656,10 +656,14 @@ export function chaveDoEspecialista(m: Meeting): string {
 //   1. só quem está livre nesse horário (mesma conferência do validarHorario);
 //   2. titulares antes da reserva (qs_settings.agenda_closers_reserva): a
 //      reserva só leva quando nenhum titular está livre;
-//   3. entre os livres, quem tem MENOS reuniões na semana do horário;
-//   4. empate → menos reuniões no dia; empate de novo → sorteio.
-// Contar a carga da semana é o rodízio sem memória: quem recebeu agora tem uma
-// a mais e deixa de ser o primeiro da fila.
+//   3. entre os livres, quem tem MENOS reuniões no MÊS do horário — o peso
+//      principal: "no final do mês tem que ter a mesma quantidade de reuniões
+//      realizadas" (Bruno, 02/12). Conta as realizadas + as que ainda vão
+//      acontecer (agendada/confirmada); cancelada, no-show, desistência e
+//      reagendada NÃO contam — quem perdeu reunião recebe mais pra compensar;
+//   4. empate → menos reuniões na semana; → no dia; → sorteio.
+// Contar a carga é o rodízio sem memória: quem recebeu agora tem uma a mais e
+// deixa de ser o primeiro da fila.
 
 export interface Especialista { id: string; name: string }
 
@@ -680,6 +684,16 @@ export async function fetchReservaIds(): Promise<Set<string>> {
   const v = (data as { value: unknown }).value as unknown;
   const lista = Array.isArray(v) ? v : Array.isArray((v as { ids?: unknown })?.ids) ? (v as { ids: unknown[] }).ids : [];
   return new Set(lista.map(String));
+}
+
+/** Dia 1º 00:00 do mês de `d`. */
+export function inicioDoMesDe(d: Date): Date {
+  return new Date(d.getFullYear(), d.getMonth(), 1);
+}
+
+/** Dia 1º 00:00 do mês seguinte ao de `d` (fim exclusivo). */
+export function fimDoMesDe(d: Date): Date {
+  return new Date(d.getFullYear(), d.getMonth() + 1, 1);
 }
 
 /** Segunda-feira 00:00 da semana de `d`. */
@@ -755,6 +769,8 @@ export function escolherNoHorario(d: DadosDoTime, inicio: Date, duracaoMin: numb
 
   const semIni = inicioDaSemanaDe(inicio).getTime();
   const semFim = addDays(new Date(semIni), 7).getTime();
+  const mesIni = inicioDoMesDe(inicio).getTime();
+  const mesFim = fimDoMesDe(inicio).getTime();
   const diaIni = startOfDay(inicio).getTime();
   const diaFim = addDays(new Date(diaIni), 1).getTime();
   const carga = (closerId: string, de: number, ate: number) =>
@@ -766,8 +782,8 @@ export function escolherNoHorario(d: DadosDoTime, inicio: Date, duracaoMin: numb
     }).length;
 
   const ordenados = candidatos
-    .map((c) => ({ c, semana: carga(c.id, semIni, semFim), dia: carga(c.id, diaIni, diaFim), sorte: Math.random() }))
-    .sort((a, b) => a.semana - b.semana || a.dia - b.dia || a.sorte - b.sorte);
+    .map((c) => ({ c, mes: carga(c.id, mesIni, mesFim), semana: carga(c.id, semIni, semFim), dia: carga(c.id, diaIni, diaFim), sorte: Math.random() }))
+    .sort((a, b) => a.mes - b.mes || a.semana - b.semana || a.dia - b.dia || a.sorte - b.sorte);
   const v = ordenados[0].c;
   return { id: v.id, name: v.name };
 }
@@ -786,7 +802,7 @@ export async function carregarDadosDoTime(de: Date, ate: Date): Promise<DadosDoT
 }
 
 /**
- * Na hora de GRAVAR: busca a semana do horário de novo e decide quem leva.
+ * Na hora de GRAVAR: busca a semana e o mês do horário de novo e decide quem leva.
  * Devolve o especialista ou a mensagem pro SDR.
  */
 export async function escolherEspecialista(
@@ -796,8 +812,14 @@ export async function escolherEspecialista(
 ): Promise<{ ok: true; especialista: Especialista } | { ok: false; error: string }> {
   if (Number.isNaN(inicio.getTime())) return { ok: false, error: "Data e hora inválidas." };
   if (inicio.getTime() < Date.now()) return { ok: false, error: "Esse horário já passou." };
+  // Semana E mês do horário (a semana pode atravessar a virada do mês).
   const semIni = inicioDaSemanaDe(inicio);
-  const dados = await carregarDadosDoTime(semIni, addDays(semIni, 7));
+  const semFim = addDays(semIni, 7);
+  const mesIni = inicioDoMesDe(inicio), mesFim = fimDoMesDe(inicio);
+  const dados = await carregarDadosDoTime(
+    new Date(Math.min(semIni.getTime(), mesIni.getTime())),
+    new Date(Math.max(semFim.getTime(), mesFim.getTime()))
+  );
   if (!dados.closers.length) {
     return { ok: false, error: "Nenhum especialista está aceitando agendamentos agora. Avise a gestão." };
   }
