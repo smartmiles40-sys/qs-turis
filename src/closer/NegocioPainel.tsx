@@ -26,6 +26,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { supabase } from "@/lib/supabase";
 import { useQsAuth, coordena } from "@/contexts/QsAuthContext";
+import { notifyError, notifySuccess } from "@/lib/qs/notify";
 import { Aviso, Botao, Campo, Entrada, Etiqueta, Modal } from "@/rel/ui";
 import { STATUS_PROPOSTA, TIPOS, TOM_PROPOSTA, type StatusProposta } from "@/propostas/lib";
 import FichaFechamento from "./FichaFechamento";
@@ -48,6 +49,10 @@ import FichaSpin from "@/components/sdr/leads/FichaSpin";
 import FaixaClienteDaCasa from "@/clientes/FaixaClienteDaCasa";
 import { BotaoPedirOutroSetor } from "@/solicitacoes/PedirOutroSetor"; // ponte/pedidos: pedir a outro setor já amarrado ao lead
 import { desfazerPreVenda, listarItensDaVenda, nomeSugerido, somaDosItens, type ItemVenda } from "./vendaItens";
+// 02/12 (Bruno): o cartão no formato "Perfil do cliente" (abas + passo a passo + jornada).
+import { Abas, DeOndeVeio, HistoricoCompleto, Jornada, PassoAPasso, ResumoRapido, UltimasAtualizacoes, carregarExtras, iniciais, passosDoFechamento, type AbaPerfil, type ExtrasPerfil } from "./PerfilPartes";
+import { dialViaWebphone, isWebphoneConfigured } from "@/lib/webphone";
+import { dialViaSip } from "@/lib/sip";
 import {
   ETAPAS, ETAPAS_COM_MOTIVO, NOME_ETAPA, brl, carregarNegocio, dataBr, dataHoraBr, emPreVenda, espelharNoBitrix, eventosDoNegocio, listarClosersAtivos, moverNegocio,
   nomeDoLead, notaNoNegocio, salvarNegocio, seloDaVenda, trocarCloser, type Etapa, type EventoNegocio, type Negocio,
@@ -86,7 +91,6 @@ export default function NegocioPainel({ id, onVoltar, links }: { id: string; onV
   const [sols, setSols] = useState<Solicitacao[]>([]);
   const [eventos, setEventos] = useState<EventoNegocio[]>([]);
   const [prox, setProx] = useState({ acao: "", em: "", valor: "" });
-  const [nota, setNota] = useState("");
   const [fichaAberta, setFichaAberta] = useState(false);
   // 0207: venda por itens + pré-venda
   const [itensVenda, setItensVenda] = useState<ItemVenda[]>([]);
@@ -106,6 +110,9 @@ export default function NegocioPainel({ id, onVoltar, links }: { id: string; onV
   // 0334: trocar o responsável (gestor: qualquer cartão; closer: o próprio).
   const { currentUser } = useQsAuth();
   const [trocando, setTrocando] = useState(false);
+  // 02/12: perfil do cliente — aba aberta + dados extras (SDR, origem, reunião, 1ª mensagem).
+  const [aba, setAba] = useState<AbaPerfil>("fechamento");
+  const [extras, setExtras] = useState<ExtrasPerfil | null>(null);
 
   const carregar = useCallback(async () => {
     try {
@@ -130,6 +137,7 @@ export default function NegocioPainel({ id, onVoltar, links }: { id: string; onV
         supabase.from("qs_wa_messages").select("id, direction, content, sent_at, created_at").eq("lead_id", lead).is("deleted_at", null).order("created_at", { ascending: false }).limit(8),
         eventosDoNegocio(id),
       ]);
+      setExtras(await carregarExtras(lead, neg.meeting_id, id).catch(() => null));
       setItensVenda(await listarItensDaVenda(id).catch(() => []));
       setVendaAtiva(await vendaAtivaDoCartao(id).catch(() => null));
       setPropostas((p.data ?? []) as PropostaLinha[]);
@@ -199,35 +207,124 @@ export default function NegocioPainel({ id, onVoltar, links }: { id: string; onV
     const r = await espelharNoBitrix(n.id).catch(() => null);
     if (r && !r.ok && r.status === "erro") throw new Error(`Movido no QS, mas o Bitrix recusou: ${r.mensagem}`);
   };
+  /** Trocar a etapa (o seletor do topo) — mesmas regras do antigo bloco "Etapa". */
+  function mudarEtapa(et: Etapa) {
+    if (!n) return;
+    if (et === n.etapa) return;
+    if (et === "aguardando_emissao" && !consolidada) { setRegistrarAberto(true); return; }
+    // 30/11: cancelar venda = um processo só (botão "Cancelar venda", src/cancelamento) — o seletor aponta pra ele.
+    if (et === "venda_cancelada" && vendaQueVale) {
+      setAviso({ tom: "aviso", t: 'Pra cancelar a venda use o botão "Cancelar venda" (no bloco "A venda"): ele libera a vaga, tira da comissão e avisa Financeiro, Relacionamento e Bitrix — e o cartão vai sozinho pra "Venda cancelada".' });
+      if (podeCancelarVenda) setCancelando({ motivo: "" });
+      return;
+    }
+    if (et === "venda_cancelada" && !consolidada) {
+      setAviso({ tom: "erro", t: 'Este cartão não tem venda reservada ou consolidada pra cancelar. Se o cliente desistiu antes de fechar, use "Perdido".' });
+      return;
+    }
+    if (et === "venda_realizada" && !consolidada) {
+      setAviso({ tom: "erro", t: `${NOME_ETAPA[et]} vale só pra venda fechada. Primeiro registre a venda, depois consolide.` });
+      return;
+    }
+    if (ETAPAS_COM_MOTIVO.includes(et)) { setPerdendo({ etapa: et, motivo: "" }); return; }
+    void rodar(() => moverEEspelhar(et), `Movido para ${NOME_ETAPA[et]}.`);
+  }
+  /** Ligar (mesmo caminho da ficha do lead): pergunta antes; webfone, senão o softphone. */
+  async function ligar() {
+    const fone = n?.lead?.phone;
+    if (!fone) return;
+    if (!window.confirm(`Ligar agora para ${nome} (${fone})? O telefone do cliente vai tocar.`)) return;
+    if (await isWebphoneConfigured()) {
+      notifySuccess("Ligando pelo webfone…");
+      const r = await dialViaWebphone(fone, { leadName: nome, leadId: n!.lead_id, ownerId: currentUser?.id ?? null });
+      if (!r.ok) notifyError(r.error || "Webfone indisponível.");
+      return;
+    }
+    const r = await dialViaSip(fone);
+    if (r.ok) notifySuccess("Discando no softphone… registre o que conversaram no histórico.");
+    else notifyError(r.error || "Não deu pra abrir o softphone.");
+  }
+  const irPara = (alvo: string) => document.getElementById(alvo)?.scrollIntoView({ behavior: "smooth", block: "start" });
+  const mostraPagamento = !!(vendaRegistrada || (!encerrado && itensVenda.length > 0) || n.status_pagamento || n.status_contrato);
+  const passos = passosDoFechamento({
+    n, temItens: itensVenda.length > 0, vendaEstado: vendaAtiva?.estado ?? null,
+    abrirVenda: () => setRegistrarAberto(true), irPara,
+  });
+  const propostaEnviadaEm = extras?.proposta_anexada_em
+    ?? propostas.map((p) => p.enviada_em).filter((x): x is string => !!x).sort()[0] ?? null;
 
   return (
-    <div className="max-w-[1100px] space-y-4">
-      <div className="flex flex-wrap items-center gap-3">
-        <Botao variante="fantasma" onClick={onVoltar}>← Pipeline</Botao>
-        {/* Celular (04/11): o nome cortava em "Mariana Albu…" — vai pra linha própria, inteiro. */}
-        <h1 className="text-[22px] font-bold flex-1 min-w-0 truncate max-md:order-last max-md:basis-full max-md:whitespace-normal" style={{ color: "var(--ink)" }}>{nome}</h1>
-        {selo && <Etiqueta tom={selo.tom}>{selo.t}</Etiqueta>}
-        <Etiqueta tom={encerrado ? "erro" : "neutro"}>{NOME_ETAPA[n.etapa]}</Etiqueta>
+    <div className="max-w-[1320px] flex flex-col gap-5">
+      {/* ── Barra superior (02/12, modelo do Bruno) ── */}
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <button type="button" className="text-[13px]" style={{ color: "var(--ink2)" }} onClick={onVoltar}>← Pipeline comercial</button>
+        <div className="flex flex-wrap gap-2">
+          {n.lead?.phone && <Botao variante="secundario" disabled={ocupado} onClick={() => void ligar()}>📞 Ligar</Botao>}
+          <Botao variante="secundario" onClick={() => links.onAbrirLead(n.lead_id)} title="Abre a ficha do lead, onde fica a conversa">💬 WhatsApp</Botao>
+          {n.lead?.bitrix_id && (
+            <a className="qs-tam inline-flex items-center justify-center px-3.5 rounded-lg text-[13px] font-semibold hover:opacity-90" style={{ background: "var(--card)", border: "1px solid var(--line)", color: "var(--ink)" }}
+              href={`https://agenciasetuforeuvou.bitrix24.com.br/crm/deal/details/${n.lead.bitrix_id}/`} target="_blank" rel="noreferrer">Abrir no Bitrix ↗</a>
+          )}
+        </div>
       </div>
-      <div className="flex flex-wrap items-center gap-2 text-[13px]" style={{ color: "var(--ink2)" }}>
-        <span>Responsável: <b style={{ color: "var(--ink)" }}>{n.closer?.name ?? "ninguém"}</b></span>
-        {podeTrocar && <Botao variante="fantasma" disabled={ocupado} onClick={() => setTrocando(true)}>Trocar responsável</Botao>}
+
+      {/* ── Identificação ── */}
+      <div className="flex items-center gap-4">
+        <div aria-hidden className="flex-none w-14 h-14 rounded-full flex items-center justify-center text-[18px] font-semibold" style={{ background: "var(--card2)", color: "var(--ink)" }}>{iniciais(nome)}</div>
+        <div className="flex flex-col gap-1.5 min-w-0">
+          <div className="flex flex-wrap items-center gap-2.5">
+            {/* Celular (04/11): o nome inteiro, quebrando linha se precisar. */}
+            <h1 className="text-[24px] font-bold leading-tight break-words" style={{ color: "var(--ink)" }}>{nome}</h1>
+            <select aria-label="Etapa da negociação" value={n.etapa} disabled={ocupado} onChange={(e) => mudarEtapa(e.target.value as Etapa)}
+              className="h-[30px] rounded-full px-2.5 text-[13px] font-semibold"
+              style={encerrado ? { border: "1px solid var(--err-line)", background: "var(--err-bg)", color: "var(--err-ink)" }
+                : { border: "1px solid var(--rel)", background: "var(--rel-soft)", color: "var(--rel-ink)" }}>
+              {ETAPAS.map((e) => <option key={e.id} value={e.id}>{e.rotulo}</option>)}
+            </select>
+            {selo && <Etiqueta tom={selo.tom}>{selo.t}</Etiqueta>}
+          </div>
+          <div className="flex flex-wrap gap-x-4 gap-y-0.5 text-[13px]" style={{ color: "var(--ink2)" }}>
+            <span>{n.lead?.phone || "sem telefone"}</span>
+            <span>{n.lead?.email || "sem e-mail"}</span>
+            <span>Closer <b className="font-medium" style={{ color: "var(--ink)" }}>{n.closer?.name ?? "ninguém"}</b>
+              {podeTrocar && <> · <button type="button" className="underline" disabled={ocupado} onClick={() => setTrocando(true)}>trocar</button></>}
+            </span>
+            {extras?.sdr && <span>SDR <b className="font-medium" style={{ color: "var(--ink)" }}>{extras.sdr}</b></span>}
+            <span>{n.lead?.bitrix_id ? <>Bitrix nº <b className="font-medium" style={{ color: "var(--ink)" }}>{n.lead.bitrix_id}</b></> : "Sem card no Bitrix"}</span>
+          </div>
+        </div>
       </div>
+
+      {/* ── Resumo rápido ── */}
+      <ResumoRapido n={n} extras={extras} />
+
       {aviso && <Aviso tom={aviso.tom}>{aviso.t}</Aviso>}
+      {/* Só aparece quando o Bitrix está pendente/com erro (src/closer/AvisoBitrix.tsx). */}
+      <AvisoBitrix n={n} ocupado={ocupado} rodar={rodar} />
+      {n.bitrix_status === "sem_card" && (
+        <p className="text-[12px]" style={{ color: "var(--ink3)" }}>Este cliente não tem card no Bitrix: fica só no QS (o Dashboard não vê).</p>
+      )}
       {/* Visão cruzada (0381): viagens, chamado/oportunidade do Rel, parcela vencida. Some quando não há nada. */}
       <FaixaClienteDaCasa leadId={n.lead_id} />
 
-      <div className="grid grid-cols-1 lg:grid-cols-[1fr_360px] gap-4 items-start">
-        <div className="space-y-4">
-          {/* ── 12/11: QUEM VAI = a base comum do cartão, aberta e no topo (0351 → dados de todos à vista) ── */}
+      {/* ── Abas ── */}
+      <Abas aba={aba} onAba={setAba} feitos={passos.filter((p) => p.feito).length} total={passos.length} />
+
+      {/* ============ FECHAMENTO ============ */}
+      {aba === "fechamento" && (
+      <div className="grid grid-cols-1 lg:grid-cols-[1fr_380px] gap-5 items-start">
+        <div className="space-y-5 min-w-0">
+          {!encerrado && <PassoAPasso passos={passos} />}
+
+          {/* ── 12/11: QUEM VAI = a base comum do cartão (0351 → dados de todos à vista) ── */}
           {/* 30/11: regra única — entra/sai gente também depois de consolidada (aqui e no Subir venda), sempre reconsolidando. */}
           <FamiliaDaVenda negocioId={n.id} leadId={n.lead_id} versao={versaoAnexos + versaoQuemVai} nomeTitular={nome} podeEditar={!encerrado}
             onMudou={(r) => { setVersaoFamilia((v) => v + 1); void reconsolidarSePreciso(r); }}
             onDadosMudaram={() => setVersaoFamilia((v) => v + 1)} />
 
-          {/* ── 1. A venda (0207): itens por tipo; salvar já marca como venda ── */}
+          {/* ── A venda (0207): itens por tipo ── */}
           {!encerrado && (
-            <Bloco titulo={vendaRegistrada ? "A venda" : "1. Registrar a venda"}
+            <Bloco titulo={vendaRegistrada ? "A venda" : "O que vendeu"}
               acao={<Botao variante={vendaRegistrada ? "secundario" : "primario"} disabled={ocupado} onClick={() => setRegistrarAberto(true)}>
                 {vendaRegistrada ? "Editar itens" : itensVenda.length ? "Continuar registro" : "Registrar venda"}
               </Botao>}>
@@ -252,7 +349,7 @@ export default function NegocioPainel({ id, onVoltar, links }: { id: string; onV
               )}
               {preVenda ? (
                 <p className="text-[12.5px]" style={{ color: "var(--ink2)" }}>
-                  Registrada em {dataHoraBr(n.pre_venda_em)} — já conta no Dashboard. Falta fechar o pagamento e o contrato (abaixo).
+                  Registrada em {dataHoraBr(n.pre_venda_em)} — já conta no Dashboard. Falta fechar o pagamento e o contrato.
                   {/* 30/11: um caminho só pra desistir — "Cancelar venda" (src/cancelamento). O "desfazer" fica só pra venda antiga, sem registro novo. */}
                   {!vendaQueVale && <>{" "}
                     <button type="button" className="underline text-[12px]" style={{ color: "var(--ink3)" }} disabled={ocupado} onClick={() => {
@@ -278,35 +375,95 @@ export default function NegocioPainel({ id, onVoltar, links }: { id: string; onV
             </Bloco>
           )}
 
-          {/* ── 2. Fechar: pagamento e contrato (ficha de fechamento) ── */}
-          {(vendaRegistrada || encerrado) && (
-            <Bloco titulo={consolidada ? "Venda fechada" : encerrado ? NOME_ETAPA[n.etapa] : "2. Fechar: pagamento e contrato"}
+          {/* ── Venda fechada / encerrado ── */}
+          {(consolidada || encerrado) && (
+            <Bloco titulo={consolidada ? "Venda fechada" : NOME_ETAPA[n.etapa]}
               acao={encerrado ? undefined
-                // 30/11: venda que veio do Subir venda corrige SÓ por lá ("Editar itens" → "Salvar e atualizar Financeiro/Rel").
-                : consolidada && vendaAtiva ? <Botao variante="secundario" onClick={() => setRegistrarAberto(true)}>Corrigir a venda</Botao>
-                : <Botao variante={consolidada ? "secundario" : "primario"} onClick={() => (consolidada ? setFichaAberta(true) : setRegistrarAberto(true))}>{consolidada ? "Corrigir fechamento" : "Fechar a venda"}</Botao>}>
+                // 30/11: venda que veio do Subir venda corrige SÓ por lá.
+                : vendaAtiva ? <Botao variante="secundario" onClick={() => setRegistrarAberto(true)}>Corrigir a venda</Botao>
+                : <Botao variante="secundario" onClick={() => setFichaAberta(true)}>Corrigir fechamento</Botao>}>
               {consolidada && n.viagem_id ? (
                 <FichaFechamentoResumo key={n.consolidada_em ?? ""} viagemId={n.viagem_id} />
-              ) : encerrado ? (
-                <Nada t={`${n.motivo_perda ? `Motivo: ${n.motivo_perda}. ` : ""}Mova de volta pra uma etapa aberta se o cliente voltou.`} />
               ) : (
-                <p className="text-[13px]" style={{ color: "var(--ink2)" }}>
-                  {/* 26/11: um caminho só — o pagamento é o mesmo do "Subir venda" (não preenche duas vezes). */}
-                  Fechar = abrir a venda e tocar em "Consolidar venda": o pagamento que você já pôs lá vale aqui. Ao
-                  fechar, a viagem nasce no Relacionamento e o plano vai pro Financeiro.
-                </p>
+                <Nada t={`${n.motivo_perda ? `Motivo: ${n.motivo_perda}. ` : ""}Mova de volta pra uma etapa aberta se o cliente voltou.`} />
               )}
             </Bloco>
           )}
+
           {/* 30/11: o pagamento (Solicitar pagamento / link) também em negociação, quando já há itens na venda. */}
-          {(vendaRegistrada || (!encerrado && itensVenda.length > 0) || n.status_pagamento || n.status_contrato) && (
-            <PagamentoBloco negocio={n} onMudou={() => void carregar()} onAbrirSolicitacao={links.onAbrirSolicitacao} />
+          {mostraPagamento && (
+            <div id="bloco-pagamento" className="scroll-mt-4">
+              <PagamentoBloco negocio={n} onMudou={() => void carregar()} onAbrirSolicitacao={links.onAbrirSolicitacao} />
+            </div>
           )}
           {/* Contrato à parte da venda (29/10): sempre no cartão, antes ou depois de consolidar; sem ZapSign, modo manual. */}
           {(!encerrado || n.status_contrato) && (
-            <ContratoBloco negocio={n} versaoFamilia={versaoFamilia + versaoAnexos} onMudou={() => void carregar()}
-              onQuemVaiMudou={() => setVersaoQuemVai((v) => v + 1)} />
+            <div id="bloco-contrato" className="scroll-mt-4">
+              <ContratoBloco negocio={n} versaoFamilia={versaoFamilia + versaoAnexos} onMudou={() => void carregar()}
+                onQuemVaiMudou={() => setVersaoQuemVai((v) => v + 1)} />
+            </div>
           )}
+
+          {/* 0213: cadastro único (nome, DN, CPF, passaporte, endereço) — vale pra contrato, Ops, Fin e Rel. */}
+          <Bloco titulo="Cadastro do cliente · titular">
+            <p className="text-[12.5px] mb-2" style={{ color: "var(--ink3)" }}>Preenche uma vez e vale para contrato, Operacional, Financeiro e Relacionamento.</p>
+            <CadastroDoLead leadId={n.lead_id} modo="cartao" />
+          </Bloco>
+        </div>
+
+        {/* ── Direita ── */}
+        <div className="space-y-5 min-w-0">
+          <section className="rel-card p-4 flex flex-col gap-3" style={{ borderColor: !n.proxima_acao_em ? "var(--warn-line)" : undefined }}>
+            <div className="flex items-center justify-between gap-2">
+              <h2 className="text-[12px] font-semibold uppercase tracking-wider" style={{ color: "var(--ink)" }}>Próximo contato</h2>
+              {!n.proxima_acao_em && <Etiqueta tom="aviso">Sem data</Etiqueta>}
+            </div>
+            <Campo rotulo="O que vou fazer"><Entrada value={prox.acao} onChange={(e) => setProx({ ...prox, acao: e.target.value })} placeholder="Ex.: ligar para apresentar as duas expedições" /></Campo>
+            <div className="grid grid-cols-2 gap-2.5">
+              <Campo rotulo="Quando"><Entrada type="datetime-local" value={prox.em} onChange={(e) => setProx({ ...prox, em: e.target.value })} /></Campo>
+              <Campo rotulo="Valor previsto (R$)"><Entrada type="number" min={0} step="0.01" value={prox.valor} onChange={(e) => setProx({ ...prox, valor: e.target.value })} /></Campo>
+            </div>
+            <Botao variante="primario" disabled={ocupado} onClick={() => void rodar(() => salvarNegocio(n.id, {
+              proxima_acao: prox.acao,
+              proxima_acao_em: prox.em ? new Date(`${prox.em}:00-03:00`).toISOString() : null,
+              valor_previsto: prox.valor ? Number(prox.valor) : null,
+            }), "Salvo.")}>Salvar e lembrar</Botao>
+            <p className="text-[12px]" style={{ color: "var(--ink3)" }}>
+              A etapa anda sozinha com a reunião (reagendou, no-show, realizada) e com a proposta enviada. Desde {dataBr(n.etapa_em)} em {NOME_ETAPA[n.etapa]}.
+            </p>
+          </section>
+
+          <Jornada n={n} extras={extras} propostaEnviadaEm={propostaEnviadaEm} />
+
+          <UltimasAtualizacoes eventos={eventos} ocupado={ocupado} onVerTudo={() => setAba("historico")}
+            onAnotar={(t) => rodar(async () => { await notaNoNegocio(n.id, t); })} />
+        </div>
+      </div>
+      )}
+
+      {/* ============ INFORMAÇÕES DA NEGOCIAÇÃO ============ */}
+      {aba === "info" && (
+      <div className="grid grid-cols-1 lg:grid-cols-[1fr_380px] gap-5 items-start">
+        <div className="space-y-5 min-w-0">
+          {/* O que o cliente respondeu na LP (some sozinho quando não há resposta). */}
+          <RespostasDoFormulario leadId={n.lead_id} variante="ficha" />
+          {/* A ficha SPIN/BANT que o SDR (ou a IA) montou antes da reunião. */}
+          <FichaSpin leadId={n.lead_id} variante="ficha" />
+
+          {/* ── Mensagens ── */}
+          <Bloco titulo="Conversa no WhatsApp" acao={<Botao variante="fantasma" onClick={() => links.onAbrirLead(n.lead_id)}>Abrir conversa completa</Botao>}>
+            {!msgs.length ? <Nada t="Nenhuma mensagem registrada no QS." /> : (
+              <ul className="space-y-1.5">
+                {[...msgs].reverse().map((m) => (
+                  <li key={m.id} className={`text-[13px] rounded-xl px-3 py-1.5 max-w-[85%] ${m.direction === "out" || m.direction === "outgoing" ? "ml-auto" : ""}`}
+                    style={{ background: m.direction === "out" || m.direction === "outgoing" ? "var(--rel-soft)" : "var(--card2)", color: "var(--ink)" }}>
+                    <span className="block whitespace-pre-wrap break-words">{(m.content || "[mídia]").slice(0, 280)}</span>
+                    <span className="block text-[11px] mt-0.5" style={{ color: "var(--ink3)" }}>{dataHoraBr(m.sent_at ?? m.created_at)}</span>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </Bloco>
 
           {/* ── 0295: a proposta enviada ao cliente, anexada ao registrar a venda ── */}
           <Bloco titulo="Proposta enviada ao cliente">
@@ -337,31 +494,20 @@ export default function NegocioPainel({ id, onVoltar, links }: { id: string; onV
             )}
           </Bloco>
           )}
+        </div>
+
+        <div className="space-y-5 min-w-0">
+          <DeOndeVeio extras={extras} />
 
           {/* ── Reuniões ── */}
           <Bloco titulo="Reuniões (Google Meet)">
             <ReunioesDoCliente leadId={n.lead_id} />
           </Bloco>
 
-          {/* ── Mensagens ── */}
-          <Bloco titulo="Mensagens recentes (WhatsApp)">
-            {!msgs.length ? <Nada t="Nenhuma mensagem registrada no QS." /> : (
-              <ul className="space-y-1.5">
-                {msgs.map((m) => (
-                  <li key={m.id} className={`text-[13px] rounded-lg px-3 py-1.5 max-w-[85%] ${m.direction === "out" || m.direction === "outgoing" ? "ml-auto" : ""}`}
-                    style={{ background: m.direction === "out" || m.direction === "outgoing" ? "var(--rel-soft)" : "var(--card2)", color: "var(--ink)" }}>
-                    <span className="block whitespace-pre-wrap break-words">{(m.content || "[mídia]").slice(0, 280)}</span>
-                    <span className="block text-[11px] mt-0.5" style={{ color: "var(--ink3)" }}>{dataHoraBr(m.sent_at ?? m.created_at)}</span>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </Bloco>
-
           {/* ── Solicitações ── */}
-          <Bloco titulo="Solicitações a outros setores"
+          <Bloco titulo="Pedidos a outros setores"
             acao={<BotaoPedirOutroSetor deSetor="comercial" alvo={{ leadId: n.lead_id, viagemId: n.viagem_id ?? null, sobre: nome }} onCriada={() => void carregar()} />}>
-            {!sols.length ? <Nada t="Nenhuma solicitação ligada a este cliente." /> : (
+            {!sols.length ? <Nada t="Nenhum pedido. Use para pedir cotação de aéreo, dúvida ao Operacional ou ao Financeiro." /> : (
               <ul className="space-y-1">
                 {sols.map((s) => (
                   <li key={s.id}>
@@ -375,91 +521,13 @@ export default function NegocioPainel({ id, onVoltar, links }: { id: string; onV
             )}
           </Bloco>
         </div>
-
-        {/* ── Coluna da direita ── */}
-        <div className="space-y-4">
-          <Bloco titulo="Cliente" acao={<Botao variante="fantasma" onClick={() => links.onAbrirLead(n.lead_id)}>Abrir lead</Botao>}>
-            <p className="text-[13px]" style={{ color: "var(--ink)" }}>{n.lead?.phone || "sem telefone"}</p>
-            <p className="text-[13px]" style={{ color: "var(--ink2)" }}>{n.lead?.email || "sem e-mail"}</p>
-            <p className="text-[12px] mt-1" style={{ color: "var(--ink3)" }}>
-              {n.lead?.bitrix_id ? `Bitrix: negócio ${n.lead.bitrix_id}` : "Sem card no Bitrix"}{n.closer?.name ? ` · closer ${n.closer.name}` : ""}
-            </p>
-            {/* 0213: cadastro único (nome, DN, CPF, passaporte, endereço, quem viaja junto) */}
-            <div className="mt-3"><CadastroDoLead leadId={n.lead_id} modo="cartao" /></div>
-          </Bloco>
-
-          {/* O que o cliente respondeu na LP (some sozinho quando não há resposta). */}
-          <RespostasDoFormulario leadId={n.lead_id} variante="ficha" />
-          {/* A ficha SPIN/BANT que o SDR (ou a IA) montou antes da reunião. */}
-          <FichaSpin leadId={n.lead_id} variante="ficha" />
-
-          <Bloco titulo="Etapa">
-            <select className="rel-input" value={n.etapa} disabled={ocupado} aria-label="Mover para"
-              onChange={(e) => {
-                const et = e.target.value as Etapa;
-                if (et === "aguardando_emissao" && !consolidada) { setRegistrarAberto(true); return; }
-                // 30/11: cancelar venda = um processo só (botão "Cancelar venda", src/cancelamento) — o seletor aponta pra ele.
-                if (et === "venda_cancelada" && vendaQueVale) {
-                  setAviso({ tom: "aviso", t: 'Pra cancelar a venda use o botão "Cancelar venda" (no bloco "A venda"): ele libera a vaga, tira da comissão e avisa Financeiro, Relacionamento e Bitrix — e o cartão vai sozinho pra "Venda cancelada".' });
-                  if (podeCancelarVenda) setCancelando({ motivo: "" });
-                  return;
-                }
-                if (et === "venda_cancelada" && !consolidada) {
-                  setAviso({ tom: "erro", t: 'Este cartão não tem venda reservada ou consolidada pra cancelar. Se o cliente desistiu antes de fechar, use "Perdido".' });
-                  return;
-                }
-                if (et === "venda_realizada" && !consolidada) {
-                  setAviso({ tom: "erro", t: `${NOME_ETAPA[et]} vale só pra venda fechada. Primeiro "Registrar venda", depois "Fechar a venda".` });
-                  return;
-                }
-                if (ETAPAS_COM_MOTIVO.includes(et)) { setPerdendo({ etapa: et, motivo: "" }); return; }
-                void rodar(() => moverEEspelhar(et), `Movido para ${NOME_ETAPA[et]}.`);
-              }}>
-              {ETAPAS.map((e) => <option key={e.id} value={e.id}>{e.rotulo}</option>)}
-            </select>
-            <p className="text-[12px] mt-1.5" style={{ color: "var(--ink3)" }}>
-              Desde {dataBr(n.etapa_em)}. Anda sozinho com a reunião (reagendou, no-show, realizada) e com a proposta enviada.
-              Aguardando emissão = venda fechada (pagamento definido).
-            </p>
-            {/* 12/11: pendente ou erro → aviso honesto + "Enviar agora" (src/closer/AvisoBitrix.tsx). */}
-            <AvisoBitrix n={n} ocupado={ocupado} rodar={rodar} />
-            {n.bitrix_status === "sem_card" && (
-              <p className="text-[12px] mt-2" style={{ color: "var(--ink3)" }}>Este cliente não tem card no Bitrix: fica só no QS (o Dashboard não vê).</p>
-            )}
-          </Bloco>
-
-          <Bloco titulo="Próxima ação">
-            <div className="space-y-2">
-              <Campo rotulo="O que fazer"><Entrada value={prox.acao} onChange={(e) => setProx({ ...prox, acao: e.target.value })} placeholder="Ex.: ligar pra fechar as datas" /></Campo>
-              <Campo rotulo="Quando"><Entrada type="datetime-local" value={prox.em} onChange={(e) => setProx({ ...prox, em: e.target.value })} /></Campo>
-              <Campo rotulo="Valor previsto (R$)"><Entrada type="number" min={0} step="0.01" value={prox.valor} onChange={(e) => setProx({ ...prox, valor: e.target.value })} /></Campo>
-              <Botao variante="primario" disabled={ocupado} onClick={() => void rodar(() => salvarNegocio(n.id, {
-                proxima_acao: prox.acao,
-                proxima_acao_em: prox.em ? new Date(`${prox.em}:00-03:00`).toISOString() : null,
-                valor_previsto: prox.valor ? Number(prox.valor) : null,
-              }), "Salvo.")}>Salvar</Botao>
-            </div>
-          </Bloco>
-
-          <Bloco titulo="Histórico">
-            <div className="flex gap-2 mb-2">
-              <Entrada value={nota} onChange={(e) => setNota(e.target.value)} placeholder="Anotar algo…" aria-label="Nota" />
-              <Botao disabled={!nota.trim() || ocupado} onClick={() => void rodar(async () => { await notaNoNegocio(n.id, nota); setNota(""); })}>Anotar</Botao>
-            </div>
-            <ul className="space-y-2 max-h-[360px] overflow-y-auto">
-              {eventos.map((e) => (
-                <li key={e.id} className="text-[12px]" style={{ color: "var(--ink2)" }}>
-                  <span style={{ color: "var(--ink3)" }}>{dataHoraBr(e.criado_em)} · {e.autor?.name?.split(" ")[0] ?? "QS"}</span>
-                  <span className="block" style={{ color: "var(--ink)" }}>
-                    {e.para_etapa && e.tipo !== "criado" ? `${e.de_etapa ? `${NOME_ETAPA[e.de_etapa as Etapa] ?? e.de_etapa} → ` : ""}${NOME_ETAPA[e.para_etapa as Etapa] ?? e.para_etapa}. ` : ""}
-                    {e.texto ?? ""}
-                  </span>
-                </li>
-              ))}
-            </ul>
-          </Bloco>
-        </div>
       </div>
+      )}
+
+      {/* ============ HISTÓRICO ============ */}
+      {aba === "historico" && (
+        <HistoricoCompleto eventos={eventos} ocupado={ocupado} onAnotar={(t) => rodar(async () => { await notaNoNegocio(n.id, t); })} />
+      )}
 
       {registrarAberto && (
         <SubirVenda origem="closer" negocio={n} aberto={registrarAberto} onFechar={() => setRegistrarAberto(false)}
