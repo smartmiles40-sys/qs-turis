@@ -304,11 +304,18 @@ export default function SubirVenda({ origem, aberto, onFechar, onSalvo, negocio,
       const doContratoVs: Viajante[] = doContrato.filter((x) => !x.comprador).map((x) => ({
         ...viajanteNovo(false, x.nome), cpf: x.cpf, nascimento: x.nascimento, email: x.email, telefone: x.telefone, vinculo: x.vinculo,
       }));
-      const daPasta: Viajante[] = (fam?.pessoas ?? []).filter((x) => !x.comprador && !x.removida_em && x.nome).map((x) => ({
+      const pastaAtiva = (fam?.pessoas ?? []).filter((x) => !x.comprador && !x.removida_em && x.nome);
+      const daPastaBruta: Viajante[] = pastaAtiva.map((x) => ({
         ...viajanteNovo(false, x.nome ?? ""), cliente_id: x.cliente_id, cpf: x.cpf ?? "", nascimento: (x.nascimento ?? "").slice(0, 10),
         email: x.email ?? "", telefone: x.telefone ?? "", vinculo: (x.vinculo ?? "") as Viajante["vinculo"],
         passaporte: x.passaporte ?? "", passaporte_validade: (x.passaporte_validade ?? "").slice(0, 10),
       }));
+      // 02/12 (0445): "Cônjuge de Ana" do cartão → a chave da Ana nesta lista (o banco guarda o id da linha).
+      const daPasta = daPastaBruta.map((v, n) => {
+        const de = pastaAtiva[n].vinculo_de;
+        const k = de ? pastaAtiva.findIndex((o) => o.id === de) : -1;
+        return k >= 0 && k !== n ? { ...v, vinculo_de: daPastaBruta[k].chave } : v;
+      });
       // O titular da pasta: passaporte editado no cartão completa quem comprou (só o vazio).
       const titularPasta = fam?.pessoas.find((x) => x.comprador && !x.removida_em);
       if (titularPasta) pessoaFinal = completarPessoa(pessoaFinal, { passaporte: titularPasta.passaporte, passaporte_validade: titularPasta.passaporte_validade });

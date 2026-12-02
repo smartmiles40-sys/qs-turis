@@ -15,8 +15,8 @@
 // Nada aqui importa o supabase (os testes rodam no node puro).
 // -----------------------------------------------------------------------------
 import {
-  VINCULOS_VIAJANTE, lerValor, mostrarValor, normNome, viajanteVazio,
-  type PagamentoVenda, type PessoaVenda, type Viajante, type VinculoViajante,
+  VINCULOS_VIAJANTE, extrasParaPayload, lerValor, limparVinculosDe, mostrarValor, normNome, viajanteVazio, vinculoDeValido,
+  type ExtrasPessoa, type PagamentoVenda, type PessoaVenda, type Viajante, type VinculoViajante,
 } from "./vendaRegras.ts";
 import { paisDoAeroporto, problemasDoAereo, type TrechoVenda } from "./iata.ts";
 import { destinoNacional } from "./familiaRegras.ts";
@@ -432,11 +432,22 @@ export function juntarPessoas(de: Viajante[], para: Viajante[], adicionar: boole
         const novo = v[k];
         if (novo != null && String(novo).trim() !== "") (alvo as unknown as Record<string, unknown>)[k] = novo;
       }
+      if (v.extras) alvo.extras = { ...alvo.extras, ...v.extras };
     } else if (adicionar && v.nome.trim()) {
-      out.push({ ...viajanteVazio(false, v.nome, v.chave), ...Object.fromEntries(CAMPOS_PESSOAIS.map((k) => [k, v[k] ?? ""])), cliente_id: v.cliente_id ?? null } as Viajante);
+      out.push({ ...viajanteVazio(false, v.nome, v.chave), ...Object.fromEntries(CAMPOS_PESSOAIS.map((k) => [k, v[k] ?? ""])), cliente_id: v.cliente_id ?? null,
+        ...(v.extras ? { extras: { ...v.extras } } : {}) } as Viajante);
     }
   }
-  return out;
+  // 02/12 (0445): "de quem é o vínculo" — as chaves de uma lista não valem na outra: acha a mesma pessoa lá.
+  // Quem respondeu o vínculo (`vinculo` preenchido) leva também o "do titular" ("").
+  for (const v of de.filter((x) => !x.comprador && x.vinculo)) {
+    const i = acharMesma(v, out);
+    if (i < 0) continue;
+    const alvoDe = vinculoDeValido(v, de) ? de.find((x) => x.chave === v.vinculo_de) : undefined;
+    const j = alvoDe ? acharMesma(alvoDe, out) : -1;
+    out[i].vinculo_de = j >= 0 && j !== i ? out[j].chave : "";
+  }
+  return limparVinculosDe(out);
 }
 
 /** Tira de `lista` (nunca o comprador) quem bate com algum de `removidos` — quem sai do passo 1 sai da expedição e vice-versa. */
@@ -452,6 +463,8 @@ export function tirarPessoas(lista: Viajante[], removidos: Viajante[]): Viajante
   return restante.map((x) => ({
     ...x, responsavel: x.responsavel && tiradas.has(x.responsavel) ? "" : x.responsavel,
     divide: x.divide.startsWith("v:") && tiradas.has(x.divide.slice(2)) ? "" : x.divide,
+    // 0445: quem era "de" quem saiu volta pro titular.
+    vinculo_de: x.vinculo_de && tiradas.has(x.vinculo_de) ? "" : x.vinculo_de,
   }));
 }
 
@@ -474,6 +487,10 @@ export interface PessoaQuemVai {
   telefone: string;
   valor?: number | null;
   removida?: boolean;
+  /** 02/12 (0445): chave de outra pessoa da lista de quem é o vínculo; "" / ausente = do titular. */
+  vinculo_de?: string;
+  /** 02/12: veio da busca na hora (contato do Bitrix, RG, endereço). */
+  extras?: ExtrasPessoa;
 }
 
 export function problemaQuemVai(ps: PessoaQuemVai[]): string | null {
@@ -490,11 +507,15 @@ export function problemaQuemVai(ps: PessoaQuemVai[]): string | null {
 /** Corpo da venda_familia_salvar (só quem vai JUNTO: o titular a RPC sempre põe). */
 export function familiaParaPayload(negocioId: string, ps: PessoaQuemVai[]) {
   const v = (s: string) => (s.trim() ? s.trim() : null);
+  // 0445: só vale apontar pra quem fica (e tem nome); quem sai leva o vínculo dependente pro titular.
+  const ficam = ps.filter((p) => !p.removida && p.nome.trim());
   return {
     negocio_id: negocioId,
     pessoas: ps.filter((p) => p.removida ? !!(p.pessoa_id || p.cliente_id) : p.nome.trim()).map((p) => ({
+      ...extrasParaPayload(p.extras),
       chave: p.chave, pessoa_id: p.pessoa_id ?? null, cliente_id: p.cliente_id ?? null,
       nome: p.nome.trim(), vinculo: p.vinculo || null,
+      vinculo_de_chave: p.removida ? null : vinculoDeValido(p, ficam) || null,
       cpf: p.cpf.replace(/\D/g, "") || null, nascimento: v(p.nascimento), email: v(p.email), telefone: v(p.telefone),
       valor: p.valor ?? null, removida: !!p.removida,
     })),

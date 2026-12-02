@@ -11,10 +11,16 @@
 // "Pedir só o que falta" (Bruno 09/11): o que já está no lead ou na ficha única
 // (CPF, nascimento…) chega PREENCHIDO e editável — `daFicha` diz quais campos
 // vieram da ficha, pra tela avisar e não pedir de novo.
+//
+// 02/12 (Bruno): busca na hora no QS e no Bitrix (BuscaPessoa) — escolheu, preenche.
+// Do QS, a venda usa aquela ficha (id); do Bitrix, a ficha nasce já ligada ao contato
+// (extras.bitrix_contato_id → venda_cliente_resolver, 0445) e RG/endereço vão junto.
 // -----------------------------------------------------------------------------
 import { Campo, Entrada } from "@/rel/ui";
 import type { PessoaVenda } from "./api";
 import CadastroPessoa from "@/clientes/cadastro/CadastroPessoa";
+import BuscaPessoa, { OrigemDaPessoa } from "./BuscaPessoa";
+import { camposDaSugestao, extrasDaSugestao } from "./buscaPessoaRegras";
 
 const ROTULO: Record<string, string> = {
   telefone: "WhatsApp", email: "e-mail", cpf: "CPF", nascimento: "nascimento", passaporte: "passaporte", passaporte_validade: "validade do passaporte",
@@ -60,6 +66,11 @@ export default function DadosDaPessoaNaVenda({ pessoa, onMudar, travada, daFicha
           Já trouxe da ficha do cliente: <b>{daFicha.map((k) => ROTULO[k] ?? k).join(", ")}</b>.
           {falta.length ? <> Falta só: {falta.map((k) => ROTULO[k]).join(", ")} (em vermelho; dá pra salvar sem, consolidar não).</> : " Está tudo aqui — só conferir."}
         </p>
+      )}
+      <BuscaPessoa rotulo="Quem comprou já é cliente? Procure no QS e no Bitrix"
+        onEscolher={(s) => onMudar({ ...pessoa, ...camposDaSugestao(s), id: s.origem === "qs" ? s.cliente_id : null, extras: extrasDaSugestao(s) })} />
+      {pessoa.extras?.bitrix_contato_id && (
+        <div className="sm:col-span-2"><OrigemDaPessoa bitrixContatoId={pessoa.extras.bitrix_contato_id} /></div>
       )}
       <div className="sm:col-span-2">
         <Campo rotulo="Nome completo *" dica="Como no documento — é o nome que vai pra expedição e pro voucher.">

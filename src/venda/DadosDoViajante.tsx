@@ -4,9 +4,11 @@
 // comprador, CPF, nascimento, e-mail e — se for menor de idade na viagem — quem
 // assina por ele(a). Um componente só, usado pela expedição (BlocoExpedicao) e
 // pelos outros itens da venda (QuemViaja, 0351). Regras: ./vendaRegras.
+// 02/12 (Bruno, 0445): o vínculo pode ser com qualquer pessoa da venda (CampoVinculo).
 // -----------------------------------------------------------------------------
 import { Campo, Entrada } from "@/rel/ui";
-import { VINCULOS_VIAJANTE, menorDeIdade, type Viajante, type VinculoViajante } from "./vendaRegras";
+import { menorDeIdade, type Viajante } from "./vendaRegras";
+import CampoVinculo from "./CampoVinculo";
 
 /** O que falta de quem viaja junto (o comprador tem a ficha dele no passo 1). */
 export function faltaDoViajante(v: Viajante, internacional = false): string[] {
@@ -47,12 +49,8 @@ export default function DadosDoViajante({ v, viajantes, nomeComprador, dataViage
       </p>
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 mt-2">
         {!semVinculo && (
-          <Campo rotulo={`É o quê de ${nomeComprador || "quem comprou"}?`}>
-            <select className="rel-input" value={v.vinculo} onChange={(e) => onMudar({ vinculo: e.target.value as VinculoViajante })}>
-              <option value="">Escolha…</option>
-              {Object.entries(VINCULOS_VIAJANTE).map(([k, r]) => <option key={k} value={k}>{r}</option>)}
-            </select>
-          </Campo>
+          <CampoVinculo vinculo={v.vinculo} vinculoDe={v.vinculo_de ?? ""} titular={nomeComprador}
+            outros={viajantes.filter((x) => !x.comprador && x.chave !== v.chave)} onMudar={onMudar} marcarFalta />
         )}
         <Campo rotulo="CPF"><Entrada inputMode="numeric" placeholder="000.000.000-00" value={v.cpf} onChange={(e) => onMudar({ cpf: e.target.value })} style={marca("CPF")} /></Campo>
         <Campo rotulo="Nascimento"

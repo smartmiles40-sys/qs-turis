@@ -9,13 +9,17 @@
 // resumo "Família · N pessoas". Os dados vêm de venda_familia (0351).
 // Menor de idade e vínculos: os mesmos códigos de vendaRegras.ts (não duplica).
 // -----------------------------------------------------------------------------
-import { VINCULOS_VIAJANTE } from "./vendaRegras.ts";
+import { VINCULOS_VIAJANTE, rotuloVinculoDe } from "./vendaRegras.ts";
 
 export interface PessoaFamilia {
   id: string;
   cliente_id: string;
   comprador: boolean;
   vinculo: string | null;
+  /** 0445: de quem é o vínculo (id de outra pessoa desta venda); nulo/ausente = do titular. */
+  vinculo_de?: string | null;
+  vinculo_de_nome?: string | null;
+  chave?: string | null;
   nome: string | null;
   cpf: string | null;
   nascimento: string | null;
@@ -54,10 +58,19 @@ export interface FamiliaDaVenda {
 /** Os tons do <Etiqueta> (src/rel/ui.tsx). */
 export type Tom = "aviso" | "erro" | "neutro" | "rel";
 
-/** "Filho(a)", "Cônjuge"… ("Titular" pro comprador). */
-export function rotuloVinculo(p: Pick<PessoaFamilia, "comprador" | "vinculo">): string {
+/**
+ * "Filho(a)", "Cônjuge"… ("Titular" pro comprador).
+ * 02/12 (0445): vínculo com OUTRA pessoa da venda → "Cônjuge de Ana" (nome pelo
+ * vinculo_de_nome do banco ou, sem ele, procurando o vinculo_de em `todas`).
+ */
+export function rotuloVinculo(
+  p: Pick<PessoaFamilia, "comprador" | "vinculo"> & Partial<Pick<PessoaFamilia, "vinculo_de" | "vinculo_de_nome">>,
+  todas?: readonly Pick<PessoaFamilia, "id" | "nome">[] | null,
+): string {
   if (p.comprador) return "Titular";
-  return (VINCULOS_VIAJANTE as Record<string, string>)[p.vinculo ?? ""] ?? "Acompanhante";
+  if (!(p.vinculo && p.vinculo in VINCULOS_VIAJANTE)) return "Acompanhante";
+  const de = p.vinculo_de ? (p.vinculo_de_nome ?? todas?.find((x) => x.id === p.vinculo_de)?.nome ?? null) : null;
+  return rotuloVinculoDe(p.vinculo, de);
 }
 
 export const ativas = (ps: PessoaFamilia[] | null | undefined) => (ps ?? []).filter((p) => !p.removida_em);
@@ -156,6 +169,9 @@ export function resumoFamilia(f: (Pick<FamiliaDaVenda, "pessoas"> & Partial<Pick
 
 /** "Maria (filho(a), 12 anos)" — a linha curta da pasta no quadro. */
 export function linhaCurta(p: PessoaFamilia): string {
-  const extra = [rotuloVinculo(p).toLowerCase(), p.idade != null ? `${p.idade} ano${p.idade === 1 ? "" : "s"}` : ""].filter(Boolean).join(", ");
+  // 0445: "cônjuge de Ana" — só o vínculo em minúscula, o nome fica como é.
+  const rot = rotuloVinculo(p);
+  const vin = rot.replace(/^\S+/, (w) => w.toLowerCase());
+  const extra = [vin, p.idade != null ? `${p.idade} ano${p.idade === 1 ? "" : "s"}` : ""].filter(Boolean).join(", ");
   return `${(p.nome ?? "Sem nome").trim()}${extra ? ` (${extra})` : ""}`;
 }

@@ -27,6 +27,9 @@
 // 27/11 (0426): expedição com turmas (grupos_expedicao: G1/G2… com datas e lugares
 // próprios) → "Qual turma?" no item (dados.grupo_id; as datas do item viram as da
 // turma) e, se alguém vai em outra, "Turma desta pessoa" no cartão dela.
+//
+// 02/12 (Bruno): busca na hora no QS e no Bitrix em cada acompanhante (BuscaNoCartao)
+// e o vínculo com qualquer pessoa da venda, não só o comprador (DadosDoViajante → CampoVinculo, 0445).
 // -----------------------------------------------------------------------------
 import { useEffect, useMemo, useState } from "react";
 import { Aviso, Botao, Campo, Entrada, Etiqueta } from "@/rel/ui";
@@ -34,8 +37,10 @@ import { QUARTOS_EXPEDICAO } from "@/propostas/lib";
 import type { ItemVenda } from "@/closer/vendaItens";
 import { brl, dataBr } from "@/closer/lib";
 import { lerValor, passageirosAtivos, passageirosParaQuarto, viajanteNovo, type ExpedicaoVaga, type GrupoExpedicao, type PaxParaQuarto, type Viajante } from "./api";
-import { CONDICOES_VENDA, ROTULO_CONDICAO, condicaoDe, mostrarValor, precoTabela, sugerirValor, temPreco, trocarCondicao, valorAjustado } from "./vendaRegras";
+import { CONDICOES_VENDA, ROTULO_CONDICAO, condicaoDe, limparVinculosDe, mostrarValor, precoTabela, sugerirValor, temPreco, trocarCondicao, trocarPessoaNaLista, valorAjustado } from "./vendaRegras";
 import DadosDoViajante from "./DadosDoViajante";
+import { BuscaNoCartao } from "./BuscaPessoa";
+import { acompanhanteDaSugestao } from "./buscaPessoaRegras";
 import { alguemJaNaExpedicao, jaOcupamVaga, pessoasQueOcupamVaga, textoNaFila, type PaxAtivo } from "./vendaFinal";
 
 const MESES = ["Jan", "Fev", "Mar", "Abr", "Mai", "Jun", "Jul", "Ago", "Set", "Out", "Nov", "Dez"];
@@ -265,10 +270,13 @@ export default function BlocoExpedicao({ item, viajantes, expedicoes, carregando
                 <span className="text-[13.5px] font-bold flex-1" style={{ color: "var(--ink)" }}>
                   {v.comprador ? `${nomeComprador || "Quem comprou"} (comprador)` : `Acompanhante ${n}`}
                 </span>
-                {!v.comprador && <Botao variante="fantasma" onClick={() => onViajantes(viajantes.filter((x) => x.chave !== v.chave).map((x) => ({ ...x, divide: x.divide === `v:${v.chave}` ? "" : x.divide, responsavel: x.responsavel === v.chave ? "" : x.responsavel })))}>Tirar</Botao>}
+                {!v.comprador && <Botao variante="fantasma" onClick={() => onViajantes(limparVinculosDe(viajantes.filter((x) => x.chave !== v.chave).map((x) => ({ ...x, divide: x.divide === `v:${v.chave}` ? "" : x.divide, responsavel: x.responsavel === v.chave ? "" : x.responsavel }))))}>Tirar</Botao>}
               </div>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 {!v.comprador && <>
+                  <BuscaNoCartao temNome={!!v.nome.trim()} clienteId={v.cliente_id} bitrixContatoId={v.extras?.bitrix_contato_id}
+                    ocultarClientes={[compradorClienteId, ...viajantes.filter((x) => x.chave !== v.chave).map((x) => x.cliente_id)]}
+                    onEscolher={(s) => onViajantes(trocarPessoaNaLista(viajantes, v.chave, acompanhanteDaSugestao(s)))} />
                   <Campo rotulo="Nome completo *"><Entrada value={v.nome} onChange={(e) => mudar(v.chave, { nome: e.target.value })} /></Campo>
                   <Campo rotulo="WhatsApp" dica="Ajuda a achar a ficha dela."><Entrada inputMode="tel" value={v.telefone} onChange={(e) => mudar(v.chave, { telefone: e.target.value })} /></Campo>
                 </>}

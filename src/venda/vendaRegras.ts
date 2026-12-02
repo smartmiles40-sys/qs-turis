@@ -20,6 +20,56 @@ export const VINCULOS_VIAJANTE: Record<Exclude<VinculoViajante, "">, string> = {
 };
 const VINCULOS_OK = new Set(Object.keys(VINCULOS_VIAJANTE));
 
+// ── 02/12 (Bruno): vínculo com QUALQUER pessoa da venda, não só o titular ─────
+// "Fecharam 3 casais: o casal 2 e o casal 3 são cônjuges entre si." Cada pessoa
+// guarda `vinculo_de` = a CHAVE de outra pessoa da mesma lista ("" = o titular,
+// como sempre foi). O banco traduz a chave pra linha de qs_venda_pessoas (0445).
+export interface ComVinculoDe { chave: string; comprador?: boolean; removida?: boolean; vinculo_de?: string | null }
+
+/** A chave de quem é o vínculo, se ainda vale (a pessoa existe, não é o titular, não saiu, não é ela mesma). "" = titular. */
+export function vinculoDeValido(v: ComVinculoDe, lista: readonly ComVinculoDe[]): string {
+  const de = v.vinculo_de ?? "";
+  if (!de || de === v.chave || v.comprador) return "";
+  const alvo = lista.find((x) => x.chave === de);
+  return alvo && !alvo.comprador && !alvo.removida ? de : "";
+}
+
+/** Quem apontava pra alguém que saiu/sumiu volta pro titular. Mantém o mesmo objeto quando nada muda. */
+export function limparVinculosDe<T extends ComVinculoDe>(lista: T[]): T[] {
+  let mudou = false;
+  const out = lista.map((v) => {
+    const ok = vinculoDeValido(v, lista);
+    if ((v.vinculo_de ?? "") === ok) return v;
+    mudou = true;
+    return { ...v, vinculo_de: ok };
+  });
+  return mudou ? out : lista;
+}
+
+const primeiroNome = (n: string | null | undefined) => (n ?? "").trim().split(/\s+/)[0] ?? "";
+
+/** "Cônjuge" (do titular) · "Cônjuge de Ana" (de outra pessoa). Vínculo desconhecido = "Acompanhante". */
+export function rotuloVinculoDe(vinculo: string | null | undefined, deNome?: string | null): string {
+  const base = (VINCULOS_VIAJANTE as Record<string, string>)[vinculo ?? ""] ?? "Acompanhante";
+  const n = primeiroNome(deNome);
+  return n ? `${base} de ${n}` : base;
+}
+
+/** 02/12: o que a busca na hora (QS/Bitrix) traz além dos campos da tela — vai pra ficha, só no que está vazio (0445). */
+export interface ExtrasPessoa {
+  /** Contato do Bitrix escolhido na busca: a ficha nasce ligada a ele (não cria outro contato). */
+  bitrix_contato_id?: string | null;
+  rg?: string | null;
+  endereco_cep?: string | null; endereco_rua?: string | null; endereco_numero?: string | null; endereco_complemento?: string | null;
+  endereco_bairro?: string | null; endereco_cidade?: string | null; endereco_estado?: string | null;
+}
+/** Só os extras preenchidos (pro payload das RPCs). */
+export function extrasParaPayload(e: ExtrasPessoa | null | undefined): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const [k, v] of Object.entries(e ?? {})) if (v != null && String(v).trim()) out[k] = String(v).trim();
+  return out;
+}
+
 /** Quem viaja numa expedição (o comprador e quem vai junto). */
 export interface Viajante {
   chave: string;
@@ -50,6 +100,10 @@ export interface Viajante {
   /** Ficha (rel_clientes) e linha de `passageiros`, quando já gravado. */
   cliente_id?: string | null;
   passageiro_id?: string | null;
+  /** 02/12 (0445): de quem é o vínculo — chave de outra pessoa desta lista; "" / ausente = do titular. */
+  vinculo_de?: string;
+  /** 02/12: veio da busca na hora (contato do Bitrix, RG, endereço) — vai pra ficha. */
+  extras?: ExtrasPessoa;
 }
 
 let seq = 0;
@@ -181,6 +235,8 @@ export interface PessoaVenda {
   passaporte: string;
   /** 30/11: validade do passaporte (yyyy-mm-dd). A venda_cliente_resolver completa a ficha (só o vazio). */
   passaporte_validade: string;
+  /** 02/12: veio da busca na hora (contato do Bitrix, RG, endereço) — a ficha nasce ligada / completa o vazio (0445). */
+  extras?: ExtrasPessoa;
 }
 export const pessoaVazia = (): PessoaVenda => ({ id: null, nome: "", telefone: "", email: "", cpf: "", nascimento: "", passaporte: "", passaporte_validade: "" });
 
@@ -223,6 +279,8 @@ export interface PaxJson {
   responsavel_chave?: string | null;
   /** 0426: turma da pessoa (a venda_subir grava a efetiva; a tela guarda só a que difere do item). */
   grupo_id?: string | null;
+  /** 0445: chave de quem é o vínculo (null = titular). */
+  vinculo_de_chave?: string | null;
 }
 
 /** Viajantes da tela → json do item (guarda tudo: reabrir o rascunho não perde nada). */
@@ -240,6 +298,7 @@ export function viajantesParaJson(vs: Viajante[], nomeComprador: string): PaxJso
     divide: v.divide || null, divide_nome: v.divide === "t" ? vazio(v.divide_nome) : null,
     responsavel_chave: v.comprador ? null : v.responsavel || null,
     grupo_id: v.grupo_id || null,
+    vinculo_de_chave: v.comprador ? null : vinculoDeValido(v, vs) || null,
   }));
 }
 
@@ -337,6 +396,7 @@ export function restaurarViajantes(p: {
       quarto_desejado: txt(l?.quarto_desejado ?? j?.quarto_desejado),
       divide: txt(j?.divide), divide_nome: txt(j?.divide_nome),
       responsavel: txt(j?.responsavel_chave),
+      vinculo_de: txt(j?.vinculo_de_chave),
       // 0426: turma própria só quando difere da do item (igual = "mesma da venda").
       grupo_id: (() => { const g = txt(l?.grupo_id ?? j?.grupo_id); return g && g !== txt(p.item.dados?.grupo_id) ? g : ""; })(),
       cliente_id: cid, passageiro_id: l?.id ?? j?.passageiro_id ?? null,
@@ -383,6 +443,8 @@ export function restaurarViajantes(p: {
   const chaves = new Set(vs.map((v) => v.chave));
   for (const v of vs) if (v.divide.startsWith("v:") && !chaves.has(v.divide.slice(2))) v.divide = "";
   for (const v of vs) if (v.responsavel && !chaves.has(v.responsavel)) v.responsavel = "";
+  // 0445: "de quem" que aponta pra ninguém (ou pro comprador) volta pro titular.
+  for (const v of vs) v.vinculo_de = vinculoDeValido(v, vs);
 
   // ── Valor por pessoa: só divide igual se NINGUÉM tem valor gravado ──
   let dividiuIgual = false;
@@ -413,6 +475,30 @@ export function sugestoesDaFicha(acomps: readonly AcompFicha[], ja: readonly Via
   const ids = new Set(ja.map((v) => v.cliente_id).filter(Boolean));
   const nomes = new Set(ja.map((v) => normNome(v.nome)).filter(Boolean));
   return acomps.filter((a) => a.nome && !ids.has(a.id) && !nomes.has(normNome(a.nome)));
+}
+
+/**
+ * 02/12: escolheu alguém na busca (QS/Bitrix) pro cartão `chave`. Cartão ainda sem ficha
+ * (ou a mesma ficha): só preenche. Cartão que já era OUTRA pessoa (tinha ficha/passageiro):
+ * vira pessoa nova com chave nova (o banco não confunde com a antiga, que sai da venda) e
+ * quem apontava pra antiga (divide quarto, responsável, "de quem") passa a apontar pra nova.
+ */
+export function trocarPessoaNaLista(lista: Viajante[], chave: string, novo: Partial<Viajante>): Viajante[] {
+  const v = lista.find((x) => x.chave === chave);
+  if (!v) return lista;
+  const eraAlguem = !!(v.cliente_id || v.passageiro_id || v.extras?.bitrix_contato_id);
+  const mesma = !eraAlguem || (!!novo.cliente_id && novo.cliente_id === v.cliente_id);
+  if (mesma) return lista.map((x) => (x.chave === chave ? { ...x, ...novo } : x));
+  const nova = chaveViajante();
+  // Os documentos da pessoa antiga não podem ficar na nova.
+  const limpo = { nome: "", telefone: "", cpf: "", email: "", nascimento: "", passaporte: "", passaporte_validade: "", cliente_id: null, extras: undefined };
+  return lista.map((x) => (x.chave === chave
+    ? { ...x, ...limpo, ...novo, chave: nova, passageiro_id: null }
+    : {
+      ...x, divide: x.divide === `v:${chave}` ? `v:${nova}` : x.divide,
+      responsavel: x.responsavel === chave ? nova : x.responsavel,
+      vinculo_de: x.vinculo_de === chave ? nova : x.vinculo_de,
+    }));
 }
 
 /** Acompanhante da ficha → viajante da venda (documentos já vêm junto). */
