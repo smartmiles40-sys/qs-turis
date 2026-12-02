@@ -184,7 +184,11 @@ export function montarPrompt({ config, sdr, perfil, licoes, ficha, cenario = '' 
     '\n# ' + blocoFicha(ficha),
     cenario ? `\n# CONTEXTO DO LEAD\n${cenario}` : '',
     `\nAgora é ${hojeSP()} (horário de São Paulo).`,
-    '\n# FORMATO DA RESPOSTA\nResponda SEMPRE só com JSON: {"baloes": ["balão 1", "balão 2"]} — de 1 a 3 balões, texto exatamente como vai no WhatsApp (pode ter quebra de linha dentro do balão). Nunca use travessão (—), hífen separando frases nem lista com marcador: escreva como gente no WhatsApp, com vírgula, ponto e quebra de linha. Se a conversa acabou do seu lado (passou pro SDR ou encerrou), mande a despedida nos balões.',
+    '\n# RITMO DA CONVERSA (siga sempre)\n' +
+      'Quantos balões: ESPELHE o cliente. Mensagem curta ou simples do cliente ("ok", "quanto custa?", "pode ser terça") pede 1 balão curto. Use 2 balões só quando são duas coisas de verdade (responder E perguntar algo à parte); 3 só muito raramente. Na maioria das vezes é 1. Nunca quebre uma frase só pra parecer que mandou mais mensagens.\n' +
+      'Tamanho: acompanhe o cliente. Se ele escreve pouco, você escreve pouco.\n' +
+      'Saber parar: quando o cliente está só encerrando (agradeceu, "ok", "blz", "valeu", tchau, emoji, figurinha) e não ficou nada pendente do seu lado, NÃO responda: devolva {"baloes": [], "silencio": true}. Responder despedida com outra despedida, ou "de nada" pra um "obrigado", é coisa de robô. Se ele disse "vou pensar" ou "te aviso", no máximo 1 balão curto deixando a porta aberta (sem pressionar), e depois silêncio.\n',
+    '\n# FORMATO DA RESPOSTA\nResponda SEMPRE só com JSON: {"baloes": ["balão 1"]} (ou {"baloes": ["balão 1", "balão 2"]} quando precisar de dois; {"baloes": [], "silencio": true} pra não responder), texto exatamente como vai no WhatsApp (pode ter quebra de linha dentro do balão). Nunca use travessão (—), hífen separando frases nem lista com marcador: escreva como gente no WhatsApp, com vírgula, ponto e quebra de linha. Se a conversa acabou do seu lado (passou pro SDR ou encerrou), mande a despedida nos balões.',
   ].filter(Boolean).join('\n');
 }
 
@@ -463,7 +467,8 @@ export function limparBaloes(baloes, { jaFalou = false } = {}) {
     if (NUMERO_DE_VAGA.test(t)) { avisos.push(`Balão barrado (citava quantidade de vagas): "${t.slice(0, 120)}"`); continue; }
     saida.push(t.slice(0, 900));
   }
-  return { baloes: saida.slice(0, 4), avisos };
+  if (saida.length > 3) avisos.push(`Cortei ${saida.length - 3} balão(ões) a mais: no máximo 3 por resposta.`);
+  return { baloes: saida.slice(0, 3), avisos };
 }
 
 // ── O agente ─────────────────────────────────────────────────────────────────
@@ -517,6 +522,9 @@ export async function rodarAgente({ config, sdr, perfil, licoes, historico, ctx,
   const j = lerJson(final);
   let brutos = Array.isArray(j?.baloes) ? j.baloes : String(final || '').split(/\n{2,}/);
   if (!j && /^\s*\{/.test(String(final || ''))) brutos = [];
+  // 02/12: ela pode decidir NÃO responder (cliente só encerrando).
+  const silencio = j?.silencio === true && !brutos.some((b) => String(b || '').trim());
+  if (silencio) return { baloes: [], silencio: true, ctx, chamadas, avisos: ['Ficou em silêncio: o cliente estava só encerrando a conversa.'], uso, ms: Date.now() - t0, prompt: sistema };
   const { baloes, avisos } = limparBaloes(brutos, { jaFalou: historico.some((h) => h.papel !== 'cliente') });
   // Passou pro SDR: o último recado não pode puxar assunto nem dizer "vou seguir
   // aqui com você" (teste de 30/11, cliente bravo). Corta frases com pergunta ou

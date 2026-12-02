@@ -24,7 +24,8 @@
 
 import { waitUntil } from '@vercel/functions';
 import { rest } from './_supabaseAdmin.js';
-import { enviarTexto } from './_meta.js';
+import { enviarTexto, marcarComoLida, mostrarDigitando } from './_meta.js';
+import { clienteEncerrando, pausaAntesDoPrimeiro, pausaEntreBaloes } from './_iaRitmo.js';
 import { registrarSaida } from './_waSaida.js';
 import { pediuParaParar } from './_waOptout.js';
 import { assinarTexto, signatureEnabled, signatureName, toE164BR } from './_wa.js';
@@ -111,6 +112,15 @@ function historicoDoWhatsApp(msgs) {
   return out;
 }
 
+/** Chegou mensagem nova do cliente depois de `desde` (ISO)? */
+async function clienteEscreveuDepois(leadId, desde) {
+  if (!desde) return false;
+  const r = await rest(
+    `qs_wa_messages?select=id&lead_id=eq.${q(leadId)}&direction=eq.in&deleted_at=is.null&sent_at=gt.${q(desde)}&limit=1`,
+  ).catch(() => []);
+  return !!r?.length;
+}
+
 async function registrarTurno(linha) {
   await rest('ia_atend_turnos', { method: 'POST', prefer: 'return=minimal', body: linha })
     .catch((e) => console.warn('[ia-vivo] turno não registrado:', e?.message));
@@ -178,6 +188,18 @@ export async function responderAoVivo({ leadId, sdrId, phoneId, wamid, esperaMs 
     const historico = historicoDoWhatsApp(msgs);
     if (!historico.length || historico[historico.length - 1].papel !== 'cliente') { await soltar(leadId); return { respondeu: false, motivo: 'sem-texto' }; }
 
+    // 02/12: cliente só encerrando ("obrigado", "ok", emoji) e nada pendente do
+    // nosso lado → não responde (nem gasta o modelo). Só o visto azul.
+    if (clienteEncerrando(historico)) {
+      if (wamid) await marcarComoLida({ wamid, phoneId }).catch(() => null);
+      await registrarTurno({ lead_id: leadId, sdr_id: sdrId, cliente: historico[historico.length - 1].texto.slice(0, 2000), baloes: [], enviados: 0, avisos: ['Ficou em silêncio: o cliente só estava encerrando a conversa.'], ms: Date.now() - t0, estado: 'silencio' });
+      await soltar(leadId);
+      return { respondeu: false, motivo: 'cliente-encerrando' };
+    }
+
+    // Visto azul + "digitando…" enquanto ela pensa (some sozinho em até 25 s).
+    if (wamid) await mostrarDigitando({ wamid, phoneId }).catch(() => null);
+
     const ctx = { modo: 'real', lead, ficha: fichaRow?.ficha || {}, estado: 'aberta', desfecho: null, opcoes: trava.opcoes || [] };
     const nomeLead = lead.first_name || lead.full_name || '';
     const r = await rodarAgente({
@@ -193,17 +215,36 @@ export async function responderAoVivo({ leadId, sdrId, phoneId, wamid, esperaMs 
       return { respondeu: false, motivo: 'assumida-no-meio' };
     }
 
+    // O modelo decidiu ficar calado (cliente encerrando de um jeito que a regra não pegou).
+    if (r.silencio) {
+      await registrarTurno({ lead_id: leadId, sdr_id: sdrId, cliente: historico[historico.length - 1].texto.slice(0, 2000), baloes: [], enviados: 0, avisos: r.avisos, uso: r.uso, ms: Date.now() - t0, estado: 'silencio' });
+      await soltar(leadId);
+      return { respondeu: false, motivo: 'silencio' };
+    }
+
     const assina = await signatureEnabled().catch(() => true);
     const nomeAssinatura = assina ? await signatureName(sdr).catch(() => nomeDoSdr(sdr?.name)) : '';
     const para = String(toE164BR(lead.phone) || '').replace(/\D/g, '');
     const remetente = remetenteIa(sdr?.name);
+    // 02/12: ritmo de gente. Antes do 1º balão, o tempo de digitar (menos o que
+    // ela já passou pensando); entre um balão e outro, o tempo de digitar o
+    // próximo, com "digitando…" na tela. Se o cliente escrever no meio, para:
+    // a mensagem nova dispara outra resposta, que já vê o que foi enviado.
+    await dormir(pausaAntesDoPrimeiro(r.baloes[0], Date.now() - t0));
     for (const [i, balao] of r.baloes.entries()) {
+      if (i > 0) {
+        if (wamid) await mostrarDigitando({ wamid, phoneId }).catch(() => null);
+        await dormir(pausaEntreBaloes(balao));
+        if (await clienteEscreveuDepois(leadId, ultimaIn?.sent_at)) {
+          r.avisos.push(`O cliente escreveu enquanto ela digitava: ${r.baloes.length - i} balão(ões) não foram enviados.`);
+          break;
+        }
+      }
       const texto = i === 0 && nomeAssinatura ? assinarTexto(balao, nomeAssinatura) : balao;
       const env = await enviarTexto({ para, texto, phoneId });
       if (env?.erro) { r.avisos.push(`A Meta recusou o balão ${i + 1}: ${env.detalhe || env.erro}`); break; }
       enviados++;
       await registrarSaida({ leadId, wamid: env.wamid, texto, remetente, phoneId });
-      if (i < r.baloes.length - 1) await dormir(1500 + Math.min(2500, balao.length * 25));
     }
 
     // Ficha SPIN/BANT que ela preencheu

@@ -30,6 +30,7 @@ import {
 } from './_iaAtend.js';
 import { sincronizarSite } from './_iaSite.js';
 import { responderAoVivo } from './_iaAtendVivo.js';
+import { clienteEncerrando } from './_iaRitmo.js';
 
 const q = encodeURIComponent;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -93,7 +94,20 @@ async function responder(body, userId) {
   const ultimaIa = [...msgs].reverse().find((m) => m.papel === 'ia');
   const ctx = { modo: 'simulacao', ficha: sim.ficha || {}, estado: 'aberta', desfecho: null, opcoes: ultimaIa?.meta?.opcoes || [] };
 
-  const r = await rodarAgente({ config, sdr, perfil, licoes, historico: historicoDe(msgs), ctx, cenario: sim.cenario });
+  // 02/12: igual ao número de verdade — cliente só encerrando → ela fica calada.
+  const historico = historicoDe(msgs);
+  const calada = clienteEncerrando(historico)
+    ? { silencio: true, avisos: ['Ficou em silêncio: o cliente só estava encerrando a conversa (regra, sem chamar o modelo).'] }
+    : null;
+  const r = calada || await rodarAgente({ config, sdr, perfil, licoes, historico, ctx, cenario: sim.cenario });
+  if (r.silencio) {
+    const aviso = (await rest('ia_atend_sim_msgs', {
+      method: 'POST', prefer: 'return=representation',
+      body: { simulacao_id: simId, papel: 'sistema', conteudo: '🤫 A IA ficou em silêncio: o cliente estava só encerrando. No WhatsApp ele só vê o visto azul.', meta: { avisos: r.avisos, uso: r.uso, ms: r.ms } },
+    }))?.[0];
+    await rest(`ia_atend_simulacoes?id=eq.${q(simId)}`, { method: 'PATCH', body: { atualizada_em: new Date().toISOString() }, prefer: 'return=minimal' });
+    return [200, { mensagem: aviso, simulacao: sim, silencio: true }];
+  }
 
   const linhaIa = (await rest('ia_atend_sim_msgs', {
     method: 'POST',

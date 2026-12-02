@@ -751,6 +751,27 @@ export async function marcarComoLida({ wamid, phoneId }) {
   }
 }
 
+/**
+ * "Digitando…" (02/12/2026, IA de atendimento): marca como lida E mostra o
+ * indicador de digitação pro cliente (some sozinho em até 25 s ou quando a
+ * resposta chega). Se a Meta recusar o indicador, cai pro visto azul simples.
+ */
+export async function mostrarDigitando({ wamid, phoneId }) {
+  const cr = await credenciaisDaMeta(phoneId);
+  if (!cr || !wamid) return { erro: 'sem-caixa-oficial' };
+  try {
+    await graph(`/${cr.phoneId}/messages`, {
+      method: 'POST',
+      token: cr.token,
+      body: { messaging_product: 'whatsapp', status: 'read', message_id: String(wamid), typing_indicator: { type: 'text' } },
+    });
+    return { ok: true };
+  } catch (e) {
+    const lida = await marcarComoLida({ wamid, phoneId });
+    return { ...lida, semIndicador: true, detalhe: e?.message };
+  }
+}
+
 /** Reação a uma mensagem (emoji vazio tira a reação). */
 export function enviarReacao({ para, wamid, emoji, phoneId = null }) {
   return mandar(para, { type: 'reaction', reaction: { message_id: String(wamid), emoji: String(emoji ?? '') } }, { phoneId });
