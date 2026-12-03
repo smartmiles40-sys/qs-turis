@@ -22,12 +22,13 @@ const ANEXO_CONFIG: Partial<Record<TipoRequisito, { categoria: CategoriaArquivo;
   "Ingresso Machu Picchu": { categoria: "Bilhetes", label: "Ingresso de Machu Picchu", dica: "Opcional — até 2 arquivos (imagem ou PDF).", max: 2 },
   "Ingresso Trem Machu Picchu": { categoria: "Bilhetes", label: "Ingresso do trem", dica: "Opcional — anexe os dois trechos (ida e volta)." },
   "Aéreo Internacional": { categoria: "Aéreos", label: "Voucher do aéreo", dica: "Anexar o voucher já deixa o aéreo aprovado." },
+  "Aéreo Nacional": { categoria: "Aéreos", label: "Voucher do aéreo nacional", dica: "Anexar o voucher já deixa o aéreo nacional aprovado. Quem embarca de São Paulo não precisa." },
   "Aéreo Doméstico": { categoria: "Aéreos", label: "Voucher do aéreo", dica: "Anexar o voucher já deixa o aéreo aprovado." },
   "Voo Interno": { categoria: "Aéreos", label: "Voucher do voo interno", dica: "Anexar o voucher já deixa o aéreo aprovado." },
   Seguro: { categoria: "Seguros", label: "Apólice do seguro", dica: "Anexar a apólice já deixa o seguro aprovado." },
   Vacina: { categoria: "Documentos pessoais", label: "Certificado de vacinação", dica: "Anexar o certificado já deixa a vacina aprovada." },
 };
-const AEREOS = new Set<TipoRequisito>(["Aéreo Internacional", "Aéreo Doméstico", "Voo Interno"]);
+const AEREOS = new Set<TipoRequisito>(["Aéreo Internacional", "Aéreo Nacional", "Aéreo Doméstico", "Voo Interno"]);
 const PERGUNTA_NECESSARIO: Partial<Record<TipoRequisito, string>> = {
   "Aéreo Doméstico": "É necessário aéreo doméstico?",
   "Voo Interno": "É necessário o voo interno?",

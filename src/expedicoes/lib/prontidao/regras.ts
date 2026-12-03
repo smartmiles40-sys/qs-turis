@@ -60,11 +60,24 @@ export const REQUISITOS_COM_ANEXO_OBRIGATORIO: ReadonlySet<TipoRequisito> = new 
   "Ingresso Machu Picchu",
   "Ingresso Trem Machu Picchu",
   "Aéreo Internacional",
+  "Aéreo Nacional",
   "Aéreo Doméstico",
   "Voo Interno",
   "Seguro",
   "Vacina",
 ]);
+
+/**
+ * "Aéreo Nacional" (conexão brasileira até o embarque internacional, ex.: Fortaleza→GRU)
+ * — porte do antigo (1ba3125 + c1cfbab, 24–25/11). Obrigatório em toda expedição, mas só
+ * BLOQUEIA quem precisa: quem é da cidade de São Paulo embarca direto (sem voo nacional),
+ * então fica N/A. Sem cidade cadastrada = assume que precisa (o Ops emite o bilhete ou
+ * marca "Dispensado"). Quem precisa só fica ok com o VOUCHER anexado.
+ */
+export function ehDaCidadeDeSaoPaulo(cidade: string | null | undefined): boolean {
+  const c = (cidade ?? "").trim().toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "");
+  return c === "sao paulo";
+}
 
 /**
  * Requisitos de ANEXO OPCIONAL: não bloqueiam nem alarmam. Anexado/Dispensado = ok,
@@ -111,7 +124,9 @@ type ExpedicaoLite = { data_embarque: string; data_retorno: string; status?: str
  * Linha completa continua servindo (é um superconjunto).
  */
 export type PaxRegra = Pick<PassageiroRow,
-  "id" | "tipo" | "cpf" | "data_nascimento" | "nome_completo" | "passaporte" | "validade_passaporte" | "passaporte_arquivo_id" | "contrato_assinado">;
+  "id" | "tipo" | "cpf" | "data_nascimento" | "nome_completo" | "passaporte" | "validade_passaporte" | "passaporte_arquivo_id" | "contrato_assinado">
+  // Aéreo Nacional (03/12): sem a cidade, a regra assume que a pessoa precisa do voo nacional.
+  & Partial<Pick<PassageiroRow, "endereco_cidade">>;
 export type ReqRegra = Pick<PassageiroRequisitoRow,
   "id" | "tipo" | "descricao" | "status" | "obrigatoriedade" | "bloqueia_embarque" | "validade" | "arquivo_id">;
 
@@ -315,6 +330,22 @@ export function avaliarProntidao(params: {
               : "Anexo opcional",
         requisito_id: inst?.id ?? null,
       };
+    }
+    if (t.tipo === "Aéreo Nacional") {
+      const inst = porTipo.get("Aéreo Nacional");
+      const base = {
+        tipo: t.tipo,
+        descricao: inst?.descricao ?? t.descricao,
+        obrigatoriedade: inst?.obrigatoriedade ?? t.obrigatoriedade,
+        bloqueia_embarque: inst?.bloqueia_embarque ?? t.bloqueia_embarque,
+        requisito_id: inst?.id ?? null,
+      };
+      if (inst?.status === "Dispensado") return { ...base, semaforo: "ok" as Semaforo, detalhe: "Dispensado" };
+      if (ehDaCidadeDeSaoPaulo(passageiro.endereco_cidade)) {
+        return { ...base, semaforo: "na" as Semaforo, detalhe: "Não requer (embarca de São Paulo)" };
+      }
+      const semaforo: Semaforo = inst ? checarDocumentoAnexo(inst) : (t.bloqueia_embarque ? "bloqueio" : "atencao");
+      return { ...base, semaforo, detalhe: detalheAnexo(inst) };
     }
     if (REQUISITOS_DE_COLUNA.has(t.tipo)) {
       let semaforo: Semaforo;

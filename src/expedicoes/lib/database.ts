@@ -40,6 +40,7 @@ export type TipoRequisito =
   | "Vacina"
   | "Seguro"
   | "Aéreo Internacional"
+  | "Aéreo Nacional"
   | "Aéreo Doméstico"
   | "Voo Interno"
   | "Contrato"
@@ -687,7 +688,7 @@ export type InscricaoPendenteRow = {
 export type ExpedamigoAcessoRow = {
   id: string;
   cpf: string;
-  evento: "login" | "download_pdf" | "viagem_aberta" | "download_voucher" | "primeiro_acesso";
+  evento: "login" | "download_pdf" | "viagem_aberta" | "download_voucher" | "primeiro_acesso" | "formulario_preenchido";
   expedicao_id: string | null;
   created_at: string;
 }
