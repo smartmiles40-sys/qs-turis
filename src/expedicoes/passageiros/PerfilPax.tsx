@@ -16,6 +16,7 @@ import type { DadosAba } from "./dados";
 import { Bloco, LiberarExpedAmigo, PassaporteAnexo, PerfilConexoes, QuartoAcompanhante } from "./blocos";
 import { FotoPax, Linha, SeloFidelidade, SeloStatus, SeloTipo } from "./pecas";
 import ExtrairDadosClaude from "../extrair/ExtrairDadosClaude";
+import AcessoAppDoPassageiro from "../acessoApp/AcessoAppDoPassageiro";
 
 export default function PerfilPax({ exp, pax, dados, posicao, admin, onVoltar, onEditar, onMudou }: {
   exp: ExpedicaoRow; pax: PassageiroRow; dados: DadosAba; posicao?: number; admin: boolean; onVoltar: () => void; onEditar: () => void; onMudou: () => void;
@@ -40,6 +41,9 @@ export default function PerfilPax({ exp, pax, dados, posicao, admin, onVoltar, o
         <Botao onClick={onEditar}>{somenteLeitura ? "Ver ficha" : "Editar"}</Botao>
       </header>
       {admin && <LiberarExpedAmigo pax={pax} onMudou={onMudou} />}
+      {/* 0487: acesso ao app nasce na venda consolidada; aqui confere, copia o convite ou revoga */}
+      <AcessoAppDoPassageiro clienteId={pax.cliente_id} passageiroId={pax.id} nome={pax.nome_completo} somenteLeitura={somenteLeitura} />
+
       <div className="grid gap-4 md:grid-cols-3">
         <Bloco titulo="Dados pessoais">
           <Linha rotulo="CPF" valor={pax.cpf} />
