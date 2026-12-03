@@ -1,12 +1,45 @@
 # Dia D: o Operacional passa a usar só o QS
 
-Atualizado em 01/12/2026. Nada aqui foi executado. Cada passo marcado **[Bruno]** precisa do seu ok ou da sua mão.
+Atualizado em 03/12/2026. Cada passo marcado **[Bruno]** precisa do seu ok ou da sua mão.
 
 **Objetivo:** a partir do dia D, o QS é a única fonte do Operacional (e do app do viajante). O sistema antigo
 (`bnbpsuenlokhljrkvlke`) fica **somente leitura**.
 
-**Hoje:** o time (Antônio, Pietra, Laura, Carolina) ainda edita no antigo. O espelho antigo → QS está desligado
-desde 27/11 14:10 UTC (0427). Tudo que mudou no antigo depois disso ainda **não** chegou ao QS.
+**Hoje:** o time (Antônio, Pietra, Laura, Carolina) ainda edita no antigo. O espelho ao vivo antigo → QS está
+desligado desde 27/11 14:10 UTC (0427).
+
+## Atualização de 03/12 (o que já foi feito)
+
+- **0439 a 0443 aplicadas** (01/12) e **0453 aplicada** (03/12): a recuperação agora pode rodar várias vezes sem
+  inventar conflito (anota o que ela mesma gravou em `exp_recuperar_gravadas`).
+- **Recuperação rodada de verdade em 03/12 ~17h UTC, no modo "só traz"** (`--sem-apagar`): 0 conflitos. Trouxe
+  92 passageiros alterados/novos, 163 requisitos, 222 itens de checklist, 20 infos, 14 avisos, 7 quartos, 27
+  ligações de rooming, 30 dias do roteiro do líder, 13 senhas do portal, 42 links `/a/`, 12 arquivos (+23 do
+  Storage), 6 inscrições, 211 acessos ao portal, 340 linhas de log, 8 câmbios. Repetida logo depois: 0 conflitos,
+  nada novo. **Nada foi apagado no QS.** O que o antigo apagou (2 passageiros duplicados, 12 requisitos trocados,
+  19 ligações de rooming, 2 arquivos, 1 quarto, 1 foto, 1 inscrição) só sai do QS na rodada do dia D.
+- Script local que faz a mesma rodada **sem depender da Vercel** (usa o `.env` da raiz, como o `diff-antigo-qs.mjs`):
+  ```
+  node scripts/ops-troca/recuperar.mjs --seco         # prévia: só conta
+  node scripts/ops-troca/recuperar.mjs --sem-apagar   # traz, não apaga (pode rodar quantas vezes quiser)
+  node scripts/ops-troca/recuperar.mjs                # dia D: traz + apaga o que sumiu do antigo
+  ```
+  Com isso a env `EXP_RECUPERAR_SEGREDO` só é necessária se quiser rodar pela URL da Vercel (passos com `curl`).
+- Paridade das telas e o que foi portado em 03/12: `docs/ops-paridade.md`.
+
+## Dia D em 10 linhas (resumo; o detalhe está nas seções 3 a 6)
+
+1. Avisar o time: "das HH:MM às HH:MM ninguém edita Expedições".
+2. `node scripts/ops-troca/recuperar.mjs --sem-apagar` (adianta).
+3. **[Bruno]** Travar o antigo: `docs/ops-travar-antigo.sql` no SQL Editor do antigo (conferir 34 tabelas).
+4. `node scripts/ops-troca/recuperar.mjs` (rodada final, agora com a limpeza) → `completo=true`, olhar conflitos.
+5. Conferir contagens: `docs/ops-espelho-comparar.sql` nos dois bancos.
+6. Encerrar a recuperação (`exp_recuperar.encerrada = true`).
+7. **[Bruno]** Vercel do QS: `EXP_BITRIX_AUTO_LIGADO=1`; tirar `EXP_ESPELHO_LIGADO`; redeploy.
+8. **[Bruno]** Desligar o fan-out do n8n das 09h que chama o antigo (`/api/bitrix/*`) e os crons do projeto antigo.
+9. **[Bruno]** Portal: seguir "Portal no QS" (fim deste arquivo) ou, como plano B, trocar as 3 variáveis do
+   Supabase no projeto antigo (seção 3, passo 8).
+10. Teste final com o time (seção 3, passo 10) e aviso "agora é só no QS".
 
 ---
 
