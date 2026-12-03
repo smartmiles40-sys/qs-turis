@@ -7,6 +7,7 @@
 //      estourado, reunião começando em ~10 min, etapas da Esteira que vencem
 //      hoje (1 aviso por pessoa por dia) e o resumo das tarefas atrasadas do
 //      SDR às 9h. Tudo idempotente: a chave do aviso impede repetir.
+//   1b. qs_avisos_vagas() → expedição acima do limite de vagas (0490), pro Ops.
 //   2. qs_avisos_limpar() → apaga avisos lidos há mais de 30 dias.
 //
 // Os avisos "de ação" (pedido novo, passou pra você, concluída, comentário…)
@@ -36,6 +37,12 @@ async function handler(req, res) {
     saida.semDono = await rest('rpc/qs_avisos_sol_sem_dono', { method: 'POST', body: {} });
   } catch (e) {
     console.warn('[avisos] sem dono falhou:', String(e?.message || '').slice(0, 200));
+  }
+  // 0490: expedição com mais gente que vagas → aviso pro setor operacional.
+  try {
+    saida.vagas = await rest('rpc/qs_avisos_vagas', { method: 'POST', body: {} });
+  } catch (e) {
+    console.warn('[avisos] vagas falhou:', String(e?.message || '').slice(0, 200));
   }
   try {
     saida.apagados = await rest('rpc/qs_avisos_limpar', { method: 'POST', body: {} });

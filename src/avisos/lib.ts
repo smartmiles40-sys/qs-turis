@@ -11,7 +11,7 @@
 import { supabase } from "@/lib/supabase";
 import type { Setor } from "@/components/sdr/types";
 
-export type TipoAviso = "solicitacao" | "prazo" | "reuniao" | "esteira" | "tarefas" | "marketing" | "alerta" | "cadastro";
+export type TipoAviso = "solicitacao" | "prazo" | "reuniao" | "esteira" | "tarefas" | "marketing" | "alerta" | "cadastro" | "vagas";
 
 export interface Aviso {
   id: number;
@@ -153,6 +153,7 @@ export const COR_TIPO: Record<string, string> = {
   marketing: "#BE185D", // 0240: aprovação de conteúdo, pedido do Tráfego
   alerta: "#DC2626",    // alarmes da gestão (api/qs-alertas.js) — antes caíam no "Aviso" genérico
   cadastro: "#0E7490",  // 0392: divergência ficha × expedição nova
+  vagas: "#C2410C",     // 0490: expedição com mais gente que vagas (pro Ops)
 };
 export const ROTULO_TIPO: Record<string, string> = {
   solicitacao: "Solicitação",
@@ -163,6 +164,7 @@ export const ROTULO_TIPO: Record<string, string> = {
   marketing: "Marketing",
   alerta: "Alarme",
   cadastro: "Cadastro",
+  vagas: "Vagas",
 };
 
 export function temNotificacao(): boolean {
