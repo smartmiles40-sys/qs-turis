@@ -363,21 +363,22 @@ async function importarCompras(req, res) {
 
 // ── Onboarding diário do ExpedAmigo (portal do viajante) ────────────────────
 
-const MENSAGEM_ONBOARDING = `Oiii {nome}! Que alegria ter você na {rotulo_viagem} {expedição} 💚
+const MENSAGEM_ONBOARDING = `Oii, {nome}! Que alegria ter você com a gente na {rotulo_viagem} {expedição} 💚
 
-Aqui é o time de Relacionamento da Se Tu For — a partir de agora somos nós que vamos cuidar de você em cada detalhe até o embarque (e durante a viagem também).
+Aqui é o time de Relacionamento da Se Tu For, Eu Vou. A partir de agora, somos nós que acompanhamos você em cada etapa da preparação até o embarque, e também durante a viagem.
 
-Já liberamos o seu acesso ao *Portal do Viajante* 🎉 É nele que você acompanha tudo da sua viagem em um só lugar: o *roteiro dia a dia*, seus *voos*, a *hospedagem*, vouchers, informações do destino e avisos importantes.
+Para deixar tudo mais simples, reunimos as informações da sua {termo_viagem} no *Portal do Viajante*: roteiro dia a dia, voos, hospedagem, vouchers, dicas do destino e avisos importantes. Fica tudo em um só lugar, disponível sempre que você precisar.
 
+Seu primeiro passo é rapidinho:
+
+*1.* Acesse o link e crie sua senha:
 👉 {link}
+*2.* No portal, abra o *Roteiro dia a dia*
+*3.* Preencha o *Formulário de inscrição* que vai aparecer por lá 📝
 
-É só clicar no link pra criar sua senha e entrar.
+O formulário é muito importante. É por ele que conhecemos você melhor e organizamos sua documentação com antecedência. Por isso, pedimos que preencha assim que possível, para que a gente já consiga deixar tudo pronto e sua viagem siga tranquila.
 
-📝 Importante: ao abrir o *roteiro dia a dia* no portal, vai aparecer um *formulário de inscrição* pra você preencher — é onde a gente te conhece melhor e já organiza sua documentação com antecedência, pra tudo fluir tranquilo lá na frente.
-
-E o próximo passo é um *encontro rápido de boas-vindas*: online, leve, uns 20 minutinhos. Ali o nosso time se apresenta, te conta como funciona o acompanhamento daqui pra frente e alinha os próximos passos da sua {termo_viagem}.
-
-Conta pra gente: qual o melhor dia e horário pra você nos próximos 7 dias, de segunda a sexta? 💚`;
+Se tiver qualquer dúvida no acesso ou no preenchimento, é só responder esta mensagem. Estamos por aqui para ajudar 💚`;
 
 function mensagemOnboarding({ nome, expedicao, link, tipo }) {
   const pacote = tipo === 'pacote';
