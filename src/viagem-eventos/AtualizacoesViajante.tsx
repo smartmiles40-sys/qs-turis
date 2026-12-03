@@ -12,9 +12,17 @@
 import { useCallback, useEffect, useMemo, useState, type CSSProperties } from "react";
 import { Btn } from "@/components/ui";
 import { listarEventos, mudarVisibilidade, nomesDaExpedicao, publicarEvento, type Alvo } from "./api";
-import { ehAutomatico, metaDoTipo, paraQuem, quando, validarPublicacao, type EventoLinha } from "./regras";
+import { ehAutomatico, metaDoTipo, paraQuem, quando, rotuloLeitura, validarPublicacao, type EventoLinha } from "./regras";
 
-type Para = "todos" | "turma" | "passageiro";
+// 03/12 (aba App do viajante): "alguns" = passageiros escolhidos; vira 1 evento por passageiro.
+type Para = "todos" | "turma" | "passageiro" | "alguns";
+
+export interface LeituraEventos {
+  /** evento_id → quantos/quais passageiros leram (ops_app_eventos_lidos, 0484). */
+  porEvento: Map<string, { lidos: number; passageiros: string[] }>;
+  /** Quantos viajantes uma atualização "para todos" alcança. */
+  total: number | null;
+}
 
 const S = {
   caixa: { border: "1px solid var(--line, #E8EBF0)", borderRadius: 12, background: "var(--card, #fff)", padding: 16 } as CSSProperties,
@@ -27,7 +35,14 @@ const S = {
   chip: { fontSize: 11, padding: "1px 7px", borderRadius: 999, background: "var(--card2, #FAFBFC)", border: "1px solid var(--line, #E8EBF0)", color: "var(--ink2, #586274)" } as CSSProperties,
 };
 
-export default function AtualizacoesViajante({ alvo, podeEscrever = true }: { alvo: Alvo; podeEscrever?: boolean }) {
+export default function AtualizacoesViajante({ alvo, podeEscrever = true, leitura, abrirSinal = 0, onMudou }: {
+  alvo: Alvo; podeEscrever?: boolean;
+  /** Mostra "lido por N de M" em cada evento (só quando a 0484 existe). */
+  leitura?: LeituraEventos | null;
+  /** Mudou (e > 0) → abre o formulário de publicar (botão de fora). */
+  abrirSinal?: number;
+  onMudou?: () => void;
+}) {
   const [eventos, setEventos] = useState<EventoLinha[] | null>(null);
   const [emBreve, setEmBreve] = useState(false);
   const [erro, setErro] = useState<string | null>(null);
@@ -45,6 +60,7 @@ export default function AtualizacoesViajante({ alvo, podeEscrever = true }: { al
   }, [chave]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => { void carregar(); }, [carregar]);
+  useEffect(() => { if (abrirSinal > 0 && podeEscrever) setAbrir(true); }, [abrirSinal, podeEscrever]);
   useEffect(() => {
     if (!ehExp) return;
     void nomesDaExpedicao(alvo.expedicaoId).then(setNomes).catch(() => undefined);
@@ -85,9 +101,16 @@ export default function AtualizacoesViajante({ alvo, podeEscrever = true }: { al
       {abrir && !emBreve && (
         <FormPublicar ehExp={ehExp} nomes={nomes}
           onPublicar={async (p) => {
-            const r = await publicarEvento(alvo, p);
-            if (!r.ok) return r.emBreve ? "A migration 0442 ainda não foi aplicada." : r.erro;
-            setAbrir(false); void carregar(); return null;
+            // "alguns": um evento por passageiro escolhido (viagem_eventos_publicar aceita 1 por vez).
+            const lista = p.passageiroIds?.length ? p.passageiroIds.map((id) => ({ ...p, passageiroId: id })) : [p];
+            let falhas = 0; let ultimoErro: string | null = null;
+            for (const item of lista) {
+              const r = await publicarEvento(alvo, item);
+              if (!r.ok) { if (r.emBreve) return "A migration 0442 ainda não foi aplicada."; falhas++; ultimoErro = r.erro; }
+            }
+            void carregar(); onMudou?.();
+            if (falhas) return `${falhas} de ${lista.length} não foram publicadas: ${ultimoErro}`;
+            setAbrir(false); return null;
           }} />
       )}
 
@@ -120,6 +143,10 @@ export default function AtualizacoesViajante({ alvo, podeEscrever = true }: { al
                             <span>· {m.rotulo}</span>
                             <span>· {paraQuem(e, mapas)}</span>
                             <span>· {ehAutomatico(e) ? "automático" : "publicado pelo time"}</span>
+                            {leitura && (() => {
+                              const t = rotuloLeitura(e, leitura.porEvento.get(e.id), leitura.total);
+                              return t ? <span style={{ fontWeight: 600, color: t === "lido" || t.startsWith("lido por") ? "var(--ok, #16A34A)" : "var(--ink3, #8B95A4)" }}>· {t}</span> : null;
+                            })()}
                           </div>
                         </div>
                         {podeEscrever && (
@@ -143,24 +170,26 @@ export default function AtualizacoesViajante({ alvo, podeEscrever = true }: { al
 function FormPublicar({ ehExp, nomes, onPublicar }: {
   ehExp: boolean;
   nomes: { grupos: { id: string; nome: string }[]; passageiros: { id: string; nome: string }[] };
-  onPublicar: (p: { titulo: string; detalhe?: string; grupoId?: string | null; passageiroId?: string | null; visivel?: boolean }) => Promise<string | null>;
+  onPublicar: (p: { titulo: string; detalhe?: string; grupoId?: string | null; passageiroId?: string | null; passageiroIds?: string[]; visivel?: boolean }) => Promise<string | null>;
 }) {
   const [titulo, setTitulo] = useState("");
   const [detalhe, setDetalhe] = useState("");
   const [para, setPara] = useState<Para>("todos");
   const [alvoId, setAlvoId] = useState("");
+  const [alvoIds, setAlvoIds] = useState<string[]>([]);
   const [visivel, setVisivel] = useState(true);
   const [salvando, setSalvando] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
 
   const enviar = async () => {
-    const v = validarPublicacao({ titulo, para, alvoId });
+    const v = validarPublicacao({ titulo, para, alvoId, alvoIds });
     if (v) { setMsg(v); return; }
     setSalvando(true); setMsg(null);
     const e = await onPublicar({
       titulo, detalhe, visivel,
       grupoId: para === "turma" ? alvoId : null,
       passageiroId: para === "passageiro" ? alvoId : null,
+      passageiroIds: para === "alguns" ? alvoIds : undefined,
     });
     setSalvando(false);
     if (e) setMsg(e);
@@ -178,13 +207,26 @@ function FormPublicar({ ehExp, nomes, onPublicar }: {
       {ehExp ? (
         <div style={{ display: "flex", gap: 10, flexWrap: "wrap", alignItems: "flex-end" }}>
           <label><span style={S.rot}>Para quem</span>
-            <select style={S.campo} value={para} onChange={(e) => { setPara(e.target.value as Para); setAlvoId(""); }}>
+            <select style={S.campo} value={para} onChange={(e) => { setPara(e.target.value as Para); setAlvoId(""); setAlvoIds([]); }}>
               <option value="todos">Todos da expedição</option>
               {nomes.grupos.length > 0 && <option value="turma">Uma turma</option>}
               <option value="passageiro">Um passageiro</option>
+              <option value="alguns">Passageiros escolhidos</option>
             </select>
           </label>
-          {para !== "todos" && (
+          {para === "alguns" && (
+            <fieldset style={{ flexBasis: "100%", border: "1px solid var(--line, #E8EBF0)", borderRadius: 8, padding: "6px 10px", maxHeight: 180, overflowY: "auto", margin: 0 }}>
+              <legend style={S.rot}>Passageiros ({alvoIds.length} escolhido{alvoIds.length === 1 ? "" : "s"})</legend>
+              {nomes.passageiros.map((o) => (
+                <label key={o.id} style={{ display: "flex", gap: 6, alignItems: "center", fontSize: 13, padding: "2px 0", color: "var(--ink, #182231)" }}>
+                  <input type="checkbox" checked={alvoIds.includes(o.id)}
+                    onChange={(e) => setAlvoIds((l) => (e.target.checked ? [...l, o.id] : l.filter((x) => x !== o.id)))} />
+                  {o.nome}
+                </label>
+              ))}
+            </fieldset>
+          )}
+          {(para === "turma" || para === "passageiro") && (
             <label style={{ flex: 1, minWidth: 200 }}><span style={S.rot}>{para === "turma" ? "Turma" : "Passageiro"}</span>
               <select style={S.campo} value={alvoId} onChange={(e) => setAlvoId(e.target.value)}>
                 <option value="">Escolha…</option>

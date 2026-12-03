@@ -32,8 +32,14 @@ import DocsLider from "../../roteiro-lider/DocsLider";
 import { MARCADOR_DOC_LIDER } from "../../lib/constants";
 import { Btn } from "@/components/ui";
 import AtualizacoesViajante from "@/viagem-eventos/AtualizacoesViajante";
+import type { EtapaEditor } from "../../lib/appViajante/secoes";
 
-export default function AbaPortal({ exp, cockpit }: PropsAba) {
+/**
+ * 03/12: a aba do cockpit virou "App do viajante" (AbaApp.tsx). Este editor continua
+ * sendo o MESMO — lá ele abre numa gaveta com `etapaFixa` (só o bloco daquela etapa,
+ * sem o cabeçalho, a trilha de etapas e as atualizações, que a aba nova mostra).
+ */
+export default function AbaPortal({ exp, cockpit, etapaFixa, onMudouConteudo }: PropsAba & { etapaFixa?: EtapaEditor; onMudouConteudo?: () => void }) {
   const { somenteLeitura, avisar } = useExp();
   const [c, setC] = useState<ConteudoPortal | null>(null);
   const [docsLider, setDocsLider] = useState<number | null>(null);
@@ -43,7 +49,7 @@ export default function AbaPortal({ exp, cockpit }: PropsAba) {
   const [copiando, setCopiando] = useState(false);
 
   const carregar = useCallback(async () => {
-    try { setC(await carregarPortal(exp.id)); }
+    try { setC(await carregarPortal(exp.id)); onMudouConteudo?.(); }
     catch (e) { avisar(e instanceof Error ? e.message : "Erro ao carregar o portal", "erro"); }
   }, [exp.id]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { if (!somenteLeitura) void carregar(); }, [carregar, somenteLeitura]);
@@ -56,12 +62,12 @@ export default function AbaPortal({ exp, cockpit }: PropsAba) {
   }, [exp.id, c]);
   // ?secao=docs-lider → abre direto a etapa dos documentos do líder.
   const secao = cockpit?.secao ?? null;
-  useEffect(() => { if (secao === "docs-lider") setEtapa("lider"); }, [secao]);
+  useEffect(() => { if (!etapaFixa && secao === "docs-lider") setEtapa("lider"); }, [secao, etapaFixa]);
   // 01/12 (Pronto pro app): ?secao=app-voos etc. → abre direto a etapa do ExpedAmigo.
   useEffect(() => {
     const m = secao?.match(/^app-(acesso|roteiro|voos|hospedagem|passeios|info|avisos)$/);
-    if (m) setEtapa(m[1] as IdEtapa);
-  }, [secao]);
+    if (m && !etapaFixa) setEtapa(m[1] as IdEtapa);
+  }, [secao, etapaFixa]);
 
   // Miniaturas (fotos do roteiro e dos passeios opcionais).
   useEffect(() => {
@@ -155,12 +161,14 @@ export default function AbaPortal({ exp, cockpit }: PropsAba) {
       tom: (docsLider ? "ok" : "warn") as Etapa["tom"] }]),
   ];
   const faltam = etapas.filter((e) => e.tom === "warn").length;
-  const atual: IdEtapa = etapa ?? etapas.find((e) => e.tom === "warn")?.id ?? "acesso";
+  const atual: IdEtapa = etapaFixa ?? etapa ?? etapas.find((e) => e.tom === "warn")?.id ?? "acesso";
+  const embutido = Boolean(etapaFixa);
   const pos = etapas.findIndex((e) => e.id === atual);
   const ir = (id: IdEtapa) => { setEtapa(id); document.getElementById("ck-portal-topo")?.scrollIntoView({ behavior: "smooth", block: "start" }); };
 
   return (
-    <div className="space-y-4" id="ck-portal-topo">
+    <div className="space-y-4" id={embutido ? undefined : "ck-portal-topo"}>
+      {!embutido && <>
       <div className="flex items-start justify-between gap-3 flex-wrap">
         {cabecalho}
         <Btn onClick={() => setCopiando(true)} title="Trazer Informações, Avisos, Passeios, Extensões ou Roteiro de outra edição">Copiar de outra expedição</Btn>
@@ -176,6 +184,7 @@ export default function AbaPortal({ exp, cockpit }: PropsAba) {
       </nav>
       <p className="ck-nota" style={{ margin: 0 }}>{faltam ? `Falta${faltam > 1 ? "m" : ""} ${faltam} etapa${faltam > 1 ? "s" : ""}. ` : "Tudo preenchido. "}
         Dica: Informações e Avisos quase não mudam de uma edição pra outra — use "Copiar de outra expedição".</p>
+      </>}
 
       {atual === "acesso" && <>
       <div id="ck-portal-acesso">
@@ -294,6 +303,7 @@ export default function AbaPortal({ exp, cockpit }: PropsAba) {
       {exp.tipo !== "pacote" && <div id="ck-portal-docs-lider"><DocsLider expedicaoId={exp.id} /></div>}
       </>}
 
+      {!embutido && <>
       <div className="flex justify-between gap-2">
         {pos > 0 ? <Btn onClick={() => ir(etapas[pos - 1].id)}>← {etapas[pos - 1].rotulo}</Btn> : <span />}
         {pos < etapas.length - 1 && <Btn variant="primary" onClick={() => ir(etapas[pos + 1].id)}>Próxima: {etapas[pos + 1].rotulo} →</Btn>}
@@ -303,9 +313,10 @@ export default function AbaPortal({ exp, cockpit }: PropsAba) {
       <AtualizacoesViajante alvo={{ expedicaoId: exp.id }} podeEscrever={!somenteLeitura} />
 
       <CopiarDeOutra aberto={copiando} onFechar={() => setCopiando(false)} destino={exp} temRoteiro={c.roteiro.length > 0} onCopiou={carregar} />
+      </>}
     </div>
   );
 }
 
-type IdEtapa = "acesso" | "roteiro" | "voos" | "hospedagem" | "passeios" | "info" | "avisos" | "lider";
+type IdEtapa = EtapaEditor;
 interface Etapa { id: IdEtapa; rotulo: string; detalhe: string; tom: "ok" | "warn" | "info" }
