@@ -73,6 +73,14 @@ quando a pessoa fechar a bolinha ou desligar o computador.
 
 ## Como a equipe instala
 
+No QS, todo mundo logado vê **"Baixar a Bolinha"** no rodapé do menu lateral (perto de Notificações;
+código em `src/bolinha/BaixarBolinha.tsx`). Ele baixa pelo link fixo
+`https://github.com/smartmiles40-sys/qs-turis/releases/latest/download/Bolinha-do-QS-Setup.exe`.
+
+> Ao publicar uma versão nova, suba também uma cópia do instalador com o nome fixo
+> `Bolinha-do-QS-Setup.exe` na mesma release (ex.: `gh release upload vX.Y.Z Bolinha-do-QS-Setup.exe`),
+> senão o botão do QS dá "arquivo não encontrado" (o link "latest" aponta pra release nova). A primeira release (v1.1.0) saiu em 03/12/2026.
+
 1. Baixe o `Bolinha-do-QS-Setup-X.Y.Z.exe` (link da página de Releases no GitHub, ou mande o arquivo direto).
 2. Dê dois cliques. Como o instalador não tem "assinatura digital" (certificado pago), o Windows mostra
    uma tela azul **"O Windows protegeu o computador"**. Clique em **Mais informações** → **Executar assim mesmo**.

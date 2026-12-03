@@ -21,6 +21,7 @@ import { Avatar } from "./index";
 import { Icon } from "./icons";
 import { Neve } from "@/natal/Neve";
 import { useNatal } from "@/natal/natal";
+import BotaoBaixarBolinha from "@/bolinha/BaixarBolinha";
 import "./ui.css";
 
 export interface ShellItem {
@@ -229,6 +230,8 @@ export default function AppShell({
             {notifications}<span>Notificações</span>
           </div>
         )}
+        {/* 03/12: instalador da Bolinha do QS (Windows) pra todo mundo logado. */}
+        <BotaoBaixarBolinha />
         {/* 30/11: Automático (segue o aparelho) → Claro → Escuro. */}
         <button type="button" className="qs-nav" onClick={toggleTheme} title="Trocar: automático (segue o aparelho), claro ou escuro">
           {isDark ? Icon.lua : Icon.sol}<span className="qs-nav__label">{preferencia === "auto" ? "Tema automático" : isDark ? "Modo escuro" : "Modo claro"}</span>
