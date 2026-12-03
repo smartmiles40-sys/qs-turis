@@ -18,7 +18,8 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
-  listMyThreads, listPinnedLeadIds, listUsersLite, togglePin,
+  listThreadsAtivas, listThreadsAntigas, listThreadsPorIds, listThreadsMudadas, buscarThreads,
+  DIAS_RECENTES, PAGINA_ANTIGAS, listPinnedLeadIds, listUsersLite, togglePin,
   shortWhen, subscribeToThreads, threadTitle, isCloser, userName,
   esperandoDesde, humanizarEspera,
   markThreadRead, markThreadUnread, exportarConversaTxt,
@@ -81,15 +82,75 @@ export default function WaThreadList({ selectedLeadId, onPick, onOpenLead, igThr
   const [donoFiltro, setDonoFiltro] = useState<string>("todos");   // só gestor
   const [canalFiltro, setCanalFiltro] = useState<CanalFiltro>("todos");
 
+  // ── Carga leve (03/12/2026) ──────────────────────────────────────────────
+  // Antes: as 5 mil conversas inteiras a cada mensagem de qualquer conversa.
+  // Agora: a base (recentes + não lidas + esperando) uma vez; depois só o que
+  // mudou, mesclado por lead_id. Ver listThreadsAtivas em waInbox.ts.
+  const ultimaSync = useRef<number>(0);
+  const [temMaisAntigas, setTemMaisAntigas] = useState(true);
+  const [carregandoAntigas, setCarregandoAntigas] = useState(false);
+
+  const mesclar = useCallback((novas: WaThread[], removidos: string[] = []) => {
+    if (!novas.length && !removidos.length) return;
+    setThreads((prev) => {
+      const mapa = new Map(prev.map((t) => [t.lead_id, t]));
+      for (const id of removidos) mapa.delete(id);
+      for (const t of novas) mapa.set(t.lead_id, t);
+      return [...mapa.values()];
+    });
+  }, []);
+
   const carregar = useCallback(async () => {
-    const [ts, ps] = await Promise.all([listMyThreads(), listPinnedLeadIds()]);
-    setThreads(ts);
+    const inicio = Date.now();
+    const [ts, ps] = await Promise.all([listThreadsAtivas(), listPinnedLeadIds()]);
+    // Fixada antiga também aparece, mesmo fora da janela de dias.
+    const faltam = [...ps].filter((id) => !ts.some((t) => t.lead_id === id));
+    const extras = faltam.length ? await listThreadsPorIds(faltam) : [];
+    setThreads([...ts, ...extras]);
     setFixadas(ps);
+    ultimaSync.current = inicio;
     setLoading(false);
   }, []);
 
+  // Só o que mudou desde a última conferência (com 1 min de folga).
+  const sincronizar = useCallback(async () => {
+    if (!ultimaSync.current) return;
+    const inicio = Date.now();
+    const desde = new Date(ultimaSync.current - 60_000).toISOString();
+    const mudadas = await listThreadsMudadas(desde);
+    mesclar(mudadas);
+    ultimaSync.current = inicio;
+  }, [mesclar]);
+
   useEffect(() => { carregar(); }, [carregar]);
-  useEffect(() => subscribeToThreads(carregar), [carregar]);
+  useEffect(() => subscribeToThreads(async ({ ids, removidos }) => {
+    if (!ids.length) { mesclar([], removidos); return; }
+    mesclar(await listThreadsPorIds(ids), removidos);
+  }), [mesclar]);
+
+  const carregarAntigas = useCallback(async () => {
+    const maisVelha = threads.reduce<string | null>((m, t) => (t.last_at && (!m || t.last_at < m) ? t.last_at : m), null);
+    if (!maisVelha) { setTemMaisAntigas(false); return; }
+    setCarregandoAntigas(true);
+    const r = await listThreadsAntigas(maisVelha);
+    mesclar(r);
+    if (r.length < PAGINA_ANTIGAS) setTemMaisAntigas(false);
+    setCarregandoAntigas(false);
+  }, [threads, mesclar]);
+
+  // Busca no banco: conversa antiga que não está carregada também aparece.
+  const [buscando, setBuscando] = useState(false);
+  useEffect(() => {
+    const q = busca.trim();
+    if (q.length < 2) return;
+    let vivo = true;
+    const t = window.setTimeout(async () => {
+      setBuscando(true);
+      const r = await buscarThreads(q);
+      if (vivo) { mesclar(r); setBuscando(false); }
+    }, 350);
+    return () => { vivo = false; window.clearTimeout(t); };
+  }, [busca, mesclar]);
 
   // Rede de segurança do tempo real: o websocket cai (notebook dorme, wi-fi
   // troca, proxy derruba conexão ociosa) e volta SEM reenviar o que perdeu — uma
@@ -97,7 +158,7 @@ export default function WaThreadList({ selectedLeadId, onPick, onOpenLead, igThr
   // a cada 60s com a aba visível. Barato, e é o que faz "sumiu uma conversa"
   // virar "apareceu um minuto depois".
   useEffect(() => {
-    const aoVoltar = () => { if (!document.hidden) carregar(); };
+    const aoVoltar = () => { if (!document.hidden) void sincronizar(); };
     document.addEventListener("visibilitychange", aoVoltar);
     window.addEventListener("focus", aoVoltar);
     const t = setInterval(aoVoltar, 60_000);
@@ -106,7 +167,7 @@ export default function WaThreadList({ selectedLeadId, onPick, onOpenLead, igThr
       document.removeEventListener("visibilitychange", aoVoltar);
       window.removeEventListener("focus", aoVoltar);
     };
-  }, [carregar]);
+  }, [sincronizar]);
   useEffect(() => {
     listUsersLite().then(setUsers);
   }, []);
@@ -242,6 +303,23 @@ export default function WaThreadList({ selectedLeadId, onPick, onOpenLead, igThr
     const resto = [...wa.filter((i) => !(i.tipo === "wa" && fixadas.has(i.t.lead_id))), ...ig].sort((a, b) => b.quando - a.quando);
     return [...topo, ...resto];
   }, [lista, listaIg, canalFiltro, fixadas]);
+
+  // Desenha aos poucos: 60 linhas, mais 60 quando o fim aparece na tela.
+  // Milhares de linhas no DOM eram metade do travamento.
+  const [mostrar, setMostrar] = useState(60);
+  useEffect(() => { setMostrar(60); }, [aba, busca, soNaoRespondidas, donoFiltro, canalFiltro]);
+  const fimRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const el = fimRef.current;
+    // Já mostra tudo: nada a observar (senão o fim visível pediria mais sem parar).
+    if (!el || mostrar >= itens.length) return;
+    const io = new IntersectionObserver((es) => {
+      if (es.some((e) => e.isIntersecting)) setMostrar((n) => n + 60);
+    }, { rootMargin: "400px" });
+    io.observe(el);
+    return () => io.disconnect();
+  }, [mostrar, itens.length, loading]);
+  const visiveis = useMemo(() => itens.slice(0, mostrar), [itens, mostrar]);
 
   const contarAba = useCallback((a: Aba) => {
     const passa = (dono: string | null) => {
@@ -440,7 +518,7 @@ export default function WaThreadList({ selectedLeadId, onPick, onOpenLead, igThr
             )}
           </div>
         ) : (
-          itens.map((it) => {
+          visiveis.map((it) => {
             if (it.tipo === "ig") return linhaIg(it.t);
             const t = it.t;
             // Com um Direct aberto, nenhuma linha de WhatsApp fica marcada.
@@ -529,6 +607,19 @@ export default function WaThreadList({ selectedLeadId, onPick, onOpenLead, igThr
               </div>
             );
           })
+        )}
+        {!loading && (
+          <div ref={fimRef} className="py-3 px-3 text-center text-[11px]" style={{ color: "var(--ink3)" }}>
+            {mostrar < itens.length ? "Carregando mais…"
+              : buscando ? "Procurando em todas as conversas…"
+              : canalFiltro !== "instagram" && temMaisAntigas ? (
+                <button onClick={() => void carregarAntigas()} disabled={carregandoAntigas}
+                  className="wa-chip px-3 py-1.5 rounded-lg text-[12px] font-semibold disabled:opacity-50"
+                  style={{ border: "1px solid var(--line)", color: "var(--ink2)" }}>
+                  {carregandoAntigas ? "Carregando…" : `Ver conversas mais antigas (sem movimento há ${DIAS_RECENTES}+ dias)`}
+                </button>
+              ) : "Fim da lista"}
+          </div>
         )}
       </div>
 
