@@ -66,12 +66,10 @@ async function todas(path, { ordem = 'id', lote = 1000 } = {}) {
 /** Filtro "in" em pedaços (URL não pode crescer sem fim). */
 async function emLotes(ids, montar, tam = 120) {
   const lista = [...new Set(ids.filter(Boolean))];
-  const out = [];
-  for (let i = 0; i < lista.length; i += tam) {
-    const pedaco = lista.slice(i, i + tam).map((x) => `"${x}"`).join(',');
-    out.push(...((await todas(montar(`in.(${pedaco})`))) || []));
-  }
-  return out;
+  const pedacos = [];
+  for (let i = 0; i < lista.length; i += tam) pedacos.push(lista.slice(i, i + tam).map((x) => `"${x}"`).join(','));
+  const partes = await Promise.all(pedacos.map((p) => todas(montar(`in.(${p})`))));
+  return partes.flat();
 }
 const inCpf = (cpf) => `in.(${enc(`"${cpf}","${P.fmtCpf(cpf)}"`)})`;
 
@@ -90,11 +88,12 @@ async function assinarIds(ids, segundos = SEMANA_S) {
   const idPorPath = new Map(arqs.filter((a) => a.storage_path).map((a) => [a.storage_path, a.id]));
   const paths = [...idPorPath.keys()];
   const st = storage();
-  for (let i = 0; i < paths.length; i += 200) {
-    const lote = paths.slice(i, i + 200);
-    const r = await fetch(`${st.url}/storage/v1/object/sign/${BUCKET}`, {
+  const lotes = [];
+  for (let i = 0; i < paths.length; i += 200) lotes.push(paths.slice(i, i + 200));
+  const respostas = await Promise.all(lotes.map((lote) => fetch(`${st.url}/storage/v1/object/sign/${BUCKET}`, {
       method: 'POST', headers: st.headers, body: JSON.stringify({ expiresIn: segundos, paths: lote }),
-    }).then((x) => (x.ok ? x.json() : [])).catch(() => []);
+    }).then((x) => (x.ok ? x.json() : [])).catch(() => [])));
+  for (const r of respostas) {
     for (const it of Array.isArray(r) ? r : []) {
       const id = idPorPath.get(it?.path);
       if (id && it.signedURL) url.set(id, `${st.url}/storage/v1${it.signedURL}`);
