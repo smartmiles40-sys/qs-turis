@@ -19,6 +19,15 @@
 // filtros e ordenação ficam na query do hash (#ops/expedicoes?visao=tabela&q=…),
 // pra dar pra mandar o link. Nenhuma ação da lista antiga sumiu — ver
 // docs/MAPA-EXPEDICOES.md › "Central: onde ficou cada ação da lista antiga".
+//
+// 03/12 (Bruno: "o pipeline do Operacional está fragmentado demais"): a Central é
+// a PRIMEIRA tela do Operacional (#ops sem rota) e abre na visão FASES — colunas
+// Vendendo | Preparação | Embarque ≤30d | Em viagem | Pós-viagem (VisaoFases,
+// lib/quadroFases.ts), cartão igual ao do sistema antigo. A grade por ano
+// (Cartões) e a Tabela continuam como as outras duas visões; busca e filtros
+// valem nas três. "Pronto pro app" e "Saúde · médico" saíram do menu e viraram
+// atalhos com contagem aqui no topo (só no Operacional). Tudo em lote: lista
+// agregada (1 leitura), prontidão do app (1 RPC), saúde (1 leitura) — sem N+1.
 // -----------------------------------------------------------------------------
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Btn, SearchInput, Segmented } from "@/components/ui";
@@ -37,18 +46,20 @@ import { ORDEM_ANOS, ORDENACAO_PADRAO, ROTULO_ANO, csvDasLinhas, grupoAno, lerOr
 import { type AcoesDaLinha } from "./menu";
 import VisaoCartoes from "./VisaoCartoes";
 import VisaoTabela from "./VisaoTabela";
+import VisaoFases from "./VisaoFases";
 import { useProntidaoAppLista } from "../../prontoApp/SeloApp";
+import { useSaudePendente } from "../../useContagemSaude";
 import "./central.css";
 
-type Visao = "cartoes" | "tabela";
-const VISOES: { value: Visao; label: string }[] = [{ value: "cartoes", label: "Cartões" }, { value: "tabela", label: "Tabela" }];
+type Visao = "fases" | "cartoes" | "tabela";
+const VISOES: { value: Visao; label: string }[] = [{ value: "fases", label: "Fases" }, { value: "cartoes", label: "Por ano" }, { value: "tabela", label: "Tabela" }];
 const PERIODOS = [
   { id: "", rotulo: "Todas" }, { id: "30", rotulo: "Próx. 30d" }, { id: "60", rotulo: "Próx. 60d" },
   { id: "90", rotulo: "Próx. 90d" }, { id: "ano", rotulo: "Este ano" },
 ] as const;
 const DIAS_SEMANA = ["domingo", "segunda", "terça", "quarta", "quinta", "sexta", "sábado"];
 
-const lerVisao = (): Visao => (lerParamDoHash("visao") === "tabela" ? "tabela" : "cartoes");
+const lerVisao = (): Visao => { const v = lerParamDoHash("visao"); return v === "tabela" || v === "cartoes" ? v : "fases"; };
 
 const semAcento = (t: string) => t.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
 
@@ -67,7 +78,7 @@ async function nomesDosPassageiros(): Promise<Map<string, string>> {
 }
 
 export default function CentralExpedicoes() {
-  const { somenteLeitura, usuarios, ir, avisar } = useExp();
+  const { somenteLeitura, usuarios, ir, avisar, setorRelacionamento } = useExp();
   const [lista, setLista] = useState<ExpedicaoComAgregados[] | null>(null);
   const [erro, setErro] = useState<string | null>(null);
   const [visao, setVisao] = useState<Visao>(lerVisao);
@@ -90,9 +101,13 @@ export default function CentralExpedicoes() {
   // 01/12: selo "Pronta pro app" (0441 ou cálculo local) — só das futuras/em andamento.
   const { lista: listaApp } = useProntidaoAppLista();
   const prontoApp = useMemo(() => new Map((listaApp ?? []).map((p) => [p.expedicao_id, p] as const)), [listaApp]);
+  // 03/12: atalhos do topo (só no Operacional) — Pronto pro app (não prontas) e Saúde · médico (laudos em até 45 dias).
+  const atalhos = !setorRelacionamento;
+  const saude = useSaudePendente(atalhos);
+  const naoProntas = useMemo(() => (listaApp ?? []).filter((p) => p.fase !== "concluida" && p.nivel !== "pronta").length, [listaApp]);
 
   // Estado → URL (sem navegar; ver lib/hashQuery.ts)
-  useEffect(() => { gravarParamNoHash("visao", visao === "cartoes" ? null : visao); }, [visao]);
+  useEffect(() => { gravarParamNoHash("visao", visao === "fases" ? null : visao); }, [visao]);
   useEffect(() => { gravarParamNoHash("q", busca.trim() || null); }, [busca]);
   useEffect(() => { gravarParamNoHash("destino", destino || null); }, [destino]);
   useEffect(() => { gravarParamNoHash("resp", respOp || null); }, [respOp]);
@@ -198,7 +213,7 @@ export default function CentralExpedicoes() {
   const nTotal = linhas.filter((l) => !l.cancelada).length;
 
   return (
-    <div className="cx-page">
+    <div className={`cx-page${visao === "fases" ? " cx-page--largo" : ""}`}>
       <header className="cx-head">
         <div>
           <h1>Expedições</h1>
@@ -210,6 +225,18 @@ export default function CentralExpedicoes() {
           {!somenteLeitura && <Btn variant="primary" onClick={() => setNova(true)} title="Atalho: n">Nova expedição</Btn>}
         </div>
       </header>
+
+      {atalhos && (
+        <nav className="qf-atalhos" aria-label="Atalhos">
+          <button type="button" className="qf-atalho" onClick={() => ir("pronto-app")} title="O que falta em cada viagem futura pro app do viajante abrir completo">
+            Pronto pro app{listaApp && <span className={`qf-atalho__n${naoProntas ? " qf-atalho__n--aviso" : ""}`}>{naoProntas ? `${naoProntas} a completar` : "todas ok"}</span>}
+          </button>
+          <button type="button" className="qf-atalho" onClick={() => ir("saude")} title="Laudos médicos a fazer de quem embarca em até 45 dias">
+            Saúde · médico{saude.total > 0 && <span className="qf-atalho__n qf-atalho__n--erro">{saude.total}</span>}
+          </button>
+          <button type="button" className="qf-atalho" onClick={() => ir("exp-inicio")} title="Números gerais, prontidão, prazos e momentos especiais">Resumo geral</button>
+        </nav>
+      )}
 
       {erro && <p style={{ color: "var(--danger)", fontSize: 13, margin: 0 }}>{erro}</p>}
 
@@ -239,6 +266,9 @@ export default function CentralExpedicoes() {
               Nenhuma expedição ainda. Crie a primeira viagem em grupo para organizar passageiros, prazos, rooming e prontidão.
               {!somenteLeitura && <div style={{ marginTop: 12 }}><Btn variant="primary" onClick={() => setNova(true)}>Criar primeira expedição</Btn></div>}
             </div>
+          ) : visao === "fases" ? (
+            <VisaoFases linhas={filtradas} hoje={hoje} proximaId={proximaId} abrir={abrir} prontoApp={prontoApp}
+              saudePorExp={saude.porExpedicao} onEditar={somenteLeitura ? undefined : (l) => setEditando(l.e)} />
           ) : visao === "cartoes" ? (
             <VisaoCartoes linhas={filtradas} proximaId={proximaId} abrir={abrir} acoes={acoes} prontoApp={prontoApp} />
           ) : (

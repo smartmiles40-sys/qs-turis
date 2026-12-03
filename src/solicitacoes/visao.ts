@@ -142,8 +142,8 @@ export function tirarIdDoCaminho() {
   const novaBase = base.replace(/\/solicitacoes\/[^/?]+$/, "/solicitacoes");
   if (novaBase !== base) history.replaceState(history.state, "", window.location.pathname + window.location.search + novaBase + q);
 }
-/** A rota atual é a da Central? ("#rel/solicitacoes…", ou "#ops" que abre nela) */
+/** A rota atual é a da Central? ("#rel/solicitacoes…", "#ops/solicitacoes…").
+ *  03/12: "#ops" sozinho deixou de ser a Central — o Operacional abre nas Expedições. */
 export function naRotaDaCentral(): boolean {
-  const partes = hashSemQuery().split("/");
-  return partes[1] === "solicitacoes" || (partes.length === 1 && partes[0] === "ops");
+  return hashSemQuery().split("/")[1] === "solicitacoes";
 }

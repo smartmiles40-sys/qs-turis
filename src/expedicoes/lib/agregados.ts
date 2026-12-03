@@ -10,6 +10,7 @@
 import { avaliarProntidao, type ResultadoProntidao } from "./prontidao/regras";
 import { lerExpedicao, lerPaxProntidao, lerReqProntidao, lerTudo, listarPassageirosDe, listarRequisitosDe, listarUsuarios, type PaxProntidao, type ReqProntidao } from "./banco";
 import { resumoChecklist } from "./checklistResumo";
+import { dataSP } from "./fase.ts";
 import type { ExpedicaoComAgregados, ExpedicaoRow, PassageiroRequisitoRow, PassageiroRow, UsuarioRow } from "./database";
 
 /** Passageiro + requisitos + resultado. Por padrão a linha inteira; as contas leves usam PaxProntidao/ReqProntidao. */
@@ -24,9 +25,10 @@ export function agruparPorPax<R extends { passageiro_id: string }>(reqs: R[]) {
   return m;
 }
 
-type CkMin = { id: string; expedicao_id: string; parent_id: string | null; status: string };
+type CkMin = { id: string; expedicao_id: string; parent_id: string | null; status: string; prazo: string | null };
+// 03/12 (quadro por fase): + prazo, pra contar as tarefas atrasadas no cartão (mesma leitura, sem ida a mais).
 const lerChecklistMin = (ids: string[]) =>
-  lerTudo<CkMin>("checklist_itens", (q) => q.in("expedicao_id", ids), "id, expedicao_id, parent_id, status");
+  lerTudo<CkMin>("checklist_itens", (q) => q.in("expedicao_id", ids), "id, expedicao_id, parent_id, status, prazo");
 
 /** Passageiros (leves) e, assim que chegam, os requisitos dos não cancelados. */
 async function paxEReqs(ids: string[]) {
@@ -36,9 +38,10 @@ async function paxEReqs(ids: string[]) {
 
 function montar(rows: ExpedicaoRow[], ativos: PaxProntidao[], reqPorPax: Map<string, ReqProntidao[]>, checklist: CkMin[], usuarios: UsuarioRow[]): ExpedicaoComAgregados[] {
   const nome = new Map(usuarios.map((u) => [u.id, u.nome]));
+  const hoje = dataSP(new Date());
   return rows.map((e) => {
+    const ck = resumoChecklist(checklist.filter((c) => c.expedicao_id === e.id), hoje);
     const paxDaExp = ativos.filter((p) => p.expedicao_id === e.id);
-    const tarefas = checklist.filter((c) => c.expedicao_id === e.id);
     return {
       ...e,
       // Ocupação conta só pagantes/cortesias — líderes (equipe) ficam fora.
@@ -52,7 +55,8 @@ function montar(rows: ExpedicaoRow[], ativos: PaxProntidao[], reqPorPax: Map<str
       seguro_sem_apolice: paxDaExp.filter((p) => (reqPorPax.get(p.id) ?? []).some((r) => r.tipo === "Seguro" && r.status !== "Dispensado" && !r.arquivo_id)).length,
       // §4.1 (29/10): conta ÚNICA do checklist — todas as tarefas (lib/checklistResumo.ts).
       // Antes só os processos de topo, o que dava "78%" no topo contra "18/74" no Resumo.
-      checklist_pct: resumoChecklist(tarefas).pct,
+      checklist_pct: ck.pct,
+      checklist_atrasadas: ck.atrasadas,
       responsavel_op_nome: e.responsavel_operacional_id ? nome.get(e.responsavel_operacional_id) ?? null : null,
       responsavel_com_nome: e.responsavel_comercial_id ? nome.get(e.responsavel_comercial_id) ?? null : null,
     };

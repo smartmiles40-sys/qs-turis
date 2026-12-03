@@ -14,14 +14,24 @@
 // Layout igual ao da Central de Expedições: busca + cartões, separados em
 // Em viagem · Próximos (por ano) · Sem data · Já voltaram. Os pacotes cadastrados
 // como expedição seguem embaixo (lista antiga, que tem passageiros/rooming).
+//
+// 03/12 (Bruno): Pacotes continua em tela SEPARADA das Expedições, mas ganha a
+// mesma visão FASES (colunas, lib/quadroFases.ts) — é a visão padrão; a lista
+// por ano de antes vira a visão "Lista" (#ops/pacotes?visao=lista).
 // -----------------------------------------------------------------------------
 import { useEffect, useMemo, useState, type KeyboardEvent as KE } from "react";
-import { SearchInput } from "@/components/ui";
+import { SearchInput, Segmented } from "@/components/ui";
+import { gravarParamNoHash, lerParamDoHash } from "@/lib/hashQuery";
 import { supabase } from "@/lib/supabase";
 import { periodo, quandoEmbarca, type Viagem } from "@/rel/lib/viagens";
 import { Carregando, useAoVivo } from "../../ui";
 import ExpedicoesLista from "../ExpedicoesLista";
+import { QuadroColunas } from "../central/VisaoFases";
+import { dataSP } from "../../lib/fase.ts";
+import { distribuirPorFase, type TituloColuna } from "../../lib/quadroFases.ts";
+import type { Fase } from "../../lib/fase.ts";
 import "../central/central.css";
+import "../central/quadro.css";
 import { SeloCurto } from "@/prioridades/SeloPrioridade";
 
 type Pacote = Pick<Viagem, "id" | "titulo" | "destino" | "data_embarque" | "data_retorno" | "status" | "fase" | "dias_para_embarque"
@@ -36,6 +46,13 @@ async function lerPacotes(): Promise<Pacote[]> {
   return (data ?? []) as Pacote[];
 }
 
+type VisaoPac = "fases" | "lista";
+const VISOES_PAC: { value: VisaoPac; label: string }[] = [{ value: "fases", label: "Fases" }, { value: "lista", label: "Lista" }];
+/** Pacote já está vendido: a 1ª coluna não é "Vendendo", é o que está longe (ou sem data). */
+const TITULOS_PACOTE: Partial<Record<Fase, TituloColuna>> = {
+  vendendo: { titulo: "Mais adiante", dica: "mais de 120 dias ou sem data" },
+};
+
 const semAcento = (t: string) => t.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
 
 /** Abre a ficha da viagem na área em que a pessoa está (#rel/viagem ou #ops/viagem). */
@@ -49,6 +66,9 @@ export default function PacotesPersonalizados() {
   const [erro, setErro] = useState<string | null>(null);
   const [busca, setBusca] = useState("");
   const [verConcluidos, setVerConcluidos] = useState(false);
+  const [visao, setVisao] = useState<VisaoPac>(() => (lerParamDoHash("visao") === "lista" ? "lista" : "fases"));
+  const [verTodasPos, setVerTodasPos] = useState(false);
+  useEffect(() => { gravarParamNoHash("visao", visao === "fases" ? null : visao); }, [visao]);
 
   const carregar = () => { lerPacotes().then((l) => { setLista(l); setErro(null); }).catch((e) => setErro(e instanceof Error ? e.message : "Não carregou")); };
   useEffect(carregar, []);
@@ -70,9 +90,11 @@ export default function PacotesPersonalizados() {
   for (const p of proximos) { const a = p.data_embarque?.slice(0, 4) ?? "—"; porAno.set(a, [...(porAno.get(a) ?? []), p]); }
 
   const ativos = (lista ?? []).filter((p) => p.status === "ativa" && p.fase !== "concluida").length;
+  const quadro = distribuirPorFase(filtrados, (p) => ({ inicio: p.data_embarque, fim: p.data_retorno, cancelada: p.status === "cancelada", nome: p.cliente_nome ?? p.titulo }),
+    dataSP(new Date()), { verTodasPos });
 
   return (
-    <div className="cx-page">
+    <div className={`cx-page${visao === "fases" ? " cx-page--largo" : ""}`}>
       <header className="cx-head">
         <div>
           <h1>Pacotes personalizados</h1>
@@ -83,11 +105,26 @@ export default function PacotesPersonalizados() {
       {!lista ? <Carregando /> : (
         <>
           <section className="cx-bar" aria-label="Busca">
+            <Segmented label="Visualização" options={VISOES_PAC} value={visao} onChange={setVisao} />
             <div className="cx-bar__f">
               <SearchInput placeholder="Buscar por cliente, destino, pacote ou responsável" value={busca}
                 onChange={(e) => setBusca(e.target.value)} aria-label="Buscar pacote" autoFocus />
             </div>
           </section>
+          {visao === "fases" ? (
+            !filtrados.length ? <div className="cx-sec cx-vazio">Nenhum pacote com essa busca.</div> : (
+              <>
+                <QuadroColunas colunas={quadro.colunas} render={(p) => <Cartao key={p.id} p={p} />} titulos={TITULOS_PACOTE}
+                  verTodasPos={verTodasPos} onVerTodasPos={setVerTodasPos} />
+                {quadro.canceladas.length > 0 && (
+                  <details className="qf-canc">
+                    <summary>Cancelados <span className="cx-sec__n">{quadro.canceladas.length}</span></summary>
+                    <ul className="qf-canc__l">{quadro.canceladas.map((p) => <Cartao key={p.id} p={p} />)}</ul>
+                  </details>
+                )}
+              </>
+            )
+          ) : (
           <div className="cx-anos">
             <Bloco titulo="Em viagem agora" itens={emViagem} />
             {[...porAno.entries()].map(([a, ps]) => <Bloco key={a} titulo={`Próximos · ${a}`} itens={ps} />)}
@@ -104,6 +141,7 @@ export default function PacotesPersonalizados() {
             <Bloco titulo="Cancelados" itens={cancelados} />
             {!filtrados.length && <div className="cx-sec cx-vazio">Nenhum pacote com essa busca.</div>}
           </div>
+          )}
         </>
       )}
       <details className="cx-sec" style={{ padding: "12px 16px" }}>

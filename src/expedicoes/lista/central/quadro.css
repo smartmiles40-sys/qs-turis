@@ -1,0 +1,79 @@
+/* Quadro por fase (03/12) — colunas + cartão do sistema antigo.
+   Só tokens do tema (tokens.css: --surface, --border, --text, --muted…; fases em --fase-*),
+   então o modo escuro vem junto. A faixa do cartão é a do sistema antigo (grafite → âmbar). */
+
+.cx-page--largo { max-width: 1520px; }
+
+/* Atalhos no topo (Pronto pro app, Saúde · médico, Resumo) */
+.qf-atalhos { display: flex; flex-wrap: wrap; gap: 8px; }
+.qf-atalho { display: inline-flex; align-items: center; gap: 8px; min-height: 34px; padding: 0 12px; border-radius: 999px;
+  border: 1px solid var(--border); background: var(--surface); color: var(--text); font: 600 13px var(--font-sans); cursor: pointer; }
+.qf-atalho:hover { background: var(--surface-2); }
+.qf-atalho:focus-visible { outline: 2px solid var(--text); outline-offset: 2px; }
+.qf-atalho__n { font-size: 12px; font-weight: 700; border-radius: 999px; padding: 1px 8px; background: var(--surface-2); color: var(--muted); font-variant-numeric: tabular-nums; }
+.qf-atalho__n--erro { background: var(--danger-bg); color: var(--danger); }
+.qf-atalho__n--aviso { background: var(--warn-bg); color: var(--warn); }
+
+/* Colunas */
+.qf-board { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(262px, 1fr); gap: 12px; overflow-x: auto;
+  padding-bottom: 6px; align-items: start; scroll-snap-type: x proximity; }
+.qf-col { background: var(--surface-2); border: 1px solid var(--border); border-radius: 14px; display: flex; flex-direction: column;
+  min-width: 0; scroll-snap-align: start; }
+.qf-col__h { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 12px 14px 10px; border-bottom: 1px solid var(--border); }
+.qf-col__t { font-size: 14px; font-weight: 700; color: var(--text); }
+.qf-col__n { font-size: 12px; font-weight: 700; border-radius: 999px; padding: 1px 8px; background: var(--surface); color: var(--text);
+  border: 1px solid var(--border); font-variant-numeric: tabular-nums; }
+.qf-col__dica { flex-basis: 100%; font-size: 12px; color: var(--subtle); }
+.qf-col__l { list-style: none; margin: 0; padding: 10px; display: flex; flex-direction: column; gap: 10px;
+  max-height: calc(100vh - 290px); min-height: 80px; overflow-y: auto; overscroll-behavior: contain; }
+.qf-col__vazia { margin: 0; padding: 22px 14px; font-size: 13px; color: var(--subtle); text-align: center; }
+.qf-col__mais { margin: 0 10px 10px; min-height: 32px; border-radius: 10px; border: 1px dashed var(--border-strong); background: transparent;
+  color: var(--muted); font: 600 12.5px var(--font-sans); cursor: pointer; }
+.qf-col__mais:hover { background: var(--surface); color: var(--text); }
+
+/* Cartão (igual ao do sistema antigo) */
+.qf-card { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; overflow: hidden; cursor: pointer;
+  transition: box-shadow .15s ease, transform .15s ease; }
+.qf-card:hover { box-shadow: 0 4px 14px rgba(0, 0, 0, .08); transform: translateY(-1px); }
+.qf-card:focus-visible { outline: 2px solid var(--text); outline-offset: 2px; }
+.qf-card--prox { box-shadow: 0 0 0 2px #B45309; }
+.qf-card--fim { opacity: .78; }
+.qf-card__top { padding: 10px 12px 11px; color: #fff; background: linear-gradient(135deg, #1F2937, #B45309); }
+.qf-card--fim .qf-card__top { background: linear-gradient(135deg, #1F2937, #57534E); }
+.qf-card__l1 { display: flex; align-items: center; gap: 6px; font-size: 11.5px; min-height: 22px; }
+.qf-card__cont { font-weight: 600; opacity: .9; white-space: nowrap; }
+.qf-card__cont--forte { opacity: 1; font-weight: 700; }
+.qf-card__prox { font-weight: 700; color: #FDE68A; white-space: nowrap; }
+.qf-card__lapis { margin-left: auto; display: inline-flex; padding: 4px; border: 0; border-radius: 6px; background: transparent; color: #fff;
+  opacity: .7; cursor: pointer; }
+.qf-card__lapis:hover, .qf-card__lapis:focus-visible { opacity: 1; background: rgba(255, 255, 255, .14); outline: none; }
+.qf-card__nome { margin: 6px 0 0; font-size: 14.5px; font-weight: 700; line-height: 1.25; display: -webkit-box; -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical; overflow: hidden; }
+.qf-card__dest { margin: 1px 0 0; font-size: 12px; opacity: .8; }
+.qf-card__prog { margin-top: 8px; height: 4px; border-radius: 999px; background: rgba(255, 255, 255, .22); overflow: hidden; }
+.qf-card__prog > span { display: block; height: 100%; background: #FDE68A; border-radius: 999px; }
+.qf-card__aneis { display: flex; align-items: center; gap: 14px; padding: 10px 12px 6px; flex-wrap: wrap; }
+.qf-card__anel { display: inline-flex; align-items: center; gap: 7px; font-size: 12px; color: var(--muted); white-space: nowrap; }
+.qf-card__anel b { color: var(--text); font-weight: 700; }
+.qf-card__falta { display: flex; flex-wrap: wrap; gap: 5px; padding: 2px 12px 4px; }
+.qf-selo, .qf-alerta { font-size: 11.5px; font-weight: 700; border-radius: 999px; padding: 2px 8px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.qf-alerta--erro { background: var(--danger-bg); color: var(--danger); }
+.qf-alerta--aviso { background: var(--warn-bg); color: var(--warn); }
+.qf-card__rod { display: flex; justify-content: space-between; gap: 8px; padding: 6px 12px 10px; font-size: 11.5px; color: var(--subtle); }
+.qf-card__cod { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+
+/* Canceladas (fora das colunas) */
+.qf-canc { background: var(--surface); border: 1px solid var(--border); border-radius: 14px; padding: 10px 14px; }
+.qf-canc > summary { cursor: pointer; font-size: 14px; font-weight: 700; color: var(--muted); display: flex; align-items: center; gap: 8px; }
+.qf-canc__l { list-style: none; margin: 12px 0 2px; padding: 0; display: grid; gap: 10px; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); }
+
+/* Celular: as colunas viram seções empilhadas */
+@media (max-width: 760px) {
+  .qf-board { grid-auto-flow: row; grid-auto-columns: auto; grid-template-columns: 1fr; overflow-x: visible; scroll-snap-type: none; }
+  .qf-col__l { max-height: none; min-height: 0; }
+  .qf-col__vazia { padding: 12px 14px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .qf-card { transition: none; }
+  .qf-card:hover { transform: none; }
+}

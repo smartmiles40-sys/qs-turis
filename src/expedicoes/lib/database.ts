@@ -758,6 +758,8 @@ export type ExpedicaoComAgregados = ExpedicaoRow & {
   docs_pendentes: number;
   /** Fração (0..1) dos processos do checklist concluídos. */
   checklist_pct: number;
+  /** Tarefas do checklist não concluídas com prazo vencido (03/12, quadro por fase). */
+  checklist_atrasadas?: number;
   /** Passageiros aptos a embarcar / total avaliado (não cancelados). */
   prontidao_aptos: number;
   prontidao_total: number;
