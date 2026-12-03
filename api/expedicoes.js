@@ -471,7 +471,7 @@ async function handler(req, res) {
       // 2º segredo no header x-recuperar-segredo (o cron da Vercel nunca manda).
       const rodadaUnica = req.query?.rodada === 'unica';
       if (rodadaUnica && !recuperarOk(req)) return res.status(401).json({ ok: false, error: 'Rodada única: segredo ausente ou errado.' });
-      const r = await rodarEspelho({ seco: req.query?.seco === '1', limpar: req.query?.limpar === '1', rodadaUnica });
+      const r = await rodarEspelho({ seco: req.query?.seco === '1', limpar: req.query?.limpar === '1', rodadaUnica, semApagar: req.query?.sem_apagar === '1' });
       console.log(`[expedicoes] espelho: ${JSON.stringify({ completo: r.completo, desligado: r.desligado, parou_em: r.parou_em, ms: r.ms, avisos: r.avisos?.length })}`);
       return res.status(r.ok ? 200 : 500).json(r);
     }
