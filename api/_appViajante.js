@@ -312,6 +312,7 @@ export const LIMITES = Object.freeze({
   renovar_ip: { hora: 120, minuto: 30 },
   upload_cliente: { hora: 40 },
   ficha_cliente: { hora: 120 },
+  equipe_link: { hora: 200, minuto: 20 }, // 0487: equipe copiando link de convite
 });
 
 // ── Upload de documento ─────────────────────────────────────────────────────
@@ -481,3 +482,49 @@ export function bearer(headers = {}) {
 
 /** "Maria da Silva" → "Maria" (o app recebe só o primeiro nome no login). */
 export const primeiroNome = (n) => String(n ?? '').trim().split(/\s+/)[0] || null;
+
+// ── Convite / acesso automático da venda consolidada (0487, 03/12/2026) ─────
+/** Validade do link de convite (o mesmo link mágico do app, uso único): env APP_VIAJANTE_CONVITE_DIAS (1–90), padrão 30. */
+export function diasConvite(env = {}) {
+  const n = Number(env.APP_VIAJANTE_CONVITE_DIAS);
+  return Number.isInteger(n) && n >= 1 && n <= 90 ? n : 30;
+}
+
+/** Link que o viajante abre: <APP_VIAJANTE_URL>/entrar?t=<token> (null sem a env). */
+export function montarLinkConvite(base, token) {
+  const b = String(base ?? '').trim().replace(/\/+$/, '');
+  if (!b || !/^https?:\/\//i.test(b) || !tokenLinkValido(token)) return null;
+  return `${b}/entrar?t=${token}`;
+}
+
+/** Corpo do equipe-link: { cliente_id } ou { passageiro_id } (um dos dois, uuid). */
+export function alvoDoConvite(corpo = {}) {
+  const c = String(corpo?.cliente_id ?? '').trim().toLowerCase();
+  const p = String(corpo?.passageiro_id ?? '').trim().toLowerCase();
+  if (c && ehUuid(c)) return { tipo: 'cliente', id: c };
+  if (!c && p && ehUuid(p)) return { tipo: 'passageiro', id: p };
+  return null;
+}
+
+/**
+ * Bloqueio vindo dos acessos (0487): a equipe revogou (motivo 'equipe') e não sobrou
+ * nenhum acesso ativo. Uma venda nova consolidada cria acesso ativo e destrava.
+ * Sem linha nenhuma (cliente antigo, sem venda pelo QS) NÃO bloqueia.
+ */
+export function bloqueadoPelosAcessos(linhas) {
+  if (!Array.isArray(linhas) || linhas.length === 0) return false;
+  if (linhas.some((l) => l && l.revogado_em == null)) return false;
+  return linhas.some((l) => l && l.revogado_motivo === 'equipe');
+}
+
+/**
+ * Chamada da EQUIPE vinda do próprio QS (mesma origem): o navegador manda Origin no POST
+ * mesmo sem ser cross-origin. Confere host do Origin = host do pedido (Vercel: x-forwarded-host).
+ */
+export function mesmaOrigem(origin, headers = {}) {
+  let host;
+  try { host = new URL(String(origin ?? '')).host.toLowerCase(); } catch { return false; }
+  const h = (k) => String(headers[k] ?? '').split(',')[0].trim().toLowerCase();
+  const alvos = [h('x-forwarded-host'), h('host')].filter(Boolean);
+  return !!host && alvos.includes(host);
+}

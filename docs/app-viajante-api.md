@@ -271,3 +271,31 @@ Sem a 0440/0442/0443 aplicadas, as rotas respondem `503 em-preparacao` (não 500
 3. Criar `APP_VIAJANTE_SEGREDO` (e as outras que fizerem sentido).
 4. Decidir e implementar o envio do código (modelo de autenticação na Meta + Resend). Até lá só entra quem tem link
    `/a/` do ExpedAmigo.
+
+## 8. Acesso automático na venda consolidada (0487/0488, 03/12/2026)
+Decisão do Bruno: venda consolidada → o cliente e os acompanhantes da venda já ganham acesso ao app e veem a viagem
+(sem valores). Detalhes no cabeçalho de `supabase/migrations/0487_app_acesso_venda_consolidada.sql`.
+
+- **Banco**: `app_viajante_acessos` (uma linha por pessoa × venda: origem `venda_consolidada | manual | backfill`,
+  revogação e a fila da boas-vindas). Gatilhos em `qs_vendas` (estado → `consolidada` dá; → `cancelada` tira) e
+  em `qs_venda_pessoas` (pessoa entra/sai de venda já consolidada). Passageiro de expedição da venda ganha
+  `cliente_id` e `liberado_expedamigo`. Viagem do Rel cuja única ligação da pessoa era venda cancelada sai de
+  `app_viagens_da_pessoa`.
+- **Convite**: o mesmo link mágico do app (`<APP_VIAJANTE_URL>/entrar?t=<token>`, entra por `entrar-link`),
+  só que com validade longa (`APP_VIAJANTE_CONVITE_DIAS`, padrão 30) e amarrado ao acesso
+  (`app_viajante_codigos.acesso_id`). Uso único: depois do 1º clique a sessão renova sozinha por 30 dias.
+  Gerar outro derruba o anterior. O banco guarda só o HMAC — por isso quem gera é a API, nunca o gatilho.
+- **`POST ?acao=equipe-link`** `{ cliente_id }` ou `{ passageiro_id }` — **só equipe do QS**: `Authorization: Bearer
+  <token do Supabase Auth>`; a permissão é `app_acesso_pode_gerenciar()` rodando com esse token (Ops/Rel/gestão).
+  Chamada da mesma origem do QS (sem CORS). Resposta `{ ok, link, expira_em, dias, cliente_id, primeiro_nome }`.
+  Sem acesso ativo, cria um acesso `manual` (a equipe liberando na mão). Limite: 20/min e 200/h por pessoa da equipe.
+- **Revogar** (equipe, RPC `app_acesso_revogar`): tira todos os acessos, queima convites e derruba as sessões.
+  Daí em diante `entrar`/`entrar-link`/`renovar` recusam a pessoa até uma venda nova ser consolidada.
+- **Boas-vindas**: fila em `app_boas_vindas_pendentes(limite)` (service_role). Nada envia hoje. Quando o envio
+  existir: para cada linha, gerar o convite (mesma lógica do `equipe-link`), mandar, e gravar
+  `boas_vindas_status = 'enviada' | 'erro'`, `boas_vindas_em`, `boas_vindas_canal`.
+
+| env nova | obrigatória | o quê |
+|---|---|---|
+| `APP_VIAJANTE_CONVITE_DIAS` | não (30) | validade do link de convite (1–90 dias) |
+| `APP_VIAJANTE_URL` | **sim para o convite** | sem ela o `equipe-link` responde 503 |

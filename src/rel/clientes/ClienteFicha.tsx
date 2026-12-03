@@ -73,6 +73,7 @@ import { solicitacoesDe, type Solicitacao } from "@/solicitacoes/lib";
 import { conversaPorTelefone, conversasDoCliente, duracao, horaCurta, type Conversa } from "../lib/whatsapp";
 import ComprasDoCliente from "@/clientes/ComprasDoCliente";
 import ExpedAmigoDoCliente from "@/clientes/ExpedAmigoDoCliente";
+import AcessoAppDoPassageiro from "@/expedicoes/acessoApp/AcessoAppDoPassageiro";
 import CadastroPessoa from "@/clientes/cadastro/CadastroPessoa";
 import { lerPessoa, type Pessoa } from "@/clientes/cadastro";
 import { nivelFidelidade } from "@/expedicoes/lib/fidelidade";
@@ -678,7 +679,11 @@ export default function ClienteFicha({ id, onAbrir, onVoltar, onAbrirConversa, o
             )}
 
             {aba === "expedamigo" && (
-              <ExpedAmigoDoCliente nome={c.nome} cpf={c.cpf} telefone={c.telefone} idas={idas} onMudou={() => void carregar()} />
+              <div className="space-y-4">
+                {/* 0487: acesso ao app do viajante (nasce na venda consolidada) */}
+                <AcessoAppDoPassageiro clienteId={c.id} nome={c.nome} somenteLeitura={bloqueado} />
+                <ExpedAmigoDoCliente nome={c.nome} cpf={c.cpf} telefone={c.telefone} idas={idas} onMudou={() => void carregar()} />
+              </div>
             )}
 
             {aba === "atendimento" && <>
