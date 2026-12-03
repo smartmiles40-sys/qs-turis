@@ -154,11 +154,27 @@ export function semTabelaEventos(e: { code?: string | null; message?: string | n
 }
 
 /** Valida o formulário "Publicar atualização". Devolve a mensagem de erro ou null. */
-export function validarPublicacao(f: { titulo: string; para: "todos" | "turma" | "passageiro"; alvoId?: string | null }): string | null {
+export function validarPublicacao(f: { titulo: string; para: "todos" | "turma" | "passageiro" | "alguns"; alvoId?: string | null; alvoIds?: readonly string[] }): string | null {
   if (!f.titulo.trim()) return "Escreva um título.";
   if (f.titulo.trim().length > 140) return "Título muito longo (máx. 140 caracteres).";
+  // 03/12 (aba App do viajante): "alguns" = passageiros escolhidos (1 evento por passageiro).
+  if (f.para === "alguns") return f.alvoIds && f.alvoIds.length ? null : "Escolha pelo menos um passageiro.";
   if (f.para !== "todos" && !f.alvoId) return f.para === "turma" ? "Escolha a turma." : "Escolha o passageiro.";
   return null;
+}
+
+/**
+ * 03/12: leitura de uma atualização no app (viagem_eventos_lidos via ops_app_eventos_lidos, 0484).
+ * Evento de um passageiro → "lido"/"não lido"; do grupo → "lido por 3 de 17".
+ * `total` = quantos viajantes a atualização alcança (null = não sabe).
+ */
+export function rotuloLeitura(e: Pick<EventoLinha, "passageiro_id" | "visivel_viajante">, lidos: { lidos: number; passageiros: readonly string[] } | undefined,
+  total: number | null): string | null {
+  if (e.visivel_viajante === false) return null;
+  if (e.passageiro_id) return lidos?.passageiros.includes(e.passageiro_id) ? "lido" : "não lido";
+  const n = lidos?.lidos ?? 0;
+  if (!n) return "ninguém leu ainda";
+  return total ? `lido por ${Math.min(n, total)} de ${total}` : `lido por ${n}`;
 }
 
 /** "há 5 min", "hoje 14:02", "ontem 09:10", "28/11 18:40". */
