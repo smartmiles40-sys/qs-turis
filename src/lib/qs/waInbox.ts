@@ -379,6 +379,94 @@ export async function listMyThreads(limit = 20000): Promise<WaThread[]> {
   return mapearThreads(linhas);
 }
 
+// ── LISTA LEVE (03/12/2026) ─────────────────────────────────────────────────
+// Bruno: "aquela porrada de conversas abertas acaba travando". Eram 5.447
+// conversas (6 páginas com o lead junto) baixadas ao abrir, a CADA mensagem de
+// qualquer conversa, ao voltar o foco e a cada 60 s. Agora a tela carrega só o
+// que é trabalho de verdade e o resto vem sob demanda:
+//   • base: quem falou nos últimos DIAS_RECENTES + toda conversa com não lida
+//     ou com o cliente falando por último (esperando resposta), de qualquer data;
+//   • mais antigas: botão no fim da lista, de PAGINA_ANTIGAS em PAGINA_ANTIGAS;
+//   • busca: vai ao banco (nome/telefone) — acha conversa de qualquer época;
+//   • tempo real: só a conversa que mudou (listThreadsPorIds / listThreadsMudadas).
+
+export const DIAS_RECENTES = 30;
+export const PAGINA_ANTIGAS = 300;
+
+/** Paginado com um filtro `or` (PostgREST corta em 1000 calado; desempate pela PK). */
+async function paginar(orFiltro: string, teto = 10000): Promise<WaThread[]> {
+  const linhas: unknown[] = [];
+  for (let page = 0; linhas.length < teto; page++) {
+    const de = page * 1000;
+    const { data, error } = await supabase
+      .from("qs_wa_threads")
+      .select(THREAD_COLS)
+      .or(orFiltro)
+      .order("last_at", { ascending: false, nullsFirst: false })
+      .order("lead_id")
+      .range(de, de + 999);
+    if (error) { console.warn("[wa] lista:", error.message); break; }
+    const rows = data ?? [];
+    linhas.push(...rows);
+    if (rows.length < 1000) break;
+  }
+  return mapearThreads(linhas);
+}
+
+/** A base da tela: recentes + não lidas + esperando resposta. */
+export function listThreadsAtivas(dias = DIAS_RECENTES): Promise<WaThread[]> {
+  const desde = new Date(Date.now() - dias * 86_400_000).toISOString();
+  return paginar(`last_at.gte."${desde}",unread.gt.0,last_direction.eq.in`);
+}
+
+/** Próxima página de conversas mais antigas que `antesDe` (last_at). */
+export async function listThreadsAntigas(antesDe: string, n = PAGINA_ANTIGAS): Promise<WaThread[]> {
+  const { data, error } = await supabase
+    .from("qs_wa_threads")
+    .select(THREAD_COLS)
+    .lt("last_at", antesDe)
+    .order("last_at", { ascending: false, nullsFirst: false })
+    .order("lead_id")
+    .limit(n);
+  if (error) { console.warn("[wa] antigas:", error.message); return []; }
+  return mapearThreads(data ?? []);
+}
+
+/** Conversas específicas (as que o tempo real avisou que mudaram, as fixadas). */
+export async function listThreadsPorIds(ids: string[]): Promise<WaThread[]> {
+  const u = [...new Set(ids)].filter(Boolean);
+  if (!u.length) return [];
+  const out: WaThread[] = [];
+  for (let i = 0; i < u.length; i += 150) {
+    const { data, error } = await supabase.from("qs_wa_threads").select(THREAD_COLS).in("lead_id", u.slice(i, i + 150));
+    if (error) { console.warn("[wa] por ids:", error.message); continue; }
+    out.push(...mapearThreads(data ?? []));
+  }
+  return out;
+}
+
+/** O que mudou desde `desde` — a rede de segurança quando o websocket cai. */
+export function listThreadsMudadas(desde: string): Promise<WaThread[]> {
+  return paginar(`updated_at.gte."${desde}",last_at.gte."${desde}"`, 3000);
+}
+
+/** Busca no BANCO por nome ou telefone — acha conversa de qualquer época. */
+export async function buscarThreads(termo: string, n = 100): Promise<WaThread[]> {
+  const q = termo.trim().replace(/[,()*%]/g, " ").trim();
+  if (q.length < 2) return [];
+  const dig = q.replace(/\D/g, "");
+  const filtros = [`full_name.ilike.*${q}*`, `first_name.ilike.*${q}*`];
+  if (dig.length >= 3) filtros.push(`phone.ilike.*${dig}*`);
+  const { data, error } = await supabase
+    .from("qs_wa_threads")
+    .select("*,lead:qs_leads!inner(id,full_name,first_name,phone,status,owner_id)")
+    .or(filtros.join(","), { referencedTable: "lead" })
+    .order("last_at", { ascending: false, nullsFirst: false })
+    .limit(n);
+  if (error) { console.warn("[wa] busca:", error.message); return []; }
+  return mapearThreads(data ?? []);
+}
+
 /**
  * Total de não lidas do usuário logado (badge do botão flutuante).
  *
@@ -456,6 +544,34 @@ export async function listMessages(leadId: string, limit = 200): Promise<WaMessa
     console.warn("[wa] listMessages:", error.message);
     return [];
   }
+  return ((data ?? []) as WaMessage[]).reverse();
+}
+
+/** Mensagens de um lead a partir de `desde` (sincronização leve da conversa aberta). */
+export async function listMessagesDesde(leadId: string, desde: string, limit = 100): Promise<WaMessage[]> {
+  const { data, error } = await supabase
+    .from("qs_wa_messages")
+    .select("*")
+    .eq("lead_id", leadId)
+    .gte("sent_at", desde)
+    .order("sent_at", { ascending: true })
+    .order("id", { ascending: true })
+    .limit(limit);
+  if (error) { console.warn("[wa] listMessagesDesde:", error.message); return []; }
+  return (data ?? []) as WaMessage[];
+}
+
+/** As `limit` mensagens ANTERIORES a `antesDe` (botão "ver anteriores"). */
+export async function listMessagesAntes(leadId: string, antesDe: string, limit = 200): Promise<WaMessage[]> {
+  const { data, error } = await supabase
+    .from("qs_wa_messages")
+    .select("*")
+    .eq("lead_id", leadId)
+    .lt("sent_at", antesDe)
+    .order("sent_at", { ascending: false })
+    .order("id", { ascending: false })
+    .limit(limit);
+  if (error) { console.warn("[wa] listMessagesAntes:", error.message); return []; }
   return ((data ?? []) as WaMessage[]).reverse();
 }
 
@@ -925,7 +1041,9 @@ export function preencherCanned(texto: string, lead: { nome?: string | null }): 
 
 let canalSeq = 0;
 
-const ouvintesThreads = new Set<() => void>();
+/** Recebe os lead_ids que mudaram (e os que sumiram) no lote agrupado. */
+type OuvinteThreads = (mudou: { ids: string[]; removidos: string[] }) => void;
+const ouvintesThreads = new Set<(p: { id: string | null; removido: boolean }) => void>();
 let canalThreads: ReturnType<typeof supabase.channel> | null = null;
 
 /**
@@ -961,14 +1079,22 @@ export function subscribeToMessages(
  * Vários componentes podem chamar à vontade — só existe um canal por baixo, e
  * ele é derrubado quando o último ouvinte sai.
  */
-export function subscribeToThreads(onChange: () => void): () => void {
+export function subscribeToThreads(onChange: OuvinteThreads): () => void {
   // DEBOUNCE de 1,5s: cada mensagem de QUALQUER conversa mexe em qs_wa_threads,
   // e desde a 0050 o closer enxerga a empresa inteira — sem agrupar, cada
   // mensagem do time disparava um recarregamento de 2.000 linhas com embed.
   let timer: number | null = null;
-  const agrupado = () => {
+  const ids = new Set<string>();
+  const removidos = new Set<string>();
+  const agrupado = (p: { id: string | null; removido: boolean }) => {
+    if (p.id) (p.removido ? removidos : ids).add(p.id);
     if (timer != null) window.clearTimeout(timer);
-    timer = window.setTimeout(() => { timer = null; onChange(); }, 1_500);
+    timer = window.setTimeout(() => {
+      timer = null;
+      const lote = { ids: [...ids], removidos: [...removidos] };
+      ids.clear(); removidos.clear();
+      onChange(lote);
+    }, 1_500);
   };
 
   ouvintesThreads.add(agrupado);
@@ -976,10 +1102,13 @@ export function subscribeToThreads(onChange: () => void): () => void {
   if (!canalThreads) {
     canalThreads = supabase
       .channel(`qs_wa_threads_${++canalSeq}`)
-      .on("postgres_changes", { event: "*", schema: "public", table: "qs_wa_threads" }, () => {
+      .on("postgres_changes", { event: "*", schema: "public", table: "qs_wa_threads" }, (payload) => {
+        const novo = payload.new as { lead_id?: string } | null;
+        const velho = payload.old as { lead_id?: string } | null;
+        const p = { id: novo?.lead_id || velho?.lead_id || null, removido: payload.eventType === "DELETE" };
         // Cópia antes de percorrer: um ouvinte pode se remover durante o aviso.
         [...ouvintesThreads].forEach((f) => {
-          try { f(); } catch (e) { console.warn("[wa] ouvinte de threads falhou:", e); }
+          try { f(p); } catch (e) { console.warn("[wa] ouvinte de threads falhou:", e); }
         });
       })
       .subscribe();

@@ -14,7 +14,7 @@ import { Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, use
 import { lazyPagina } from "@/lib/qs/lazyPagina";
 import ErroDeParte from "../ErroDeParte";
 import {
-  listMessages, markThreadRead, sendWaMessage, sendWaMedia, subscribeToMessages,
+  listMessages, listMessagesDesde, listMessagesAntes, markThreadRead, sendWaMessage, sendWaMedia, subscribeToMessages,
   listCanned, preencherCanned, comprimirImagem, getThreadAvatar,
   reagirMensagem, salvarFigurinha, enviarFigurinha, apagarMensagem,
   listWaModelosDoLead, sendWaTemplate, janelaFechaEm, humanizarJanela, salvarTranscricao,
@@ -278,6 +278,34 @@ export default function WaConversation({ leadId, leadName, phone, initialText }:
   // uma mensagem antiga lá em cima.
   const stickToBottom = useRef(true);
 
+  // A última versão da lista, pra sincronização leve saber de onde continuar.
+  const mensagensRef = useRef<WaMessage[]>([]);
+  useEffect(() => { mensagensRef.current = messages; }, [messages]);
+
+  // "Ver mensagens anteriores": a tela abre com as 200 últimas; conversa longa
+  // busca o resto aos poucos, sem perder o ponto de leitura.
+  const [temAnteriores, setTemAnteriores] = useState(false);
+  const [carregandoAnteriores, setCarregandoAnteriores] = useState(false);
+  const alturaAntes = useRef<number | null>(null);
+  const verAnteriores = useCallback(async () => {
+    const primeira = mensagensRef.current[0]?.sent_at;
+    if (!primeira) return;
+    setCarregandoAnteriores(true);
+    const antes = await listMessagesAntes(leadId, primeira);
+    alturaAntes.current = scrollRef.current?.scrollHeight ?? null;
+    setMessages((prev) => {
+      const tem = new Set(prev.map((m) => m.id));
+      return [...antes.filter((m) => !tem.has(m.id)), ...prev];
+    });
+    setTemAnteriores(antes.length >= 200);
+    setCarregandoAnteriores(false);
+  }, [leadId]);
+  useLayoutEffect(() => {
+    if (alturaAntes.current == null || !scrollRef.current) return;
+    scrollRef.current.scrollTop += scrollRef.current.scrollHeight - alturaAntes.current;
+    alturaAntes.current = null;
+  }, [messages]);
+
   const recarregar = useCallback(async () => {
     const list = await listMessages(leadId);
     setMessages(list);
@@ -467,6 +495,7 @@ export default function WaConversation({ leadId, leadName, phone, initialText }:
       const local = await listMessages(leadId);
       if (!vivo) return;
       setMessages(local);
+      setTemAnteriores(local.length >= 200);
       setLoading(false);
       markThreadRead(leadId);
       const avatar = await getThreadAvatar(leadId);
@@ -517,13 +546,22 @@ export default function WaConversation({ leadId, leadName, phone, initialText }:
   useEffect(() => {
     let parado = false;
 
+    // Leve (03/12/2026): só as mensagens a partir da última que está na tela
+    // (com 2 min de folga), em vez de rebaixar as 200 a cada 45 s.
     const sincronizar = async () => {
       if (parado || document.hidden) return;
-      const list = await listMessages(leadId);
-      if (parado) return;
-      // Só mexe no estado se algo mudou — senão a lista re-renderiza à toa e o
-      // scroll pode saltar debaixo de quem está lendo.
-      setMessages((prev) => (prev.length === list.length && prev[prev.length - 1]?.id === list[list.length - 1]?.id ? prev : list));
+      const ult = mensagensRef.current[mensagensRef.current.length - 1]?.sent_at;
+      const list = ult
+        ? await listMessagesDesde(leadId, new Date(new Date(ult).getTime() - 120_000).toISOString())
+        : await listMessages(leadId);
+      if (parado || !list.length) return;
+      // Só mexe no estado se chegou algo novo — senão a lista re-renderiza à toa
+      // e o scroll pode saltar debaixo de quem está lendo.
+      setMessages((prev) => {
+        const tem = new Set(prev.map((m) => m.id));
+        const novas = list.filter((m) => !tem.has(m.id));
+        return novas.length ? [...prev, ...novas] : prev;
+      });
     };
 
     const aoVoltar = () => { if (!document.hidden) void sincronizar(); };
@@ -884,6 +922,15 @@ export default function WaConversation({ leadId, leadName, phone, initialText }:
       {/* Mensagens */}
       <div ref={scrollRef} onScroll={onScroll}
            className="flex-1 min-h-0 overflow-y-auto px-3 py-3" style={{ background: "var(--bg)" }}>
+        {!loading && temAnteriores && (
+          <div className="text-center pb-2">
+            <button onClick={() => void verAnteriores()} disabled={carregandoAnteriores}
+              className="wa-chip px-3 py-1.5 rounded-lg text-[12px] font-semibold disabled:opacity-50"
+              style={{ border: "1px solid var(--line)", color: "var(--ink2)", background: "var(--card)" }}>
+              {carregandoAnteriores ? "Carregando…" : "Ver mensagens anteriores"}
+            </button>
+          </div>
+        )}
         {loading ? (
           // Esqueleto no formato das bolhas: carregar mostra a FORMA do
           // conteúdo, não a palavra "carregando".
