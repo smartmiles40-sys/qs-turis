@@ -4,11 +4,15 @@
 // (Bruno, 23/09/2026). Conecta número clicando num botão (a janela é da própria
 // Meta), mostra se cada número está saudável e se as mensagens estão chegando.
 //
-// Conexão SÓ por Coexistência (Bruno, 08/10/2026): o número continua no
-// WhatsApp Business do celular e as conversas também aparecem no QS. Cada
-// número tem um dono (SDR/closer) ou é o NÚMERO DO TIME — o padrão, por onde
-// os closers falam (o 1935). O cadastro de "número só da API" saiu: com número
-// que está no celular a janela da Meta quebrava com HTTP 500.
+// Dois jeitos de conectar:
+//   • SDR → Coexistência (08/10/2026): o número continua no WhatsApp Business
+//     do celular e as conversas também aparecem no QS.
+//   • CLOSER → só API (03/12/2026, Bruno: "para os closers não vamos usar a
+//     COEX, vai ser somente a API"): número só na Cloud API, sem celular,
+//     verificado por SMS/ligação na janela da Meta e registrado com PIN.
+//   • Número do TIME (sem dono, padrão dos closers): escolhe-se o jeito.
+// Número que ainda está em algum app de WhatsApp quebra o "só API" (HTTP 500
+// na janela da Meta): tem que apagar a conta do app antes.
 // -----------------------------------------------------------------------------
 
 import { useCallback, useEffect, useState } from "react";
@@ -34,7 +38,7 @@ const LIMITE: Record<string, string> = {
 
 const MODO: Record<NumeroMeta["modo"], string> = {
   env: "Número oficial (configurado na Vercel)",
-  cloud: "Número oficial (Cloud API)",
+  cloud: "Só API (sem celular)",
   coexistencia: "WhatsApp Business no celular + QS",
 };
 
@@ -54,7 +58,13 @@ const MOTIVO_ENTRADA: Record<string, string> = {
 const TIME = "__time__";
 // O número do RELACIONAMENTO saiu desta tela (13/10/2026, Bruno: "são áreas
 // diferentes"): ele é conectado e cuidado em Relacionamento → WhatsApp.
-interface Pedido { userId: string }
+interface Pedido { userId: string; modo: "coexistencia" | "cloud"; pin: string }
+
+/** Closer = sempre só API; SDR = sempre COEX; time = o que foi escolhido. */
+function modoDoDono(painel: PainelMeta, userId: string, atual: Pedido["modo"]): Pedido["modo"] {
+  if (!userId || userId === TIME) return atual;
+  return painel.sdrs.find((s) => s.id === userId)?.papel === "closer" ? "cloud" : "coexistencia";
+}
 
 export default function ConexaoMeta() {
   const [painel, setPainel] = useState<PainelMeta | null>(null);
@@ -92,12 +102,14 @@ export default function ConexaoMeta() {
   async function conectar(p: Pedido) {
     if (!painel?.cadastro.appId || !painel.cadastro.configId) return;
     if (!p.userId) { notifyError("Escolha de quem é o número."); return; }
+    if (p.modo === "cloud" && !/^\d{6}$/.test(p.pin)) { notifyError("Crie um PIN de 6 números (anote: é a verificação em duas etapas do número)."); return; }
     setOcupado(true);
     try {
       const r = await conectarPelaMeta({
         appId: painel.cadastro.appId, configId: painel.cadastro.configId,
         userId: p.userId === TIME ? null : p.userId,
         setor: "comercial",
+        modo: p.modo, pin: p.pin,
       });
       notifySuccess(`Conectado: ${r.numero || "número"}.`);
       if (r.avisos.length) notifyError(`Conectado, com avisos: ${r.avisos.join(" · ")}`);
@@ -220,7 +232,7 @@ export default function ConexaoMeta() {
                 </span>
               </div>
               <div className="text-[12px] text-gray-600">
-                {MODO[n.modo]}{n.setor === "relacionamento" ? " · Relacionamento (pós-venda)" : n.dono ? ` · de ${n.dono}` : n.modo === "coexistencia" ? " · número do time (closers)" : ""}
+                {MODO[n.modo]}{n.setor === "relacionamento" ? " · Relacionamento (pós-venda)" : n.dono ? ` · de ${n.dono}` : n.modo !== "env" ? " · número do time (closers)" : ""}
               </div>
               {q && <div className="text-[12px] font-medium" style={{ color: q.cor }}>● {q.txt}</div>}
               {n.limite && <div className="text-[12px] text-gray-600">Limite: {LIMITE[n.limite] || n.limite}</div>}
@@ -250,7 +262,7 @@ export default function ConexaoMeta() {
               <div className="text-[11px] text-gray-400">Última mensagem de cliente: {quando(n.ultimaEntrada)}</div>
               <div className="flex gap-2 pt-1">
                 <button disabled={!pronto || ocupado}
-                  onClick={() => setPedido({ userId: n.donoId || TIME })}
+                  onClick={() => setPedido({ userId: n.donoId || TIME, modo: n.modo === "cloud" ? "cloud" : "coexistencia", pin: "" })}
                   className="flex-1 px-3 py-2 text-sm rounded-lg font-medium text-white disabled:opacity-40"
                   style={{ background: AZUL }}>
                   {ligado ? "Reconectar" : "Conectar"}
@@ -284,9 +296,13 @@ export default function ConexaoMeta() {
       )}
 
       <div className="flex flex-wrap gap-2">
-        <button disabled={!pronto || ocupado} onClick={() => setPedido({ userId: "" })}
+        <button disabled={!pronto || ocupado} onClick={() => setPedido({ userId: "", modo: "coexistencia", pin: "" })}
           className="px-4 py-2 text-sm rounded-lg font-medium text-white disabled:opacity-40" style={{ background: AZUL }}>
           + Conectar WhatsApp Business
+        </button>
+        <button disabled={!pronto || ocupado} onClick={() => setPedido({ userId: "", modo: "cloud", pin: "" })}
+          className="px-4 py-2 text-sm rounded-lg font-medium border disabled:opacity-40" style={{ borderColor: AZUL, color: AZUL }}>
+          + Conectar número de closer (só API)
         </button>
       </div>
 
@@ -321,18 +337,60 @@ export default function ConexaoMeta() {
       {pedido && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/40" onClick={() => !ocupado && setPedido(null)}>
           <div className="bg-white rounded-xl max-w-md w-full p-5 space-y-3" onClick={(e) => e.stopPropagation()}>
-            <h4 className="text-base font-bold text-gray-900">Conectar um WhatsApp Business</h4>
-            <p className="text-sm text-gray-600">
-              O número precisa estar no app <strong>WhatsApp Business</strong> (não no WhatsApp comum). Na
-              janela da Meta, digite o número: ela mostra um QR para ler NO APP WhatsApp Business do celular
-              dele. O número continua no celular e as conversas passam a aparecer também no QS.
-            </p>
-            <select value={pedido.userId} onChange={(e) => setPedido({ userId: e.target.value })}
+            <h4 className="text-base font-bold text-gray-900">
+              {pedido.modo === "cloud" ? "Conectar número só pela API (closer)" : "Conectar um WhatsApp Business"}
+            </h4>
+            <select value={pedido.userId}
+              onChange={(e) => setPedido({ ...pedido, userId: e.target.value, modo: modoDoDono(painel, e.target.value, pedido.modo) })}
               className="w-full px-3 py-2 text-sm rounded-lg border border-gray-200">
               <option value="">De quem é o número?</option>
               <option value={TIME}>Número do time — closers (padrão)</option>
-              {painel.sdrs.map((s) => <option key={s.id} value={s.id}>{s.nome}</option>)}
+              {painel.sdrs.filter((s) => s.papel === "closer").length > 0 && (
+                <optgroup label="Closers — só API">
+                  {painel.sdrs.filter((s) => s.papel === "closer").map((s) => <option key={s.id} value={s.id}>{s.nome}</option>)}
+                </optgroup>
+              )}
+              <optgroup label="SDRs — WhatsApp Business no celular">
+                {painel.sdrs.filter((s) => s.papel !== "closer").map((s) => <option key={s.id} value={s.id}>{s.nome}</option>)}
+              </optgroup>
             </select>
+            {pedido.userId === TIME && (
+              <div className="flex gap-2 text-[12px]">
+                {(["cloud", "coexistencia"] as const).map((m) => (
+                  <button key={m} type="button" onClick={() => setPedido({ ...pedido, modo: m })}
+                    className="flex-1 px-2 py-1.5 rounded-lg border"
+                    style={pedido.modo === m ? { borderColor: AZUL, color: AZUL, background: "#EEF2FF", fontWeight: 600 } : { borderColor: "#E5E7EB", color: "#374151" }}>
+                    {m === "cloud" ? "Só API (sem celular)" : "Celular + QS (COEX)"}
+                  </button>
+                ))}
+              </div>
+            )}
+            {pedido.modo === "cloud" ? (
+              <>
+                <div className="text-sm text-gray-600 space-y-1.5">
+                  <p>O número fica <strong>só na API</strong>: o closer conversa pelo QS, sem WhatsApp no celular.</p>
+                  <p className="p-2 rounded-lg text-[12px]" style={{ background: "#FEF0C7", color: "#B54708" }}>
+                    O número <strong>não pode estar em nenhum app de WhatsApp</strong> (nem Business). Se estiver,
+                    apague a conta no app antes (Configurações → Conta → Apagar conta) — senão a janela da Meta trava.
+                    Use um chip/número que receba SMS ou ligação: a Meta manda um código para confirmar.
+                  </p>
+                  <p>Na janela da Meta: escolha a empresa, crie ou escolha a conta do WhatsApp, digite o número,
+                    o nome de exibição e confirme o código.</p>
+                </div>
+                <input value={pedido.pin} onChange={(e) => setPedido({ ...pedido, pin: e.target.value.replace(/\D/g, "").slice(0, 6) })}
+                  placeholder="PIN de 6 números (anote)" inputMode="numeric"
+                  className="w-full px-3 py-2 text-sm rounded-lg border border-gray-200 font-mono tracking-widest" />
+                <p className="text-[11px] text-gray-500 -mt-1">
+                  É a verificação em duas etapas do número. Guarde: a Meta pede de novo se o número for reconectado.
+                </p>
+              </>
+            ) : (
+              <p className="text-sm text-gray-600">
+                O número precisa estar no app <strong>WhatsApp Business</strong> (não no WhatsApp comum). Na
+                janela da Meta, digite o número: ela mostra um QR para ler NO APP WhatsApp Business do celular
+                dele. O número continua no celular e as conversas passam a aparecer também no QS.
+              </p>
+            )}
             {pedido.userId === TIME && (
               <p className="text-[12px] text-gray-500">
                 Vira o número padrão do QS: os closers falam por ele, e também quem ainda não tem número próprio.

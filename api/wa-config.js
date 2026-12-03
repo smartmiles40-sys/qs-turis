@@ -456,7 +456,7 @@ async function handler(req, res) {
       const host = String(req.headers['x-forwarded-host'] || req.headers.host || '').split(',')[0].trim();
       const r = await conectarNumero({
         code: String(body.code || ''), wabaId: String(body.wabaId || ''), phoneId: String(body.phoneId || ''),
-        modo: body.modo, userId: body.userId || null, rotulo: body.rotulo || null,
+        modo: body.modo, pin: body.pin, userId: body.userId || null, rotulo: body.rotulo || null,
         setor: body.setor === 'relacionamento' || body.setor === 'marketing' ? body.setor : 'comercial',
         por: userId, urlBase: `https://${host}`,
       });

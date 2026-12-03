@@ -37,7 +37,7 @@ export interface PainelMeta {
   numeros: NumeroMeta[];
   cadastro: { appId: string | null; configId: string | null; podeTrocarCodigo: boolean };
   entrada: { ok: boolean | null; motivo: string | null; ultimoValidoEm?: string | null } | null;
-  sdrs: { id: string; nome: string }[];
+  sdrs: { id: string; nome: string; papel?: string }[];
 }
 
 async function post(body: Record<string, unknown>): Promise<Record<string, unknown>> {
@@ -108,6 +108,13 @@ export interface OpcoesConexao {
   userId?: string | null;
   /** "relacionamento" = número do pós-venda (sem dono, caixa própria). */
   setor?: "comercial" | "relacionamento" | "marketing";
+  /**
+   * "coexistencia" (padrão, SDRs) = número continua no WhatsApp Business do celular.
+   * "cloud" (closers, 03/12/2026) = número SÓ na Cloud API, sem celular: a janela
+   * verifica por SMS/ligação e o servidor registra com o `pin` de 6 dígitos.
+   */
+  modo?: "coexistencia" | "cloud";
+  pin?: string;
 }
 
 /**
@@ -150,13 +157,13 @@ export async function conectarPelaMeta(o: OpcoesConexao): Promise<{ numero: stri
         // featureType + sessionInfoVersion "3" + version "v4". O
         // sessionInfoVersion é o que faz a janela devolver waba/número por
         // postMessage.
-        extras: {
-          // Só Coexistence (08/10/2026): sem o featureType a Meta abre o cadastro
-          // de número novo, que quebra (HTTP 500) com número que está no celular.
-          featureType: "whatsapp_business_app_onboarding",
-          sessionInfoVersion: "3",
-          version: "v4",
-        },
+        // Coexistence: com o featureType a Meta lê QR no app WhatsApp Business.
+        // Só API (closers): SEM o featureType a Meta abre o cadastro de número
+        // novo (verificação por SMS/ligação) — que quebra (HTTP 500) se o número
+        // ainda estiver em algum app de WhatsApp.
+        extras: o.modo === "cloud"
+          ? { sessionInfoVersion: "3", version: "v4" }
+          : { featureType: "whatsapp_business_app_onboarding", sessionInfoVersion: "3", version: "v4" },
       });
     });
     // A mensagem com os ids às vezes chega logo DEPOIS do retorno do login.
@@ -169,7 +176,8 @@ export async function conectarPelaMeta(o: OpcoesConexao): Promise<{ numero: stri
     const s = sessao as { phone_number_id?: string; waba_id?: string } | null;
     const r = await post({
       acao: "meta-conectar", code, wabaId: s?.waba_id || null, phoneId: s?.phone_number_id || null,
-      modo: "coexistencia", userId: o.userId || null, setor: o.setor || "comercial",
+      modo: o.modo === "cloud" ? "cloud" : "coexistencia", pin: o.modo === "cloud" ? o.pin : undefined,
+      userId: o.userId || null, setor: o.setor || "comercial",
     });
     return { numero: (r.numero as string) || null, avisos: (r.avisos as string[]) || [] };
   } finally {

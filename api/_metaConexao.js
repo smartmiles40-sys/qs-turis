@@ -113,21 +113,26 @@ export async function eventoDaConta(wabaId, value) {
 }
 
 /**
- * Conecta (ou reconecta) um número — SÓ por Coexistence (Bruno, 08/10/2026:
- * "todos vão estar conectados no QS via COEX"). O número continua no WhatsApp
- * Business do celular. `userId` = o dono (SDR/closer); sem dono = o número do
- * TIME, que vira o padrão (é por ele que os closers falam).
+ * Conecta (ou reconecta) um número. Dois jeitos:
  *
- * O cadastro de "número só da API" (Cloud, com PIN) saiu: com um número que
- * está no celular ele quebra na janela da Meta (HTTP 500) e, quando passa,
- * tira o WhatsApp do aparelho.
+ *   • 'coexistencia' (SDRs, 08/10/2026) — o número continua no WhatsApp
+ *     Business do celular e as conversas também aparecem no QS.
+ *   • 'cloud' (CLOSERS, 03/12/2026: "para os closers não vamos usar a COEX,
+ *     vai ser somente a API") — número SÓ na Cloud API, sem celular. Ele não
+ *     pode estar em app nenhum de WhatsApp (a janela da Meta quebra com HTTP
+ *     500 se estiver). A janela verifica por SMS/ligação e aqui o número é
+ *     REGISTRADO com o PIN de 6 dígitos (verificação em duas etapas).
+ *
+ * `userId` = o dono (SDR/closer); sem dono = o número do TIME (padrão dos closers).
  */
-export async function conectarNumero({ code, wabaId, phoneId, modo, userId, rotulo, por, urlBase, setor = 'comercial' }) {
+export async function conectarNumero({ code, wabaId, phoneId, modo, pin, userId, rotulo, por, urlBase, setor = 'comercial' }) {
   // Número do Relacionamento (0101) e do Marketing (0244) é do time: nunca tem dono.
   if (setor !== 'relacionamento' && setor !== 'marketing') setor = 'comercial';
   if (setor === 'relacionamento' || setor === 'marketing') userId = null;
-  if (modo && modo !== 'coexistencia') return { erro: 'O QS conecta números só por Coexistência (WhatsApp Business no celular + QS).' };
-  const m = 'coexistencia';
+  const m = modo === 'cloud' ? 'cloud' : 'coexistencia';
+  // Só API é do Comercial (closers / número do time). Rel e MKT seguem na COEX.
+  if (m === 'cloud' && setor !== 'comercial') return { erro: 'Número só da API é só para o Comercial (closers).' };
+  if (m === 'cloud' && !/^\d{6}$/.test(String(pin || '').trim())) return { erro: 'Para conectar só pela API, crie um PIN de 6 números.' };
   if (!code) return { erro: 'A janela da Meta não devolveu o código. Conecte de novo até o fim.' };
   if ((wabaId && !/^\d+$/.test(String(wabaId))) || (phoneId && !/^\d+$/.test(String(phoneId)))) return { erro: 'Ids inválidos.' };
 
@@ -166,9 +171,20 @@ export async function conectarNumero({ code, wabaId, phoneId, modo, userId, rotu
     return { erro: `A Meta não deixou assinar o app na conta: ${e.message}` };
   }
 
-  // (4) Sincronização da Coexistência (contatos + histórico do celular).
+  // (4a) Só API: registra o número na Cloud API com o PIN. Sem isso ele fica
+  // "Pendente" e não envia nem recebe. Falha aqui NÃO desfaz a conexão: o
+  // cartão mostra "Registrar com PIN" (ex.: o número já tinha outro PIN).
   const avisos = [];
-  for (const tipo of ['smb_app_state_sync', 'history']) {
+  if (m === 'cloud') {
+    try {
+      await graph(`/${phoneId}/register`, { method: 'POST', token, body: { messaging_product: 'whatsapp', pin: String(pin).trim() } });
+    } catch (e) {
+      avisos.push(`Registro na Cloud API: ${e.message}. Use "Registrar com PIN" no cartão do número.`);
+    }
+  }
+
+  // (4b) Sincronização da Coexistência (contatos + histórico do celular).
+  for (const tipo of (m === 'coexistencia' ? ['smb_app_state_sync', 'history'] : [])) {
     try {
       await graph(`/${phoneId}/smb_app_data`, { method: 'POST', token, body: { messaging_product: 'whatsapp', sync_type: tipo } });
     } catch (e) {
@@ -203,10 +219,11 @@ export async function conectarNumero({ code, wabaId, phoneId, modo, userId, rotu
   const w = await apontarWebhookProQs(urlBase).catch((e) => ({ erro: e?.message }));
   if (w?.erro) avisos.push(`Webhook: ${w.detalhe || w.erro}`);
 
-  // (7) Coexistence: a WABA é 1:1 com o número — nasce sem modelo nenhum.
-  // Copia os aprovados do oficial (vão pra análise da Meta de novo). Falha
-  // aqui NÃO desfaz a conexão: o botão do cartão repete a cópia.
-  if (m === 'coexistencia' && setor !== 'relacionamento') {
+  // (7) Conta nova nasce sem modelo nenhum (Coexistence sempre; só API quando
+  // a janela criou conta nova). Copia os aprovados do oficial (vão pra análise
+  // da Meta de novo; mesma conta do oficial = nada a copiar). Falha aqui NÃO
+  // desfaz a conexão: o botão do cartão repete a cópia.
+  if (setor !== 'relacionamento') {
     const c = await copiarModelosDoOficial(String(phoneId)).catch((e) => ({ erro: e?.message }));
     if (c?.erro) avisos.push(`Modelos: não copiei do oficial (${c.erro}). Use "Copiar modelos do oficial" no cartão.`);
     else if (!c?.mesmaConta) {
@@ -341,7 +358,7 @@ export async function listarConexoes() {
     numeros,
     cadastro: cfg,
     entrada: saude,
-    sdrs: (users || []).filter((u) => u.role === 'sdr' || u.role === 'closer').map((u) => ({ id: u.id, nome: u.name })),
+    sdrs: (users || []).filter((u) => u.role === 'sdr' || u.role === 'closer').map((u) => ({ id: u.id, nome: u.name, papel: u.role })),
   };
 }
 
