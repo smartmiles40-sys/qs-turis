@@ -194,3 +194,51 @@ update usuarios set email = 'lauradeassuncao@agenciasetuforeuvou.com'   -- ou o 
   vale o antigo, como no espelho de sempre. Linha criada no QS nunca é apagada (não está em `exp_espelho_ids`), e
   uma linha nova do antigo que bata na chave única de uma linha do QS vira conflito `chave_duplicada`.
 - Se uma tabela der erro na rodada, o cursor dela não anda e as outras seguem. Corrigir e chamar de novo.
+
+## 7. Portal no QS (porte de 03/12, ainda NÃO ligado)
+
+O Portal do Viajante do app antigo agora existe também no QS, com a mesma cara e os mesmos dados:
+
+| Endereço no QS | O que é |
+|---|---|
+| `/amigo` | ExpedAmigo do viajante (CPF + senha, PDF da viagem, instalável no celular) |
+| `/amigo/acesso?t=…` | 1º acesso pelo link mágico: cria a senha (e grava o CPF se faltar) |
+| `/a/<codigo>` | link curto do 1º acesso, redireciona pro `/amigo/acesso?t=…` |
+| `/lider` | Área do Líder (passageiros, prontidão, roteiro do líder, documentos, offline) |
+| `/inscricao` (e `?t=…` vindo do portal) | formulário de inscrição |
+| `/primeiro-acesso` | no antigo era a troca de senha de FUNCIONÁRIO; no QS só manda pro `/amigo` |
+
+Tudo passa por **uma** função, `api/portal.js` (`?acao=…`). Nenhum dado sai sem conferir CPF + senha
+(`acesso_senhas`, mesmo hash do antigo, então as senhas que já existem continuam valendo). O token do link mágico
+usa o mesmo segredo do `api/expedicoes.js` (`SUPABASE_SERVICE_ROLE_KEY`); o token da inscrição e o recibo de
+upload usam `APP_VIAJANTE_SEGREDO` (cai na service key se faltar). Os anexos da inscrição sobem direto no Storage
+por URL assinada (a função da Vercel corta em 4,5 MB). Com `EXP_ESPELHO_LIGADO=1`, tudo que grava devolve 423 e a
+leitura funciona normal: **antes do dia D o portal do QS é só vitrine**, dá pra testar sem risco.
+
+**Envs:** `SUPABASE_URL` e `SUPABASE_SERVICE_ROLE_KEY` (já existem). Opcionais: `APP_VIAJANTE_SEGREDO` e
+`VITE_PORTAL_FOTOS_BASE` (as fotos dos destinos vêm hoje do app antigo, `…/assets/destinos`; se o antigo sair do
+ar, copiar a pasta pra um bucket público e apontar esta env).
+
+### Como testar (antes do dia D)
+
+1. Abrir `https://qs.setuforeuvouviagens.com.br/amigo` e entrar com um CPF + senha que já funcionam no antigo.
+   Conferir a lista de viagens, abrir uma viagem, roteiro, vouchers e "Baixar PDF".
+2. `/lider` com um CPF de líder (e com um Master): expedições, passageiros, prontidão, baixar documento.
+3. `/inscricao`: escolher a expedição, CPF + nascimento. O envio dá 423 enquanto o espelho estiver ligado (esperado).
+4. Testes automáticos: `node --import ./tests/registrar-ts.mjs --test tests/portal/*.test.ts`.
+
+### Passo do dia D (NÃO executar antes; fazer depois do passo que desliga o espelho)
+
+1. Vercel do QS: criar `EXP_PORTAL_URL` e `VITE_EXP_PORTAL_URL` = `https://qs.setuforeuvouviagens.com.br` e fazer
+   redeploy. A partir daí os links que o QS gera (link mágico, mensagem de boas-vindas, botões do Operacional)
+   apontam pro portal do QS.
+2. App antigo: redirecionar `/amigo`, `/amigo/acesso`, `/lider`, `/a/*` e `/inscricao` (mantendo a query `?t=`)
+   para o mesmo caminho no domínio do QS (redirect 308 no `vercel.json` do antigo). Assim os links já mandados
+   por WhatsApp continuam abrindo.
+3. Conferir com um CPF real: `/a/<codigo>` de um link antigo, login no `/amigo` e no `/lider`, e um envio de
+   inscrição de teste (apagar a pendência depois).
+4. **Volta:** apagar as duas envs do passo 1 (redeploy) e tirar o redirect do antigo.
+
+Cuidados: quem instalou o ExpedAmigo ou o Líder no celular pelo domínio antigo cai no redirect e continua
+funcionando, mas o atalho fica com o endereço antigo (reinstalar pelo QS resolve). O offline da Área do Líder
+guarda os dados por domínio: no QS o líder precisa baixar de novo.
