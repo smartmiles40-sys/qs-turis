@@ -15,7 +15,8 @@ import { requisitosDoDestino } from "../lib/prontidao/requisitos-destino";
 import { formatDate } from "../lib/utils";
 import type { ArquivoRow, CategoriaArquivo, ExpedicaoRow, PassageiroRequisitoRow, PassageiroRow, StatusRequisito, TipoRequisito } from "../lib/database";
 import { Opcao, Ponto, SeloProntidao, useVerArquivo } from "./pecas";
-import { apagarArquivo, atualizarPassageiro, criarInstancia, enviarArquivo, espalharVacina, gerarRequisitos, salvarRequisito } from "./dados";
+import { apagarArquivo, atualizarPassageiro, criarInstancia, enviarArquivo, espalharVacina, gerarRequisitos, propagarVacina, salvarRequisito } from "./dados";
+import { camposVacinaAEspelhar } from "../lib/prontidao/vacina-regra";
 
 const ANEXO_CONFIG: Partial<Record<TipoRequisito, { categoria: CategoriaArquivo; label: string; dica: string; max?: number }>> = {
   Passaporte: { categoria: "Documentos pessoais", label: "Anexar foto/PDF do passaporte", dica: "Vale pra todas as expedições da pessoa." },
@@ -168,11 +169,21 @@ function GavetaRequisito({ exp, pax, req, arquivos, onMudou, onFechar }: {
   const unico = !multiplo ? todos.find((a) => a.id === arquivoId) ?? null : null;
   const lotado = cfg?.max != null && lista.length >= cfg.max;
 
+  // Vacina é universal da pessoa: o que muda aqui (arquivo/status/validade) espelha nas
+  // outras expedições dela — menos onde está "Dispensado" (decisão por destino).
+  const salvarReq = async (patch: Partial<PassageiroRequisitoRow>) => {
+    await salvarRequisito(req.id, patch);
+    if (t === "Vacina") await propagarVacina(req.id, camposVacinaAEspelhar(patch)).catch(() => 0);
+  };
+
   const gravarArquivoUnico = async (id: string | null) => {
     if (ehPassaporte) await atualizarPassageiro(pax.id, { passaporte_arquivo_id: id });
     else {
       await salvarRequisito(req.id, { arquivo_id: id });
-      if (id && t === "Vacina") await espalharVacina(pax.cpf, id);
+      if (t === "Vacina") {
+        if (id) await espalharVacina(pax.cpf, id).catch(() => 0); // herança: slots vazios ganham certificado + status
+        await propagarVacina(req.id, ["arquivo_id"]).catch(() => 0); // espelho: troca/remoção vale em todas
+      }
     }
     setArquivoId(id);
   };
@@ -189,7 +200,7 @@ function GavetaRequisito({ exp, pax, req, arquivos, onMudou, onFechar }: {
         await gravarArquivoUnico(feitos[0].id);
         avisar(ehPassaporte ? "Passaporte anexado — vale em todas as expedições do passageiro." : "Anexado");
       } else {
-        if (!arquivoId && feitos[0]) { await salvarRequisito(req.id, { arquivo_id: feitos[0].id }); setArquivoId(feitos[0].id); }
+        if (!arquivoId && feitos[0]) { await salvarReq({ arquivo_id: feitos[0].id }); setArquivoId(feitos[0].id); }
         avisar(feitos.length > 1 ? `${feitos.length} arquivos anexados` : "Anexado");
       }
       onMudou();
@@ -204,7 +215,7 @@ function GavetaRequisito({ exp, pax, req, arquivos, onMudou, onFechar }: {
       setRemovidos((s) => new Set(s).add(a.id));
       if (arquivoId === a.id) {
         const outro = lista.find((x) => x.id !== a.id)?.id ?? null;
-        await salvarRequisito(req.id, { arquivo_id: outro });
+        await salvarReq({ arquivo_id: outro });
         setArquivoId(outro);
       }
       onMudou();
@@ -229,7 +240,7 @@ function GavetaRequisito({ exp, pax, req, arquivos, onMudou, onFechar }: {
     if ((obsFinal ?? null) !== (req.observacoes ?? null) && (ehQuestionario || generico)) patch.observacoes = obsFinal;
     if (Object.keys(patch).length === 0) { onFechar(); return; }
     setSalvando(true);
-    try { await salvarRequisito(req.id, patch); avisar("Requisito atualizado"); onMudou(); onFechar(); }
+    try { await salvarReq(patch); avisar("Requisito atualizado"); onMudou(); onFechar(); }
     catch (e) { avisar(e instanceof Error ? e.message : "Erro ao salvar", "erro"); }
     finally { setSalvando(false); }
   };

@@ -17,6 +17,7 @@
 // -----------------------------------------------------------------------------
 import { Suspense, lazy, useCallback, useEffect, useMemo, useState, type ComponentType } from "react";
 import { Btn } from "@/components/ui";
+import ExtrairDadosClaude from "../extrair/ExtrairDadosClaude";
 import { useExp } from "../contexto";
 import { Carregando, useAoVivo } from "../ui";
 import { expedicaoComAgregados } from "../lib/agregados";
@@ -219,6 +220,7 @@ export default function ExpedicaoDetalhe({ caminho }: { caminho: string }) {
           <div className="ck-head__acts">
             {/* TODO: a Área do Líder (/lider) segue no app antigo e não há endereço dela no QS. */}
             <Btn disabled title="A Área do Líder (/lider) ainda está no app antigo — sem endereço no QS">Portal do líder</Btn>
+            <ExtrairDadosClaude expedicaoId={exp.id} gatilho={(abrir) => <Btn onClick={abrir} title="Extrair todos os dados pra conferir na Claude (double check)">Extrair p/ Claude</Btn>} />
             {!somenteLeitura && <Btn onClick={() => setEditando(true)}>Editar</Btn>}
           </div>
         </div>
