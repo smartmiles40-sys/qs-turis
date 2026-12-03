@@ -1,0 +1,17 @@
+{
+  "name": "Área do Líder — Se Tu For, Eu Vou",
+  "short_name": "Líder",
+  "description": "Expedições, passageiros, prontidão e documentos — na palma da mão, mesmo offline.",
+  "id": "/lider",
+  "start_url": "/lider",
+  "scope": "/lider",
+  "display": "standalone",
+  "background_color": "#09282b",
+  "theme_color": "#09282b",
+  "lang": "pt-BR",
+  "icons": [
+    { "src": "/portal/icons/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "/portal/icons/icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "/portal/icons/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

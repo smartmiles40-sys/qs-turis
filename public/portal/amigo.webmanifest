@@ -1,0 +1,17 @@
+{
+  "name": "ExpedAmigo — Se Tu For, Eu Vou",
+  "short_name": "ExpedAmigo",
+  "description": "Sua viagem na palma da mão — roteiro, vouchers e informações.",
+  "id": "/amigo",
+  "start_url": "/amigo",
+  "scope": "/amigo",
+  "display": "standalone",
+  "background_color": "#09282b",
+  "theme_color": "#09282b",
+  "lang": "pt-BR",
+  "icons": [
+    { "src": "/portal/icons/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "/portal/icons/icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "/portal/icons/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

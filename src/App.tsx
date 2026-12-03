@@ -30,6 +30,7 @@ import { ehHashDoCloser, podeAbrirAreaCloser } from "@/closer/lib";
 const GestaoApp = lazy(() => import("@/gestao/GestaoApp"));
 import { ehHashDaGestao, podeAbrirGestao } from "@/gestao/acesso";
 import type { Setor } from "@/components/sdr/types";
+import { rotaDoPortal } from "@/portal/rota";
 
 // Bolinha do QS (22/10/2026): o app do computador abre "<QS>/?bolinha=1" e
 // desenha só a bolinha flutuante — nada das áreas. Ver src/bolinha.
@@ -65,7 +66,18 @@ const PropostaPublica = lazy(() => import("@/propostas/PropostaPublica"));
 // Portal da agência (0395): login próprio, fora do Supabase Auth do QS.
 const AgenciaApp = lazy(() => import("@/agencia/AgenciaApp"));
 
+// Portal do Viajante (03/12): /amigo, /amigo/acesso, /lider, /inscricao — CPF + senha, fora do Supabase Auth.
+const PortalApp = lazy(() => import("@/portal/PortalApp"));
+
 function paginaPublica(): ReactNode | null {
+  const rotaPortal = rotaDoPortal(window.location.pathname);
+  if (rotaPortal) {
+    return (
+      <Suspense fallback={<div className="min-h-screen" style={{ background: "#09282b" }} />}>
+        <PortalApp rota={rotaPortal} />
+      </Suspense>
+    );
+  }
   if (/^#agencia(\/|$)/i.test(window.location.hash) || /^\/agencia\/?$/i.test(window.location.pathname)) {
     return (
       <Suspense fallback={<div className="min-h-screen" style={{ background: "var(--bg)" }} />}>

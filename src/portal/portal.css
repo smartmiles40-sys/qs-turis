@@ -1,0 +1,126 @@
+/* Portal do Viajante (/amigo, /lider, /inscricao) — porte de app/globals.css do app antigo.
+   Tudo escopado em .portal-raiz: nada aqui vaza pro QS. Escuro = .portal-raiz.dark. */
+@import "./tokens.css";
+
+html.portal-ativo { zoom: 1 !important; }
+html.portal-ativo body { background: #09282b; }
+
+.portal-raiz {
+  --brand-dark: #09282b;
+  --brand-lime: #d7f264;
+  --brand-lime-deep: #c0e046;
+  --portal-bg: #f4f7f5;
+  --portal-bg-2: #e7efe9;
+  --portal-fg: #09282b;
+  --portal-fg-soft: rgba(9, 40, 43, 0.66);
+  --portal-panel: rgba(9, 40, 43, 0.05);
+  --portal-border: rgba(9, 40, 43, 0.12);
+  --font-sans: "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  font-family: var(--font-sans);
+  color: rgb(var(--pt-foreground));
+  background: rgb(var(--pt-background));
+  min-height: 100vh;
+  -webkit-font-smoothing: antialiased;
+}
+.portal-raiz.dark {
+  --portal-bg: #09282b;
+  --portal-bg-2: #0d3a3f;
+  --portal-fg: #f8f6f7;
+  --portal-fg-soft: rgba(248, 246, 247, 0.7);
+  --portal-panel: rgba(255, 255, 255, 0.06);
+  --portal-border: rgba(255, 255, 255, 0.1);
+  color-scheme: dark;
+}
+.portal-raiz button, .portal-raiz a, .portal-raiz [role="button"], .portal-raiz label, .portal-raiz summary {
+  touch-action: manipulation;
+}
+.portal-raiz :focus-visible {
+  outline: 2px solid rgb(var(--pt-ring));
+  outline-offset: 1px;
+  border-radius: 2px;
+}
+
+.portal-raiz .bg-brand-gradient {
+  background-image: linear-gradient(135deg, #0d3a3f 0%, var(--brand-dark) 55%, #07201f 100%);
+}
+.portal-raiz .text-gradient-brand {
+  background: linear-gradient(90deg, var(--brand-lime) 0%, var(--brand-lime-deep) 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+/* No portal os títulos são Inter também (o antigo trocava a Fraunces por Inter no /amigo). */
+.portal-raiz .font-display,
+.portal-raiz .page-title {
+  font-family: var(--font-sans);
+  letter-spacing: -0.01em;
+}
+.portal-raiz .page-title { font-size: 22px; line-height: 1.15; font-weight: 600; letter-spacing: -0.015em; }
+.portal-raiz .page-subtitle { font-size: 13px; color: rgb(var(--pt-muted-foreground)); }
+
+@keyframes ptFadeIn {
+  from { opacity: 0; transform: translateY(4px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+.portal-raiz .animate-fade-in { animation: ptFadeIn 180ms ease-out; }
+
+@keyframes ptFadeUp {
+  from { opacity: 0; transform: translateY(24px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+.portal-raiz .animate-fade-up { opacity: 0; animation: ptFadeUp 0.9s cubic-bezier(0.16, 1, 0.3, 1) forwards; }
+
+@keyframes ptKenBurns {
+  0% { transform: scale(1) translate(0, 0); }
+  50% { transform: scale(1.12) translate(-2%, -2%); }
+  100% { transform: scale(1) translate(0, 0); }
+}
+.portal-raiz .ken-burns { animation: ptKenBurns 28s ease-in-out infinite; }
+
+.portal-raiz .grain-subtle::after {
+  content: ""; position: absolute; inset: 0; pointer-events: none; z-index: 1; opacity: 0.08;
+  background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='180' height='180'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='2' stitchTiles='stitch'/></filter><rect width='180' height='180' filter='url(%23n)' opacity='0.55'/></svg>");
+}
+
+/* Padrão orgânico (folhagem/ondas): lime no escuro, teal no claro. */
+.portal-raiz.dark .incan-pattern {
+  background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='80' height='80' viewBox='0 0 80 80'><g fill='none' stroke='%23D7F264' stroke-width='1.1' opacity='0.2' stroke-linecap='round'><path d='M5 48 Q18 32, 32 48 T 58 48 T 80 48'/><path d='M15 14 Q25 24, 35 14 T 60 14 T 82 14'/><path d='M0 72 Q15 58, 30 72 T 58 72 T 80 72'/><ellipse cx='65' cy='52' rx='4' ry='7' transform='rotate(-28 65 52)'/><ellipse cx='14' cy='30' rx='3' ry='6' transform='rotate(22 14 30)'/><path d='M48 30 Q54 22, 62 26 Q66 18, 72 24'/></g></svg>");
+  background-repeat: repeat; background-size: 80px 80px;
+}
+.portal-raiz:not(.dark) .incan-pattern {
+  background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='80' height='80' viewBox='0 0 80 80'><g fill='none' stroke='%2309282b' stroke-width='1.2' opacity='0.55' stroke-linecap='round'><path d='M5 48 Q18 32, 32 48 T 58 48 T 80 48'/><path d='M15 14 Q25 24, 35 14 T 60 14 T 82 14'/><path d='M0 72 Q15 58, 30 72 T 58 72 T 80 72'/><ellipse cx='65' cy='52' rx='4' ry='7' transform='rotate(-28 65 52)'/><ellipse cx='14' cy='30' rx='3' ry='6' transform='rotate(22 14 30)'/><path d='M48 30 Q54 22, 62 26 Q66 18, 72 24'/></g></svg>");
+  background-repeat: repeat; background-size: 80px 80px;
+}
+
+@keyframes ptScrollHint {
+  0%, 20% { transform: translateY(0); opacity: 0.85; }
+  50% { transform: translateY(10px); opacity: 0.3; }
+  100% { transform: translateY(0); opacity: 0.85; }
+}
+.portal-raiz .scroll-hint-dot { animation: ptScrollHint 2s ease-in-out infinite; }
+
+.portal-raiz .num-stamp {
+  font-family: var(--font-sans);
+  font-weight: 900;
+  line-height: 0.85;
+  letter-spacing: -0.04em;
+  -webkit-text-stroke: 1.5px currentColor;
+  color: transparent;
+}
+.portal-raiz .eyebrow {
+  display: inline-flex; align-items: center; gap: 0.75rem;
+  font-size: 11px; font-weight: 600; letter-spacing: 0.28em; text-transform: uppercase;
+}
+
+/* Avisos (toast) do portal — substitui o sonner do antigo. */
+.portal-toasts {
+  position: fixed; left: 50%; bottom: max(16px, env(safe-area-inset-bottom)); transform: translateX(-50%);
+  z-index: 9999; display: flex; flex-direction: column; gap: 8px; width: min(92vw, 380px); pointer-events: none;
+}
+.portal-toast {
+  pointer-events: auto; border-radius: 12px; padding: 10px 14px; font-size: 13px; line-height: 1.35;
+  background: #0f1614; color: #f8fafc; box-shadow: 0 8px 24px rgba(0, 0, 0, 0.25);
+  border: 1px solid rgba(255, 255, 255, 0.08); animation: ptFadeIn 180ms ease-out;
+}
+.portal-toast[data-tipo="erro"] { background: #450a0a; border-color: #b91c1c; }
+.portal-toast[data-tipo="ok"] { background: #064e3b; border-color: #10b981; }

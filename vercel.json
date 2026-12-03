@@ -221,7 +221,7 @@
       ]
     },
     {
-      "source": "/(documentos|pesquisa|proposta)/(.*)",
+      "source": "/(documentos|pesquisa|proposta|amigo|lider|inscricao)(.*)",
       "headers": [
         {
           "key": "Cache-Control",
@@ -308,6 +308,14 @@
     },
     {
       "source": "/proposta/:token",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/a/:codigo",
+      "destination": "/api/portal?a=:codigo"
+    },
+    {
+      "source": "/(amigo|amigo/acesso|lider|inscricao|primeiro-acesso)",
       "destination": "/index.html"
     }
   ]
