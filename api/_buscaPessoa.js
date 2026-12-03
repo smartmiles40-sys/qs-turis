@@ -40,6 +40,8 @@ const SELECT_BX = ['ID', 'NAME', 'SECOND_NAME', 'LAST_NAME', 'PHONE', 'EMAIL', '
 const limpa = (v) => String(v ?? '').replace(/\s+/g, ' ').trim();
 const soDigitos = (v) => String(v ?? '').replace(/\D/g, '');
 const data10 = (v) => (/^\d{4}-\d{2}-\d{2}/.test(String(v || '')) ? String(v).slice(0, 10) : '');
+/** 0465: minúsculas e sem acento — igual à coluna rel_clientes.nome_busca ("José" → "jose"). */
+export const semAcento = (v) => String(v ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
 const cpfFormatado = (c) => `${c.slice(0, 3)}.${c.slice(3, 6)}.${c.slice(6, 9)}-${c.slice(9)}`;
 
 /**
@@ -101,8 +103,8 @@ export function sugestaoDoBitrix(c) {
 async function buscarNoQs(t, { rest }) {
   const base = `rel_clientes?select=${COLS_QS}&mesclado_em_id=is.null&arquivado_em=is.null&limit=${MAX}`;
   if (t.tipo === 'nome') {
-    const palavras = t.valor.split(' ').filter((p) => p.length >= 2).slice(0, 4);
-    const filtro = palavras.map((p) => `nome.ilike.*${encodeURIComponent(p)}*`).join(',');
+    const palavras = semAcento(t.valor).split(' ').filter((p) => p.length >= 2).slice(0, 4);
+    const filtro = palavras.map((p) => `nome_busca.ilike.*${encodeURIComponent(p)}*`).join(',');
     return rest(`${base}&and=(${filtro})&order=nome.asc`);
   }
   const ors = [];

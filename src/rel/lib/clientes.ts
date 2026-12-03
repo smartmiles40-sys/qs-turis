@@ -9,6 +9,7 @@
 // -----------------------------------------------------------------------------
 import { supabase } from "@/lib/supabase";
 import { iniciaisDe } from "@/components/ui/nomeCliente";
+import { semAcento } from "@/lib/semAcento";
 
 export type Parentesco = "conjuge" | "filho" | "pai_mae" | "irmao" | "neto" | "amigo" | "outro";
 
@@ -173,7 +174,7 @@ export async function buscarClientes(termo: string, limite = 100): Promise<Clien
     const d = soDigitos(t);
     q = d.length >= 3 && d.length === t.replace(/[\s.\-/()+]/g, "").length
       ? q.or(`cpf.ilike.*${d}*,telefone.ilike.*${d}*`)
-      : q.or(`nome.ilike.*${t}*,email.ilike.*${t}*,passaporte.ilike.*${t.toUpperCase()}*`);
+      : q.or(`nome_busca.ilike.*${semAcento(t)}*,email.ilike.*${t}*,passaporte.ilike.*${t.toUpperCase()}*`);
   }
   const { data, error } = await q;
   if (error) throw error;

@@ -8,6 +8,7 @@
 import { supabase } from "@/lib/supabase";
 import type { Campanha, MapaVariaveis, PublicoRel } from "@/lib/qs/disparos";
 import type { EnvioExtra, KpisMkt, ModeloMkt, PrecosMkt } from "@/mkt/disparos/oficial";
+import { semAcento } from "@/lib/semAcento";
 
 export async function chamar<T>(corpo: Record<string, unknown>): Promise<T> {
   const { data: { session } } = await supabase.auth.getSession();
@@ -171,7 +172,7 @@ export async function buscarClientes(termo: string): Promise<{ id: string; nome:
   if (t.length < 2) return [];
   const d = t.replace(/\D/g, "");
   let q = supabase.from("rel_clientes").select("id, nome, telefone").is("mesclado_em_id", null).is("arquivado_em", null).limit(20);
-  q = d.length >= 4 ? q.ilike("telefone", `%${d.slice(-8)}%`) : q.ilike("nome", `%${t}%`);
+  q = d.length >= 4 ? q.ilike("telefone", `%${d.slice(-8)}%`) : q.ilike("nome_busca", `%${semAcento(t)}%`);
   const { data } = await q;
   return (data ?? []) as { id: string; nome: string; telefone: string | null }[];
 }

@@ -27,6 +27,7 @@ import { useQsAuth } from "@/contexts/QsAuthContext";
 import { authHeaders } from "@/lib/qs/waInbox";
 import PrimeiroContatoCard from "./PrimeiroContatoCard";
 import SaudeIntegracoes from "./SaudeIntegracoes";
+import { semAcento } from "@/lib/semAcento";
 
 // ── Tipos ───────────────────────────────────────────────────────────────────
 
@@ -276,8 +277,8 @@ export default function PipelineIAPage({ onOpenLead }: { onOpenLead?: (leadId: s
       try {
         const digitos = termo.replace(/\D/g, "");
         const filtro = digitos.length >= 4
-          ? `full_name.ilike.%${termo}%,phone.ilike.%${digitos}%`
-          : `full_name.ilike.%${termo}%`;
+          ? `full_name_busca.ilike.%${semAcento(termo)}%,phone.ilike.%${digitos}%`
+          : `full_name_busca.ilike.%${semAcento(termo)}%`;
         const { data } = await supabase
           .from("qs_leads")
           .select("id, full_name, phone, segment")
