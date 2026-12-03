@@ -11,6 +11,7 @@ import {
   semMigration,
   type ContextoComercial, type LinhaPessoa, type ParcelaReal, type ResumoSetores,
 } from "./visaoCruzadaRegras";
+import type { JornadaComercial, MensagemComercial } from "./jornadaRegras";
 
 async function rpc<T>(nome: string, args: Record<string, unknown>): Promise<T | null> {
   try {
@@ -40,3 +41,33 @@ export const linhaDoTempoDaPessoa = (clienteId: string, limite = 200) =>
 
 /** Parcelas reais do plano do negócio. null = RPC ausente → o cartão usa o caminho antigo. */
 export const parcelasDoNegocio = (negocioId: string) => rpc<ParcelaReal[]>("negocio_parcelas", { p_negocio: negocioId });
+
+// ── 0460: "O que o Comercial sabe" (o processo é um só) ─────────────────────
+// Mesma regra: sem a 0460 a pessoa_contexto_comercial antiga continua servindo
+// (os campos novos só não vêm) e as duas novas devolvem null (o bloco cai na da pessoa / some).
+
+/** Tudo o que o SDR e o closer anotaram, pela ficha da pessoa (inclui compras em que ela foi acompanhante). */
+export const jornadaDaPessoa = (clienteId: string) => rpc<JornadaComercial>("pessoa_contexto_comercial", { p_cliente: clienteId });
+
+/** O lead da venda DESTA viagem primeiro, depois o resto da pessoa. */
+export const jornadaDaViagem = (viagemId: string) => rpc<JornadaComercial>("viagem_contexto_comercial", { p_viagem: viagemId });
+
+/**
+ * O e-mail que o SDR (ou a IA) anotou na ficha SPIN — completa quem comprou no
+ * Subir venda quando o lead veio sem e-mail (dado digitado 1x). null = nada/sem acesso.
+ */
+export async function emailDaFichaSpin(leadId: string | null | undefined): Promise<string | null> {
+  if (!leadId) return null;
+  try {
+    const { data, error } = await supabase.from("ia_atend_ficha_lead").select("ficha").eq("lead_id", leadId).maybeSingle();
+    if (error || !data) return null;
+    const e = String((data.ficha as Record<string, unknown> | null)?.email ?? "").trim().toLowerCase();
+    return /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(e) ? e : null;
+  } catch {
+    return null;
+  }
+}
+
+/** As últimas mensagens do WhatsApp/Direct do lead com o Comercial (só leitura). */
+export const conversaDoComercial = (leadId: string, limite = 80) =>
+  rpc<MensagemComercial[]>("comercial_conversa", { p_lead: leadId, p_limite: limite });

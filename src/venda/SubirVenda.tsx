@@ -40,6 +40,7 @@
 // Análise pós-venda (0230): ver src/venda/analise.ts e docs/ANALISE-POS-VENDA.md.
 // -----------------------------------------------------------------------------
 import { espelharVendaLigadaNoBitrix } from "@/venda/apiExtra";
+import { emailDaFichaSpin } from "@/clientes/visaoCruzada";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Stepper } from "@/components/ui";
 import { Aviso, Botao, Campo, Entrada, Etiqueta, Modal } from "@/rel/ui";
@@ -267,6 +268,10 @@ export default function SubirVenda({ origem, aberto, onFechar, onSalvo, negocio,
       // Ficha única de quem comprou: a da venda gravada → a ligada ao lead → a do cliente aberto.
       const ficha = await fichaDoComprador({ clienteId: venda?.cliente_id ?? cliente?.id ?? null, leadId: negocio?.lead_id ?? null });
       let pessoaFinal = completarPessoa(base, ficha);
+      // 03/12 ("o processo é um só"): lead sem e-mail → o e-mail que o SDR anotou na ficha SPIN (só o vazio).
+      if (ehCloser && !String(pessoaFinal.email ?? "").trim()) {
+        pessoaFinal = completarPessoa(pessoaFinal, { email: await emailDaFichaSpin(negocio!.lead_id) });
+      }
       // Contrato enviado: completa quem comprou (só o vazio).
       const doContrato = contrato?.pessoas ?? [];
       const compContrato = doContrato.find((x) => x.comprador);
