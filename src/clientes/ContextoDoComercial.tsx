@@ -172,13 +172,13 @@ function LeadDoComercial({ l, aberto, mostrarOrigem }: { l: LeadJornada; aberto:
   const doCloser = linhasDoCloser(ng, nomeTipo);
   const prefs = linhasPreferencias(ng?.preferencias);
   const venda = ng?.venda ?? null;
-  const sdr: { rotulo: string; valor: ReactNode }[] = [
+  const sdr = ([
     temp ? { rotulo: "Temperatura", valor: <b style={{ color: COR_TEMP[temp] ?? tx.forte }}>{temp}</b> } : null,
     l.interesse ? { rotulo: "Interesse", valor: l.interesse } : null,
     l.cidade ? { rotulo: "Cidade", valor: l.cidade } : null,
     l.instagram ? { rotulo: "Instagram", valor: l.instagram.startsWith("@") ? l.instagram : `@${l.instagram}` } : null,
     ...spin.filter((s) => s.rotulo !== "Temperatura" || !temp),
-  ].filter((x): x is { rotulo: string; valor: ReactNode } => !!x);
+  ] as ({ rotulo: string; valor: ReactNode } | null)[]).filter((x): x is { rotulo: string; valor: ReactNode } => !!x);
   const temConversa = (l.conversa?.wa ?? 0) + (l.conversa?.ig ?? 0) > 0;
 
   return (
