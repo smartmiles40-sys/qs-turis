@@ -120,6 +120,10 @@ async function rpc<T = unknown>(nome: string, args: Record<string, unknown>): Pr
 
 /** Salva campos do passageiro; os PESSOAIS vão pra todas as reservas da pessoa. */
 export const atualizarPassageiro = (id: string, patch: Partial<PassageiroRow>) => rpc("exp_atualizar_passageiro", { p_id: id, p_patch: patch });
+/** Aéreo próprio é da RESERVA (não propaga) e fica fora do exp_atualizar_passageiro: grava direto. */
+export async function salvarAereoProprio(id: string, valor: boolean) {
+  erroOuDados(await supabase.from("passageiros").update({ aereo_proprio: valor }).eq("id", id));
+}
 export const adicionarExistente = (expId: string, refId: string) => rpc<string>("exp_adicionar_existente", { p_expedicao: expId, p_ref: refId });
 export const importarPassageiros = (expId: string, linhas: unknown[]) =>
   rpc<{ inseridos: number; ignorados: number }>("exp_importar_passageiros", { p_expedicao: expId, p_linhas: linhas });
@@ -127,6 +131,8 @@ export const moverPassageiro = (paxId: string, novaExp: string) => rpc("exp_move
 export const removerPassageiro = (paxId: string) => rpc<"apagado" | "avulso">("exp_remover_passageiro", { p_pax: paxId });
 export const gerarRequisitos = (expId: string) => rpc<number>("exp_gerar_requisitos", { p_expedicao: expId });
 export const espalharVacina = (cpf: string | null, cert: string | null) => rpc<number>("exp_espalhar_vacina", { p_cpf: cpf ?? "", p_cert: cert });
+/** Vacina universal (0456): espelha arquivo/status/validade do slot "Vacina" salvo nas outras linhas da pessoa (menos Dispensado). */
+export const propagarVacina = (reqId: string, campos: string[]) => campos.length ? rpc<number>("exp_propagar_vacina", { p_requisito: reqId, p_campos: campos }) : Promise.resolve(0);
 // G1/G2: usa as funções da aba Divisões (src/expedicoes/divisoes/dados.ts — migração 0169).
 export { ativarDivisao, removerDivisao, definirGrupoDoPax, souAdmin, usaDivisao } from "../divisoes/dados";
 

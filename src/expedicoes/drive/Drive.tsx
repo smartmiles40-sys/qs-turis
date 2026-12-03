@@ -16,6 +16,7 @@ import type { ArquivoRow } from "../lib/database";
 import { formatDate } from "../lib/utils";
 import { abrirArquivo, arquivoProtegido, baixarArquivo, enviarArquivo, excluirArquivo, formatarTamanho, linksEmLote, usadoNoPortal } from "./arquivos";
 import { IconeCategoria, IconeSvg } from "./icones";
+import { nomeExibicao, normalizarNomeExibicao, temNomeExibicao } from "./nomeExibicao";
 
 export interface PropsDrive {
   expedicaoId: string;
@@ -194,13 +195,15 @@ export default function Drive({ expedicaoId, passageiroId = null, somenteLeitura
                     <span>{a.categoria}</span>
                     {a.tamanho_bytes != null && <span>· {formatarTamanho(a.tamanho_bytes)}</span>}
                     <span>· {formatDate(a.created_at)}</span>
-                    {a.descricao && <Selo tom={protegido ? "aviso" : portal ? "lista" : "neutro"} titulo={protegido ?? (portal ? "Usado no portal do viajante (ExpedAmigo)" : undefined)}>{a.descricao}</Selo>}
+                    {temNomeExibicao(a) ? (
+                      <Selo tom="lista" titulo="Nome que o passageiro vê no portal (ExpedAmigo) — edite no lápis">No portal: {nomeExibicao(a)}</Selo>
+                    ) : a.descricao && <Selo tom={protegido ? "aviso" : portal ? "lista" : "neutro"} titulo={protegido ?? (portal ? "Usado no portal do viajante (ExpedAmigo)" : undefined)}>{a.descricao}</Selo>}
                   </div>
                 </div>
                 <div className="flex items-center gap-0.5 flex-shrink-0">
                   <BotaoIcone titulo={img ? "Ver" : "Abrir"} onClick={() => void abrir(a)} icone="olho" />
                   <BotaoIcone titulo="Baixar" onClick={() => void baixar(a)} icone="baixar" />
-                  {!soLer && <BotaoIcone titulo="Renomear / mover de pasta" onClick={() => setEditando(a)} icone="lapis" />}
+                  {!soLer && <BotaoIcone titulo={temNomeExibicao(a) ? "Renomear / nome no portal / mover" : "Renomear / mover de pasta"} onClick={() => setEditando(a)} icone="lapis" />}
                   {!soLer && (protegido ? (
                     <span title={protegido} className="px-1.5 py-1" style={{ color: "var(--ink3)" }}><IconeSvg nome="cadeado" /></span>
                   ) : (
@@ -240,12 +243,18 @@ function EditarArquivo({ arq, categorias, onFechar, onSalvo }: { arq: ArquivoRow
   const [salvando, setSalvando] = useState(false);
   const protegido = arquivoProtegido(arq);
   const opcoes = (categorias as readonly string[]).includes(arq.categoria) ? categorias : [arq.categoria, ...categorias];
+  // Voucher: nome que o passageiro vê no portal (descricao). Só nos Vouchers — nas outras
+  // pastas a descricao é marcador de sistema e não se mexe.
+  const editaExibicao = temNomeExibicao(arq);
+  const [exibicao, setExibicao] = useState((arq.descricao ?? "").trim());
 
   async function salvar() {
     const nome = `${base.trim()}${ext}`;
     if (!base.trim()) { avisar("O nome não pode ficar vazio", "erro"); return; }
     setSalvando(true);
-    const { error } = await supabase.from("arquivos").update({ nome, categoria }).eq("id", arq.id);
+    const patch: Record<string, unknown> = { nome, categoria };
+    if (editaExibicao) patch.descricao = normalizarNomeExibicao(exibicao);
+    const { error } = await supabase.from("arquivos").update(patch).eq("id", arq.id);
     setSalvando(false);
     if (error) { avisar(traduzirErro(error.message), "erro"); return; }
     avisar(categoria !== arq.categoria ? `Movido para ${categoria}` : "Nome atualizado");
@@ -253,12 +262,17 @@ function EditarArquivo({ arq, categorias, onFechar, onSalvo }: { arq: ArquivoRow
   }
 
   return (
-    <Modal aberto titulo="Renomear / mover arquivo" onFechar={onFechar} largura={460}
+    <Modal aberto titulo={editaExibicao ? "Renomear voucher / mover" : "Renomear / mover arquivo"} onFechar={onFechar} largura={460}
       rodape={<><Botao onClick={onFechar}>Cancelar</Botao><Botao variante="primario" disabled={salvando} onClick={() => void salvar()}>{salvando ? "Salvando…" : "Salvar"}</Botao></>}>
       <div className="space-y-3">
         <Campo rotulo="Nome do arquivo" dica={ext ? `A extensão ${ext} é mantida.` : undefined}>
           <Entrada value={base} onChange={(e) => setBase(e.target.value)} autoFocus onKeyDown={(e) => { if (e.key === "Enter") void salvar(); }} />
         </Campo>
+        {editaExibicao && (
+          <Campo rotulo="Nome no portal do passageiro" dica={`Em branco, o portal mostra o nome do arquivo (${base.trim() || arq.nome}${ext}).`}>
+            <Entrada value={exibicao} maxLength={200} placeholder="Ex.: Voucher do transfer em Cusco" onChange={(e) => setExibicao(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") void salvar(); }} />
+          </Campo>
+        )}
         <Campo rotulo="Pasta" dica={protegido ? "Arquivo de sistema: trocar a pasta pode tirá-lo do portal." : undefined}>
           <select className="rel-input" value={categoria} onChange={(e) => setCategoria(e.target.value as CategoriaArquivo)}>
             {opcoes.map((c) => <option key={c} value={c}>{c}</option>)}
