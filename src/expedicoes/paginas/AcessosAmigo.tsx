@@ -27,6 +27,8 @@ import AvisoModoValidacao from "../expedamigo/AvisoModoValidacao";
 
 const EVENTOS: { id: ExpedamigoAcessoRow["evento"]; rotulo: string; tom: Tom }[] = [
   { id: "primeiro_acesso", rotulo: "1º acesso", tom: "ok" },
+  // 25/11 no antigo (f77fa36): o formulário de inscrição preenchido também entra no registro
+  { id: "formulario_preenchido", rotulo: "Preencheu formulário", tom: "ok" },
   { id: "login", rotulo: "Login", tom: "lista" },
   { id: "viagem_aberta", rotulo: "Abriu viagem", tom: "aviso" },
   { id: "download_pdf", rotulo: "Baixou PDF", tom: "ok" },
@@ -71,7 +73,7 @@ export default function AcessosAmigo() {
   return (
     <div className="space-y-4">
       <header>
-        <h1 className="text-[20px] font-bold" style={{ color: "var(--ink)" }}>Acessos ao ExpedAmigo</h1>
+        <h1 className="text-[20px] font-bold" style={{ color: "var(--ink)" }}>Acessos ao Portal do Viajante</h1>
         <p className="text-[13px] mt-0.5" style={{ color: "var(--ink3)" }}>
           Registro de quem criou o acesso (1º acesso pelo link), entrou no portal, abriu uma viagem e baixou arquivos. Só CPF, evento e data/hora (sem IP/dispositivo).
         </p>

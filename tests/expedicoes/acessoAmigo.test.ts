@@ -14,16 +14,16 @@ const em = (dias: number) => new Date(AGORA.getTime() + dias * DIA).toISOString(
 
 test("mensagem: primeiro nome, expedição e link no lugar", () => {
   const m = montarMensagemOnboarding("Maria  da Silva", { nome: "Japão G1", tipo: "expedicao" }, "https://p.x/a/abcdefghjk");
-  assert.match(m, /^Oiii Maria! Que alegria ter você na Expedição Japão G1 💚/);
+  assert.match(m, /^Oii, Maria! Que alegria ter você com a gente na Expedição Japão G1 💚/);
   assert.ok(m.includes("👉 https://p.x/a/abcdefghjk"));
-  assert.ok(m.includes("próximos passos da sua expedição."));
+  assert.ok(m.includes("informações da sua expedição no *Portal do Viajante*"));
   assert.ok(!/\{[a-zçã_]+\}/.test(m), "nenhum {marcador} sobrando");
 });
 
 test("mensagem: pacote fala 'sua viagem' e 'viagem'", () => {
   const m = montarMensagemOnboarding("João", { nome: "Lisboa", tipo: "pacote" }, "L");
-  assert.ok(m.includes("na sua viagem Lisboa"));
-  assert.ok(m.includes("próximos passos da sua viagem."));
+  assert.ok(m.includes("na sua viagem Lisboa"), m);
+  assert.ok(m.includes("informações da sua viagem no *Portal do Viajante*"));
 });
 
 test("mensagem: sem viagem não quebra; modelo próprio substitui o padrão", () => {

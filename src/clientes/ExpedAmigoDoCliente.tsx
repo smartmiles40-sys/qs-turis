@@ -23,6 +23,7 @@ import AvisoModoValidacao from "@/expedicoes/expedamigo/AvisoModoValidacao";
 const EVENTO: Record<string, string> = {
   primeiro_acesso: "1º acesso", login: "Entrou no portal", viagem_aberta: "Abriu a viagem",
   download_pdf: "Baixou o PDF", download_voucher: "Baixou voucher",
+  formulario_preenchido: "Preencheu o formulário",
 };
 type Estado = { cpf: string; tem_senha: boolean; senha_provisoria: string | null; atualizado_em: string };
 type Acesso = { id: string; evento: string; expedicao_id: string | null; created_at: string };
