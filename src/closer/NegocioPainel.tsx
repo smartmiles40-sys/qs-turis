@@ -386,7 +386,7 @@ export default function NegocioPainel({ id, onVoltar, links }: { id: string; onV
               ) : (
                 <p className="text-[13px] mb-1" style={{ color: "var(--ink2)" }}>
                   Registre o que o cliente comprou (aéreo, pacote, expedição, seguro…), quem vai e como paga. Dá pra salvar em
-                  negociação; "Reservar vaga" já conta no Dashboard e "Consolidar venda" fecha tudo.
+                  negociação; lançar o Pix de entrada já reserva a vaga (e conta no Dashboard) e "Consolidar venda" fecha tudo.
                 </p>
               )}
               {preVenda ? (
@@ -402,7 +402,7 @@ export default function NegocioPainel({ id, onVoltar, links }: { id: string; onV
                 </p>
               ) : !consolidada && itensVenda.length ? (
                 <p className="text-[12.5px]" style={{ color: "var(--ink2)" }}>
-                  Em negociação: ainda não conta como venda. Clique em "Continuar registro" e use "Reservar vaga" ou "Consolidar venda".
+                  Em negociação: ainda não conta como venda. Lance o Pix de entrada (passo 1) — a vaga reserva sozinha — ou consolide direto.
                 </p>
               ) : null}
               {/* 0367: cancelar a venda de verdade (vaga volta, sai da comissão, Financeiro/Rel/Bitrix avisados). */}

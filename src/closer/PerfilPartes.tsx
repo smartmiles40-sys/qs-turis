@@ -97,7 +97,7 @@ export interface Passo { titulo: string; texto: string; estado: string; feito: b
 /**
  * 04/12 (Bruno): "eles olham pro card da venda e não sabem o que fazer". A sequência é UMA:
  *   1. Receber o Pix de entrada (expedição: já reserva a vaga) → 2. Enviar o contrato → 3. Consolidar.
- * Só o passo da vez tem botão principal; o 3 só libera depois do 1.
+ * Só o passo da vez tem botão principal. 04/12: consolidar também pode vir antes (Bruno: "não tem problema").
  */
 export function passosDoFechamento(p: {
   n: Negocio; vendaEstado: string | null; temEntrada: boolean;
@@ -110,7 +110,7 @@ export function passosDoFechamento(p: {
   const entrou = subiu || temEntrada || vendaEstado === "reservada" || !!n.pre_venda_em;
   return [
     {
-      titulo: "Receber o Pix de entrada", texto: "O que ele comprou + o valor e o dia do Pix. Na expedição, já segura a vaga.",
+      titulo: "Receber o Pix de entrada", texto: "O que ele comprou + o valor e o dia do Pix. Na expedição, lançar o Pix já reserva a vaga no Operacional.",
       estado: subiu ? "Feito" : entrou ? (vendaEstado === "reservada" ? "Vaga reservada" : "Entrada lançada") : "Pendente",
       feito: entrou, tom: entrou ? "ok" : undefined,
       botao: subiu ? undefined : { rotulo: entrou ? "Corrigir" : "Lançar o Pix de entrada", onClick: abrirEntrada, primario: !entrou },
@@ -124,8 +124,7 @@ export function passosDoFechamento(p: {
     {
       titulo: "Consolidar a venda", texto: "Como paga o resto e conferir o que falta. Manda pro Relacionamento e pro Financeiro.",
       estado: subiu ? "Consolidada" : "Pendente", feito: subiu, tom: subiu ? "ok" : undefined,
-      botao: entrou ? { rotulo: subiu ? "Corrigir a venda" : "Consolidar a venda", onClick: abrirConsolidar, primario: !subiu } : undefined,
-      alerta: entrou ? undefined : "Libera depois do Pix de entrada (passo 1).",
+      botao: { rotulo: subiu ? "Corrigir a venda" : "Consolidar a venda", onClick: abrirConsolidar, primario: !subiu },
     },
   ];
 }
@@ -148,7 +147,7 @@ export function PassoAPasso({ passos }: { passos: Passo[] }) {
       <div className="flex flex-wrap items-center justify-between gap-2 pb-3">
         <div>
           <h2 className="text-[12px] font-semibold uppercase tracking-wider" style={{ color: "var(--ink3)" }}>Como subir a venda</h2>
-          <p className="text-[13px]" style={{ color: "var(--ink3)" }}>3 passos, nesta ordem. Clique no botão em destaque — o que já está feito fica marcado sozinho.</p>
+          <p className="text-[13px]" style={{ color: "var(--ink3)" }}>3 passos. Clique no botão em destaque — o que já está feito fica marcado sozinho. Já tem tudo? Pode consolidar direto.</p>
         </div>
         <div className="flex items-center gap-2">
           <div className="w-[120px] h-1.5 rounded-full" style={{ background: "var(--card2)" }}>

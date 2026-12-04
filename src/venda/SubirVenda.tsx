@@ -492,7 +492,6 @@ export default function SubirVenda({ origem, aberto, onFechar, onSalvo, negocio,
     aeroportos: itens.filter((i) => precisaDeTrechos(i)).flatMap((i) => lerTrechos(i.dados).flatMap((t) => [t.origem_codigo, t.destino_codigo])),
   });
   const temExpedicaoNaVenda = itens.some((i) => i.tipo === "expedicao");
-  const rotuloReservar = temExpedicaoNaVenda ? "Reservar vaga" : "Reservar / marcar como venda";
 
   // ── 04/12: tela guiada — Pix de entrada / Consolidar ──
   /** A linha do Pix de entrada (a 1ª com essa forma), se já existe. */
@@ -903,7 +902,21 @@ export default function SubirVenda({ origem, aberto, onFechar, onSalvo, negocio,
     return b?.ok ? " O cartão do closer ligado foi atualizado no Bitrix." : ` Bitrix não atualizou agora${b?.mensagem ? ` (${b.mensagem})` : ""}; ele tenta de novo sozinho.`;
   }
 
-  async function executar(acao: Acao) {
+  async function executar(pedido: Acao) {
+    let acao: Acao = pedido;
+    // 04/12 (Bruno): "toda vez que colocarmos o pagamento do Pix, já deve reservar a vaga". Expedição
+    // ainda em negociação com o Pix de entrada lançado → o Salvar reserva sozinho. Se faltar algo
+    // pra reservar, salva assim mesmo e diz o que falta (não trava quem só quer guardar).
+    let semReserva: string | null = null;
+    if (acao === "salvar" && estado === "negociacao" && temExpedicaoNaVenda && entradaLancada) {
+      const e = conferir(2);
+      const f = e ? [e] : faltasParaReservar({
+        temExpedicao: true,
+        expedicaoEscolhida: itens.filter((i) => i.tipo === "expedicao").every((i) => !!i.dados.expedicao_id),
+        linhas, total,
+      });
+      if (f.length) semReserva = f[0]; else acao = "reservar";
+    }
     // 30/11: Salvar só confere o mínimo do banco; Reservar/Consolidar, tudo (e leva ao passo que falta).
     if (acao === "salvar") {
       const e = problemaMinimo();
@@ -973,12 +986,14 @@ A regra é subir a venda com a maior parte já emitida. Consolidar mesmo assim? 
       if (acao === "salvar" && ehCloser && !modeloNovo && estado === "negociacao" && !jaPreVenda) {
         await salvarItensDaVenda(negocio!.id, itensFinais());
         lsApagar(chaveLocal);
-        fim({ tom: problemasIata.length ? "aviso" : "ok", mensagem: `Venda salva (${brl(total)}), ainda em negociação: não ocupa vaga nem conta no Dashboard. Quando fechar, use "Reservar vaga" ou "Consolidar venda".${problemasIata.length ? ` Atenção: ${problemasIata.length} pendência(s) no aéreo (código IATA dos aeroportos).` : ""}` });
+        fim({ tom: problemasIata.length ? "aviso" : "ok", mensagem: `Venda salva (${brl(total)}), ainda em negociação: não ocupa vaga nem conta no Dashboard. Quando o Pix de entrada cair, lance-o: a vaga reserva sozinha. Ou use "Consolidar venda".${problemasIata.length ? ` Atenção: ${problemasIata.length} pendência(s) no aéreo (código IATA dos aeroportos).` : ""}` });
         return;
       }
 
       const eraNegociacao = estado === "negociacao";
-      const { r, aviso } = await gravarVenda(acao === "salvar" ? "salvar" : eraNegociacao ? "reservar" : "salvar");
+      const gravada = await gravarVenda(acao === "salvar" ? "salvar" : eraNegociacao ? "reservar" : "salvar");
+      const r = gravada.r;
+      const aviso = gravada.aviso + (semReserva ? ` A vaga ainda NÃO foi reservada: ${semReserva}` : "");
       idFinal = r.venda_id || idFinal;
 
       // ── Pré-venda (Dashboard + Bitrix "Em emissão"): ao reservar; NUNCA em venda consolidada ──
@@ -1160,17 +1175,11 @@ A regra é subir a venda com a maior parte já emitida. Consolidar mesmo assim? 
         {/* 30/11: Salvar / Reservar / Consolidar à vista em TODOS os passos. */}
         {!cancelada && !consolidada && (
           <Botao variante={estado === "negociacao" ? "fantasma" : "secundario"} onClick={() => void executar("salvar")} disabled={ocupado || carregando}
-            title={estado === "negociacao" ? "Guarda tudo; ainda não ocupa vaga nem conta como venda. Confere só o mínimo." : "Grava as mudanças"}>
+            title={estado === "negociacao" ? "Guarda tudo. Expedição com o Pix de entrada lançado já reserva a vaga." : "Grava as mudanças"}>
             {salvando === "salvar" ? "Salvando…" : "Salvar"}
           </Botao>
         )}
-        {/* 01/12 (Bruno): "Reservar vaga" só existe pra expedição. Pacote/outros vão direto pro Consolidar. */}
-        {!cancelada && estado === "negociacao" && temExpedicaoNaVenda && (
-          <Botao variante="secundario" onClick={() => void executar("reservar")} disabled={ocupado || analisando || carregando}
-            title="Segura a vaga na expedição (o Operacional vê como vaga reservada) e já conta o valor no Dashboard. Pede só quem vai, o valor de cada um e a entrada. Não consolida.">
-            {salvando === "reservar" ? "Reservando…" : rotuloReservar}
-          </Botao>
-        )}
+        {/* 04/12: o botão "Reservar vaga" saiu — o Pix de entrada lançado reserva a vaga ao salvar. */}
         {!cancelada && !consolidada && (
           <Botao variante="primario" onClick={() => void executar("consolidar")} disabled={ocupado || analisando || carregando}
             title="Só com tudo preenchido: pessoas com vínculo, itens, detalhes e pagamento que fecha com o total. Gera a viagem no Relacionamento e as contas no Financeiro.">
@@ -1600,7 +1609,7 @@ A regra é subir a venda com a maior parte já emitida. Consolidar mesmo assim? 
             <BlocosDaVenda vendaId={vendaId} />
             <div className="rel-card p-3 text-[12.5px] space-y-1" style={{ color: "var(--ink2)" }}>
               <p><b>Salvar</b>: guarda tudo{estado === "negociacao" ? " — ainda não ocupa vaga nem conta como venda" : ""}.</p>
-              {estado === "negociacao" && temExpedicaoNaVenda && <p><b>Reservar vaga</b> (só expedição): segura a vaga — o Operacional vê como vaga reservada —{ehCloser ? " e o valor já entra no Dashboard (Bitrix em Em emissão)" : ""}. Pede só quem vai, o valor de cada um e a entrada. Não consolida e não expira.</p>}
+              {estado === "negociacao" && temExpedicaoNaVenda && <p><b>Pix de entrada</b> (expedição): lançou o Pix e salvou, a vaga fica reservada — o Operacional vê como vaga reservada —{ehCloser ? " e o valor já entra no Dashboard (Bitrix em Em emissão)" : ""}.</p>}
               {!consolidada && <p><b>Consolidar venda</b>: só com tudo preenchido (pessoas com vínculo, itens, detalhes e pagamento que fecha com o total). Gera a viagem no Relacionamento e as contas no Financeiro.</p>}
               {consolidada && <p><b>Salvar e atualizar Financeiro/Rel</b>: grava o que mudou (inclusive quem entrou ou saiu) e refaz a viagem e as contas a receber.</p>}
             </div>
