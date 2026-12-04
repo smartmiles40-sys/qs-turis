@@ -283,6 +283,18 @@ export interface PaxJson {
   vinculo_de_chave?: string | null;
 }
 
+/**
+ * 04/12 (0496): tipo de quarto é obrigatório em cada pessoa da EXPEDIÇÃO — é ele que
+ * monta o rooming do Operacional. Devolve a mensagem da 1ª pessoa sem quarto (ou null).
+ * O banco confere de novo ao reservar ('quarto-obrigatorio:<nome>').
+ */
+export function faltaQuarto(vs: Pick<Viajante, "comprador" | "nome" | "quarto_desejado">[], nomeComprador: string): string | null {
+  const sem = vs.find((v) => !String(v.quarto_desejado ?? "").trim());
+  if (!sem) return null;
+  const nome = ((sem.comprador ? nomeComprador : sem.nome) || "").trim();
+  return `Escolha o tipo de quarto${nome ? ` de ${nome}` : ""} (Duplo, Twin, Triplo, Single ou Compartilhado) — é ele que monta o rooming do Operacional.`;
+}
+
 /** Viajantes da tela → json do item (guarda tudo: reabrir o rascunho não perde nada). */
 export function viajantesParaJson(vs: Viajante[], nomeComprador: string): PaxJson[] {
   const vazio = (s: string) => (s.trim() ? s.trim() : null);

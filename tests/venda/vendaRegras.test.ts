@@ -2,7 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  completarPessoa, menorDeIdade, pagamentoDaVenda, pessoaVazia, precoTabela, restaurarViajantes, sugerirValor,
+  completarPessoa, faltaQuarto, menorDeIdade, pagamentoDaVenda, pessoaVazia, precoTabela, restaurarViajantes, sugerirValor,
   trocarAereo, trocarCondicao, condicaoDe, temPreco, lerCondicao, valorAjustado, viajanteVazio, viajantesParaJson, type PaxLinha, type Viajante,
 } from "../../src/venda/vendaRegras.ts";
 
@@ -199,4 +199,13 @@ test("01/12 (0439): 3 preços da expedição — padrão, fechamento em call, se
   assert.equal(lerCondicao("especial", true), "especial");
   assert.equal(lerCondicao(null, false), "sem_aereo");
   assert.equal(viajantesParaJson([call], "Ana")[0].condicao, "especial");
+});
+
+test("0496: tipo de quarto obrigatório em cada pessoa da expedição (alimenta o rooming)", () => {
+  const titular = { ...viajanteVazio(true), quarto_desejado: "Duplo (casal)" };
+  const junto = { ...viajanteVazio(false, "Beto Souza"), quarto_desejado: "" };
+  assert.equal(faltaQuarto([titular], "Ana"), null);
+  assert.match(faltaQuarto([titular, junto], "Ana") ?? "", /tipo de quarto de Beto Souza/);
+  assert.match(faltaQuarto([{ ...titular, quarto_desejado: "  " }], "Ana Lima") ?? "", /de Ana Lima/);
+  assert.equal(faltaQuarto([], "Ana"), null);
 });

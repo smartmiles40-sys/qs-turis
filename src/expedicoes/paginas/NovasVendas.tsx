@@ -137,7 +137,7 @@ export default function NovasVendas() {
 
       {!itens ? <Carregando texto="Carregando a fila…" /> : filtrados.length === 0 ? (
         itens.length === 0
-          ? !indisponivel && <div className="rel-card"><Vazio titulo="Nenhuma venda nova por enquanto" texto="Quando a sincronização do Bitrix trouxer alguém novo pra uma expedição, a pessoa aparece aqui. 🎉" /></div>
+          ? !indisponivel && <div className="rel-card"><Vazio titulo="Nenhuma venda nova por enquanto" texto="Quando a sincronização do Bitrix ou uma venda do QS (vaga reservada) trouxer alguém novo pra uma expedição, a pessoa aparece aqui. 🎉" /></div>
           : <div className="rel-card py-10 text-center text-[13px]" style={{ color: "var(--ink3)" }}>Nada encontrado para o filtro/busca.</div>
       ) : (
         <section className="rel-card overflow-hidden">
@@ -147,7 +147,7 @@ export default function NovasVendas() {
                 <button onClick={() => abrir(r)} className="flex-1 min-w-[200px] text-left rel-linha" title="Abrir o passageiro na expedição">
                   <span className="block text-[13.5px] font-semibold" style={{ color: "var(--ink)" }}>{r.nome}</span>
                   <span className="block text-[11.5px]" style={{ color: "var(--ink3)" }}>
-                    {[r.cpf, r.telefone, r.bitrix_deal_id ? `negócio ${r.bitrix_deal_id}` : null].filter(Boolean).join(" · ") || "—"}
+                    {[r.venda_id ? "venda do QS" : null, r.cpf, r.telefone, r.bitrix_deal_id ? `negócio ${r.bitrix_deal_id}` : null].filter(Boolean).join(" · ") || "—"}
                   </span>
                 </button>
                 <button onClick={() => ir(r.expedicao_tipo === "pacote" ? "pacotes" : "expedicoes", `${r.expedicao_id}/passageiros`)}

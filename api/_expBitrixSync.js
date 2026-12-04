@@ -23,6 +23,8 @@
 //        expedição e vai pra fila Novas vendas (fix b1c8258; os requisitos nascem
 //        pelo trigger do banco, que dispara em UPDATE OF expedicao_id);
 //      - senão → só preenche o que está vazio (nunca muda de expedição);
+//   a2) 04/12 (0496): pelo negócio da pessoa numa VENDA DO QS (qs_venda_pessoas / lead do
+//      cartão → passageiro da venda) — a venda criou antes; só atualiza (grava o negócio);
 //   b) dentro da expedição: CPF → contato do Bitrix → nome + nascimento → só preenche o vazio;
 //   c) nada casou → passageiro NOVO (status Confirmado) com nova_venda = true.
 //   Deal sem contato, ou contato sem nome e sem CPF → PULA (fix 513705e: no QS o
@@ -180,6 +182,24 @@ export function decidirCasamento(d, { expedicaoId, porDeal = null, lista = [], c
 }
 
 /**
+ * 04/12 (0496): negócio do Bitrix → passageiro que a VENDA DO QS criou (rpc
+ * exp_pax_dos_deals_da_venda). Um negócio pode ter mais de uma linha (comprador com 2
+ * expedições na venda): vale a desta expedição; senão a primeira. Só entra negócio que
+ * ainda não casou por bitrix_deal_id. Puro (testado em tests/expedicoes/novasVendas.test.ts).
+ * @returns Map deal → passageiro_id
+ */
+export function paxDaVendaPorDeal(ligacoes, expedicaoId, jaCasados = new Set()) {
+  const out = new Map();
+  for (const l of ligacoes || []) {
+    const deal = String(l?.deal ?? '').trim();
+    if (!deal || !l?.passageiro_id || jaCasados.has(deal)) continue;
+    const atual = out.get(deal);
+    if (!atual || (atual.expedicao_id !== expedicaoId && l.expedicao_id === expedicaoId)) out.set(deal, l);
+  }
+  return new Map([...out].map(([d, l]) => [d, l.passageiro_id]));
+}
+
+/**
  * A coluna é dividida? Pela etapa própria (bitrix_stage_id): só se OUTRA expedição
  * ativa usa a mesma etapa. Pela coluna/funil/maioria (como o botão sempre fez): se
  * algum negócio dela já é passageiro de outra expedição.
@@ -282,6 +302,26 @@ export async function sincronizarExpedicao(exp, { gravar, permitirMaioria = fals
     const lote = (await rest(`passageiros?select=${COLS}&bitrix_deal_id=in.(${ids.slice(i, i + 100).map(enc).join(',')})`)) || [];
     for (const p of lote) if (!porDeal.has(String(p.bitrix_deal_id))) porDeal.set(String(p.bitrix_deal_id), p);
   }
+  // 2b) 0496: quem a VENDA DO QS já criou (o passageiro ainda sem o nº do negócio) — casa
+  // pelo negócio da pessoa na venda / do lead do cartão e só ATUALIZA (preenche o negócio).
+  // Sem a 0496 aplicada a rpc falha e segue como antes (CPF / contato / nome+nascimento).
+  const semDeal = ids.filter((id) => !porDeal.has(id));
+  if (semDeal.length) {
+    try {
+      const lig = [];
+      for (let i = 0; i < semDeal.length; i += 200) {
+        lig.push(...((await rest('rpc/exp_pax_dos_deals_da_venda', { method: 'POST', body: { p_deals: semDeal.slice(i, i + 200) } })) || []));
+      }
+      const mapa = paxDaVendaPorDeal(lig, exp.id, new Set(porDeal.keys()));
+      const pids = [...new Set(mapa.values())];
+      const porId = new Map();
+      for (let i = 0; i < pids.length; i += 100) {
+        const lote = (await rest(`passageiros?select=${COLS}&id=in.(${pids.slice(i, i + 100).map(enc).join(',')})`)) || [];
+        for (const p of lote) porId.set(p.id, p);
+      }
+      for (const [deal, pid] of mapa) if (porId.has(pid)) porDeal.set(deal, porId.get(pid));
+    } catch { /* 0496 ainda não aplicada */ }
+  }
   const lista = (await rest(`passageiros?select=${COLS}&expedicao_id=eq.${exp.id}`)) || [];
   let outrasComMesmaEtapa = 0;
   if (coluna.origem === 'etapa') {
@@ -340,7 +380,12 @@ export async function sincronizarExpedicao(exp, { gravar, permitirMaioria = fals
         } catch (e) {
           // Corrida (alguém criou ao mesmo tempo) ou CPF repetido: re-acha e só preenche o vazio.
           const conflito = (await rest(`passageiros?select=${COLS}&bitrix_deal_id=eq.${enc(dealId)}&limit=1`))?.[0]
-            || acharNaLista(d, (await rest(`passageiros?select=${COLS}&expedicao_id=eq.${exp.id}`)) || []);
+            || acharNaLista(d, (await rest(`passageiros?select=${COLS}&expedicao_id=eq.${exp.id}`)) || [])
+            // 0496: a trava do banco (ab_pax_sem_duplicar_venda) recusou — é o passageiro da venda do QS.
+            || await (async () => {
+              const pid = paxDaVendaPorDeal(await rest('rpc/exp_pax_dos_deals_da_venda', { method: 'POST', body: { p_deals: [dealId] } }).catch(() => []), exp.id).get(dealId);
+              return pid ? (await rest(`passageiros?select=${COLS}&id=eq.${pid}&limit=1`))?.[0] : null;
+            })();
           if (!conflito) throw e;
           const patch = patchVazios(d, conflito);
           if (Object.keys(patch).length) await rest(`passageiros?id=eq.${conflito.id}`, { method: 'PATCH', body: patch, prefer: 'return=minimal' });
