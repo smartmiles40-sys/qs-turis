@@ -1,0 +1,66 @@
+/* Quadro por destino (04/12) — colunas estilo Kanban do Bitrix, 1 por destino, só do ano escolhido.
+   Só tokens do tema (tokens.css), então o modo escuro vem junto. */
+
+.qd { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.qd-topo { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+
+/* Pílulas de ano */
+.qd-anos { display: flex; gap: 6px; flex-wrap: wrap; }
+.qd-ano { min-height: 36px; min-width: 64px; padding: 0 14px; border-radius: 999px; border: 1px solid var(--border); background: var(--surface);
+  color: var(--muted); font: 700 14px var(--font-sans); cursor: pointer; font-variant-numeric: tabular-nums; }
+.qd-ano:hover { background: var(--surface-2); color: var(--text); }
+.qd-ano--on, .qd-ano--on:hover { background: var(--text); border-color: var(--text); color: var(--surface); }
+.qd-ano:focus-visible { outline: 2px solid var(--text); outline-offset: 2px; }
+.qd-canc { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--muted); cursor: pointer; }
+
+/* Colunas lado a lado, rolagem horizontal */
+.qd-board { display: flex; gap: 12px; overflow-x: auto; align-items: flex-start; padding-bottom: 8px;
+  scroll-snap-type: x proximity; -webkit-overflow-scrolling: touch; }
+.qd-col { flex: 0 0 272px; background: var(--surface-2); border: 1px solid var(--border); border-radius: 14px;
+  display: flex; flex-direction: column; scroll-snap-align: start; min-width: 0; }
+.qd-col__h { padding: 12px 14px 10px; border-bottom: 1px solid var(--border); display: flex; flex-direction: column; gap: 6px;
+  border-top: 3px solid #B45309; border-radius: 14px 14px 0 0; }
+.qd-col__t { font-size: 15px; font-weight: 700; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.qd-col__res { font-size: 12.5px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.qd-col__res b { color: var(--text); }
+.qd-col__barra { background: var(--surface); height: 5px; }
+.qd-col__l { list-style: none; margin: 0; padding: 10px; display: flex; flex-direction: column; gap: 8px;
+  max-height: calc(100vh - 330px); min-height: 40px; overflow-y: auto; overscroll-behavior: contain; }
+.qd-col__nova { margin: 0 10px 10px; min-height: 36px; border-radius: 10px; border: 1px dashed var(--border-strong); background: transparent;
+  color: var(--muted); font: 600 13px var(--font-sans); cursor: pointer; }
+.qd-col__nova:hover { background: var(--surface); color: var(--text); }
+.qd-novo-destino { flex: 0 0 200px; min-height: 96px; border-radius: 14px; border: 1px dashed var(--border-strong); background: transparent;
+  color: var(--muted); font: 600 14px var(--font-sans); cursor: pointer; display: flex; align-items: center; justify-content: center; gap: 6px; }
+.qd-novo-destino:hover { background: var(--surface-2); color: var(--text); }
+.qd-col__nova:focus-visible, .qd-novo-destino:focus-visible { outline: 2px solid var(--text); outline-offset: 2px; }
+.qd-vazio { flex: 1 0 260px; padding: 28px 16px; text-align: center; font-size: 14px; color: var(--muted);
+  background: var(--surface); border: 1px solid var(--border); border-radius: 14px; }
+
+/* Cartão da turma */
+.qd-card { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 10px 12px; cursor: pointer;
+  display: flex; flex-direction: column; gap: 5px; transition: box-shadow .15s ease; }
+.qd-card:hover { box-shadow: 0 4px 14px rgba(0, 0, 0, .08); }
+.qd-card:focus-visible { outline: 2px solid var(--text); outline-offset: 2px; }
+.qd-card--prox { box-shadow: 0 0 0 2px #B45309; }
+.qd-card--fim { opacity: .72; }
+.qd-card__l1 { display: flex; align-items: center; gap: 6px; min-height: 28px; }
+.qd-card__rot { font-size: 14.5px; font-weight: 700; color: var(--text); flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.qd-card__mes { font-weight: 600; color: var(--muted); }
+.qd-card__menu { margin-left: auto; display: inline-flex; }
+.qd-card__base { font-size: 12px; color: var(--subtle); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: -3px; }
+.qd-card__datas { font-size: 12px; color: var(--muted); display: flex; gap: 8px; align-items: center; font-variant-numeric: tabular-nums; }
+.qd-card__prox { font-weight: 700; color: #B45309; }
+.qd-card__oc { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 12.5px; color: var(--muted);
+  font-variant-numeric: tabular-nums; }
+.qd-card__oc b { color: var(--text); }
+.qd-fase { font-size: 11.5px; font-weight: 700; border-radius: 999px; padding: 2px 8px; white-space: nowrap; }
+.qd-novas { flex: none; min-width: 22px; height: 22px; padding: 0 6px; border-radius: 999px; background: #EA580C; color: #fff;
+  font-size: 12px; font-weight: 700; display: inline-flex; align-items: center; justify-content: center; font-variant-numeric: tabular-nums; }
+
+/* Celular: colunas quase da largura da tela, rolando pro lado */
+@media (max-width: 760px) {
+  .qd-col { flex-basis: 84vw; }
+  .qd-novo-destino { flex-basis: 60vw; }
+  .qd-col__l { max-height: 60vh; }
+}
+@media (prefers-reduced-motion: reduce) { .qd-card { transition: none; } }

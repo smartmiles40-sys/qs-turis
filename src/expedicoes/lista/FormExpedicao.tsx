@@ -12,6 +12,22 @@ import { REQUISITOS_POR_DESTINO } from "../lib/prontidao/requisitos-destino";
 import { construirChecklistPadrao } from "../lib/processos/template";
 import { aplicarModelo, modeloNoBanco } from "../checklist/modeloDados";
 import type { ExpedicaoRow, PapelUsuario } from "../lib/database";
+import { dataSP } from "../lib/fase.ts";
+import { anoDe, anoInicialDoForm, anosParaEscolher, erroAnoEmbarque, limitesDoAno } from "../lib/anoExpedicao.ts";
+
+const anoDeHoje = () => Number(dataSP(new Date()).slice(0, 4));
+
+/** 04/12 (Bruno): "na hora de criar uma expedição tem que falar o ano". Primeiro campo do formulário. */
+function CampoAno({ valor, opcoes, onMudar }: { valor: number | null; opcoes: number[]; onMudar: (a: number | null) => void }) {
+  return (
+    <Campo rotulo="Ano da expedição" dica="O ano em que o grupo embarca. É por ele que a expedição aparece no filtro (2026, 2027, 2028…).">
+      <select className="rel-input" value={valor ?? ""} required onChange={(e) => onMudar(e.target.value ? Number(e.target.value) : null)}>
+        <option value="">— escolha o ano —</option>
+        {opcoes.map((a) => <option key={a} value={a}>{a}</option>)}
+      </select>
+    </Campo>
+  );
+}
 
 const DESTINOS = Object.keys(REQUISITOS_POR_DESTINO);
 
@@ -33,8 +49,12 @@ export async function salvarCampoExpedicao(id: string, campo: string, valor: unk
   if (campo === "status" && valor === "Concluída") await aoConcluir(id);
 }
 
-export function NovaExpedicao({ aberta, tipo, onFechar, onCriada }: {
+export function NovaExpedicao({ aberta, tipo, onFechar, onCriada, destinoInicial, anoInicial }: {
   aberta: boolean; tipo: "expedicao" | "pacote"; onFechar: () => void; onCriada: (id: string) => void;
+  /** 04/12: "+ Nova turma" da coluna do quadro Por destino já traz o destino… */
+  destinoInicial?: string;
+  /** …e o ano escolhido no filtro. */
+  anoInicial?: number;
 }) {
   const { usuarios, avisar } = useExp();
   const r = rotulosDoTipo(tipo);
@@ -43,15 +63,25 @@ export function NovaExpedicao({ aberta, tipo, onFechar, onCriada }: {
   const [erro, setErro] = useState<string | null>(null);
   const [salvando, setSalvando] = useState(false);
   const [sufixo] = useState(() => Math.random().toString(36).slice(2, 6).toUpperCase());
-  useEffect(() => { if (aberta) { setF(vazio); setErro(null); } }, [aberta]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Ano da expedição (só expedição; pacote é sob medida e não tem turma por ano).
+  const pedeAno = tipo === "expedicao";
+  const [ano, setAno] = useState<number | null>(null);
+  useEffect(() => {
+    if (!aberta) return;
+    setF({ ...vazio, destino: destinoInicial ?? "" }); setErro(null);
+    setAno(anoInicialDoForm(anoDeHoje(), anoInicial));
+  }, [aberta]); // eslint-disable-line react-hooks/exhaustive-deps
+  const erroAno = pedeAno && f.data_embarque ? erroAnoEmbarque(ano, f.data_embarque) : null;
 
   const base = f.destino && f.data_embarque ? generateExpedicaoCodigo(f.destino, f.data_embarque) : "";
   const codigo = tipo === "pacote" ? (base ? `PAC-${base}-${sufixo}` : "") : base;
 
   const criar = async () => {
+    if (pedeAno && !ano) return setErro("Escolha o ano da expedição.");
     if (f.nome.trim().length < 3) return setErro("Nome: mínimo 3 caracteres.");
     if (f.destino.trim().length < 2) return setErro("Informe o destino.");
     if (!f.data_embarque || !f.data_retorno) return setErro("Informe embarque e retorno.");
+    if (pedeAno) { const e = erroAnoEmbarque(ano, f.data_embarque); if (e) return setErro(e); }
     if (f.data_retorno < f.data_embarque) return setErro("O retorno não pode ser antes do embarque.");
     const pax = Number(f.pax);
     if (!Number.isInteger(pax) || pax < 1) return setErro("Pax planejados: mínimo 1.");
@@ -94,15 +124,19 @@ export function NovaExpedicao({ aberta, tipo, onFechar, onCriada }: {
     <Gaveta aberta={aberta} titulo={r.novo} subtitulo={codigo ? <span className="font-mono">{tipo === "pacote" ? codigo.replace(sufixo, "••••") : codigo}</span> : undefined}
       onFechar={onFechar} rodape={<><Botao onClick={onFechar}>Cancelar</Botao><Botao variante="primario" disabled={salvando} onClick={criar}>{salvando ? "Criando…" : "Criar"}</Botao></>}>
       <div className="space-y-3.5">
-        <Campo rotulo="Nome"><Entrada value={f.nome} onChange={(e) => setF({ ...f, nome: e.target.value })} placeholder="Ex.: Peru Sagrado — Agosto" /></Campo>
+        {pedeAno && <CampoAno valor={ano} opcoes={anosParaEscolher(anoDeHoje())} onMudar={setAno} />}
+        <Campo rotulo="Nome"><Entrada value={f.nome} onChange={(e) => setF({ ...f, nome: e.target.value })} placeholder={pedeAno && ano ? `Ex.: Turquia & Grécia G1 - ${ano} (Junho)` : "Ex.: Peru Sagrado — Agosto"} /></Campo>
         <Campo rotulo="Destino" dica="Cadastrados aparecem como sugestão (com condicionais próprias); outros destinos caem nos requisitos internacionais padrão.">
           <Entrada list="exp-destinos" value={f.destino} onChange={(e) => setF({ ...f, destino: e.target.value })} />
           <datalist id="exp-destinos">{DESTINOS.map((d) => <option key={d} value={d} />)}</datalist>
         </Campo>
         <div className="grid grid-cols-2 gap-3">
-          <Campo rotulo="Embarque"><Entrada type="date" value={f.data_embarque} onChange={(e) => setF({ ...f, data_embarque: e.target.value })} /></Campo>
-          <Campo rotulo="Retorno"><Entrada type="date" value={f.data_retorno} onChange={(e) => setF({ ...f, data_retorno: e.target.value })} /></Campo>
+          <Campo rotulo={pedeAno && ano ? `Embarque (em ${ano})` : "Embarque"}>
+            <Entrada type="date" value={f.data_embarque} {...(pedeAno ? limitesDoAno(ano) : {})} onChange={(e) => setF({ ...f, data_embarque: e.target.value })} />
+          </Campo>
+          <Campo rotulo="Retorno"><Entrada type="date" value={f.data_retorno} min={f.data_embarque || undefined} onChange={(e) => setF({ ...f, data_retorno: e.target.value })} /></Campo>
         </div>
+        {erroAno && <p className="text-[12.5px]" style={{ color: "var(--err-ink)", marginTop: 6 }}>{erroAno}</p>}
         <SelectResponsaveis op={f.op} com={f.com} onOp={(v) => setF({ ...f, op: v })} onCom={(v) => setF({ ...f, com: v })} />
         <Campo rotulo="Pax planejados"><Entrada type="number" min={1} value={f.pax} onChange={(e) => setF({ ...f, pax: e.target.value })} /></Campo>
         <p className="text-[12.5px]" style={{ color: "var(--ink3)" }}>
@@ -151,14 +185,20 @@ export function EditarExpedicao({ exp, onFechar, onSalva }: { exp: ExpedicaoRow 
       pax_planejados: String(exp.pax_planejados ?? 0), pax_cortesia: String(exp.pax_cortesia ?? 0), preco_venda_brl: String(exp.preco_venda_brl ?? 0),
       observacoes: exp.observacoes ?? "", op: exp.responsavel_operacional_id ?? "", com: exp.responsavel_comercial_id ?? "",
       etapa: exp.bitrix_stage_id ?? "",
+      ano: String(anoDe(exp.data_embarque) ?? ""),
     });
   }, [exp]);
   if (!exp) return null;
+  // 04/12: expedição mostra e valida o ano (embarque dentro dele), igual ao criar.
+  const pedeAno = exp.tipo !== "pacote";
+  const anoEd = f.ano ? Number(f.ano) : null;
+  const erroAno = pedeAno && f.data_embarque ? erroAnoEmbarque(anoEd, f.data_embarque) : null;
   // 05/11: a coluna bitrix_stage_id (0317) só existe depois da migration — sem ela o campo some.
   const temEtapa = "bitrix_stage_id" in exp;
   const salvar = async () => {
     if ((f.nome ?? "").trim().length < 3) return setErro("Nome: mínimo 3 caracteres.");
     if ((f.destino ?? "").trim().length < 2) return setErro("Informe o destino.");
+    if (pedeAno) { const e = erroAnoEmbarque(anoEd, f.data_embarque); if (e) return setErro(e); }
     if (f.data_retorno < f.data_embarque) return setErro("O retorno não pode ser antes do embarque.");
     const nums = ["pax_planejados", "pax_cortesia", "preco_venda_brl"].map((k) => Number(String(f[k]).replace(",", ".")));
     if (nums.some((n) => Number.isNaN(n) || n < 0)) return setErro("Números não podem ser negativos.");
@@ -185,9 +225,16 @@ export function EditarExpedicao({ exp, onFechar, onSalva }: { exp: ExpedicaoRow 
     <Gaveta aberta titulo={`Editar ${exp.tipo === "pacote" ? "pacote" : "expedição"}`} subtitulo={<span className="font-mono">{exp.codigo}</span>} onFechar={onFechar}
       rodape={<><Botao onClick={onFechar}>Cancelar</Botao><Botao variante="primario" disabled={salvando} onClick={salvar}>{salvando ? "Salvando…" : "Salvar alterações"}</Botao></>}>
       <div className="space-y-3.5">
+        {pedeAno && <CampoAno valor={anoEd} opcoes={anosParaEscolher(anoDeHoje(), anoDe(exp.data_embarque))} onMudar={(a) => setF({ ...f, ano: a ? String(a) : "" })} />}
         {campo("nome", "Nome")}
         {campo("destino", "Destino")}
-        <div className="grid grid-cols-2 gap-3">{campo("data_embarque", "Embarque", "date")}{campo("data_retorno", "Retorno", "date")}</div>
+        <div className="grid grid-cols-2 gap-3">
+          <Campo rotulo={pedeAno && anoEd ? `Embarque (em ${anoEd})` : "Embarque"}>
+            <Entrada type="date" value={f.data_embarque ?? ""} {...(pedeAno ? limitesDoAno(anoEd) : {})} onChange={(e) => setF({ ...f, data_embarque: e.target.value })} />
+          </Campo>
+          {campo("data_retorno", "Retorno", "date")}
+        </div>
+        {erroAno && <p className="text-[12.5px]" style={{ color: "var(--err-ink)", marginTop: 6 }}>{erroAno}</p>}
         <Campo rotulo="Status">
           <select className="rel-input" value={f.status} onChange={(e) => setF({ ...f, status: e.target.value })}>
             {STATUS_EXPEDICAO.map((s) => <option key={s}>{s}</option>)}

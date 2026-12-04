@@ -29,7 +29,7 @@
 // atalhos com contagem aqui no topo (só no Operacional). Tudo em lote: lista
 // agregada (1 leitura), prontidão do app (1 RPC), saúde (1 leitura) — sem N+1.
 // -----------------------------------------------------------------------------
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Btn, SearchInput, Segmented } from "@/components/ui";
 import { Botao, Modal } from "@/rel/ui";
 import { gravarParamNoHash, lerParamDoHash } from "@/lib/hashQuery";
@@ -48,24 +48,30 @@ import { type AcoesDaLinha } from "./menu";
 import VisaoCartoes from "./VisaoCartoes";
 import VisaoTabela from "./VisaoTabela";
 import VisaoFases from "./VisaoFases";
+import VisaoDestinos, { lerTurma } from "./VisaoDestinos";
+import { anoPadrao, anosDisponiveis } from "../../lib/quadroDestinos.ts";
 import { useProntidaoAppLista } from "../../prontoApp/SeloApp";
 import { useSaudePendente } from "../../useContagemSaude";
 import "./central.css";
 
-type Visao = "fases" | "cartoes" | "tabela";
-const VISOES: { value: Visao; label: string }[] = [{ value: "fases", label: "Fases" }, { value: "cartoes", label: "Por ano" }, { value: "tabela", label: "Tabela" }];
+type Visao = "destinos" | "fases" | "cartoes" | "tabela";
+const VISOES: { value: Visao; label: string }[] = [
+  { value: "destinos", label: "Por destino" }, { value: "fases", label: "Fases" }, { value: "cartoes", label: "Por ano" }, { value: "tabela", label: "Tabela" },
+];
+/** 04/12 (Bruno: "igual do Bitrix"): a visão Por destino é a padrão. */
+const VISAO_PADRAO: Visao = "destinos";
 const PERIODOS = [
   { id: "", rotulo: "Todas" }, { id: "30", rotulo: "Próx. 30d" }, { id: "60", rotulo: "Próx. 60d" },
   { id: "90", rotulo: "Próx. 90d" }, { id: "ano", rotulo: "Este ano" },
 ] as const;
 const DIAS_SEMANA = ["domingo", "segunda", "terça", "quarta", "quinta", "sexta", "sábado"];
 
-const VALIDAS: Visao[] = ["fases", "cartoes", "tabela"];
-/** 04/12: endereço manda; sem ?visao=, vale a visão fixada (cada área a sua); senão Fases. */
+const VALIDAS: Visao[] = ["destinos", "fases", "cartoes", "tabela"];
+/** 04/12: endereço manda; sem ?visao=, vale a visão fixada (cada área a sua); senão Por destino. */
 const chaveVisao = () => (window.location.hash.startsWith("#rel") ? "expedicoes-rel" : "expedicoes-ops");
 const lerVisao = (): Visao => {
   const v = lerParamDoHash("visao");
-  return VALIDAS.includes(v as Visao) ? (v as Visao) : lerVisaoFixada(chaveVisao(), VALIDAS) ?? "fases";
+  return VALIDAS.includes(v as Visao) ? (v as Visao) : lerVisaoFixada(chaveVisao(), VALIDAS) ?? VISAO_PADRAO;
 };
 
 const semAcento = (t: string) => t.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
@@ -84,6 +90,21 @@ async function nomesDosPassageiros(): Promise<Map<string, string>> {
   }
 }
 
+/** 04/12: expedicao_id → nº de vendas novas do Bitrix ainda não conferidas (passageiros.nova_venda, 0317).
+    Sem a coluna (ou sem acesso), volta vazio — a bolinha só não aparece. */
+async function novasVendasPorExp(): Promise<Map<string, number>> {
+  const m = new Map<string, number>();
+  try {
+    for (let de = 0; ; de += 1000) {
+      const { data, error } = await supabase.from("passageiros").select("id, expedicao_id")
+        .eq("nova_venda", true).order("id").range(de, de + 999);
+      if (error) return new Map();
+      for (const p of (data ?? []) as { expedicao_id: string }[]) m.set(p.expedicao_id, (m.get(p.expedicao_id) ?? 0) + 1);
+      if (!data || data.length < 1000) return m;
+    }
+  } catch { return new Map(); }
+}
+
 export default function CentralExpedicoes() {
   const { somenteLeitura, usuarios, ir, avisar, setorRelacionamento } = useExp();
   const [lista, setLista] = useState<ExpedicaoComAgregados[] | null>(null);
@@ -100,7 +121,9 @@ export default function CentralExpedicoes() {
   // busca achar a expedição pelo nome do cliente.
   const [paxPorExp, setPaxPorExp] = useState<Map<string, string>>(() => new Map());
   const [ordenacao, setOrdenacao] = useState<Ordenacao>(() => lerOrdenacao(lerParamDoHash("ord")));
-  const [nova, setNova] = useState(false);
+  const [novasPorExp, setNovasPorExp] = useState<Map<string, number>>(() => new Map());
+  // Nova expedição: null = fechado; o objeto traz o que já vem preenchido (destino da coluna, ano do filtro).
+  const [nova, setNovaInicial] = useState<{ destino?: string | null; ano?: number } | null>(null);
   const [editando, setEditando] = useState<ExpedicaoComAgregados | null>(null);
   const [excluindo, setExcluindo] = useState<ExpedicaoComAgregados | null>(null);
   const [indo, setIndo] = useState(false);
@@ -115,7 +138,7 @@ export default function CentralExpedicoes() {
   const naoProntas = useMemo(() => (listaApp ?? []).filter((p) => p.fase !== "concluida" && p.nivel !== "pronta").length, [listaApp]);
 
   // Estado → URL (sem navegar; ver lib/hashQuery.ts)
-  useEffect(() => { gravarParamNoHash("visao", visao === (visaoFixada ?? "fases") ? null : visao); }, [visao, visaoFixada]);
+  useEffect(() => { gravarParamNoHash("visao", visao === (visaoFixada ?? VISAO_PADRAO) ? null : visao); }, [visao, visaoFixada]);
   useEffect(() => { gravarParamNoHash("q", busca.trim() || null); }, [busca]);
   useEffect(() => { gravarParamNoHash("destino", destino || null); }, [destino]);
   useEffect(() => { gravarParamNoHash("resp", respOp || null); }, [respOp]);
@@ -131,8 +154,8 @@ export default function CentralExpedicoes() {
   const carregar = useCallback(async (fresco = true) => {
     if (fresco) esquecer("expedicoes");
     try {
-      const [l, pax] = await Promise.all([agregarExpedicoes(await listarExpedicoes("expedicao")), nomesDosPassageiros()]);
-      setLista(l); setPaxPorExp(pax); setErro(null);
+      const [l, pax, novas] = await Promise.all([agregarExpedicoes(await listarExpedicoes("expedicao")), nomesDosPassageiros(), novasVendasPorExp()]);
+      setLista(l); setPaxPorExp(pax); setNovasPorExp(novas); setErro(null);
     } catch (e) { setErro(e instanceof Error ? e.message : "Erro ao carregar"); }
   }, []);
   useEffect(() => { void carregar(false); }, [carregar]);
@@ -145,7 +168,7 @@ export default function CentralExpedicoes() {
     const k = (e: KeyboardEvent) => {
       const alvo = e.target as HTMLElement;
       if (/INPUT|TEXTAREA|SELECT/.test(alvo.tagName) || alvo.isContentEditable || e.metaKey || e.ctrlKey || e.altKey) return;
-      if (e.key === "n" && !somenteLeitura) setNova(true);
+      if (e.key === "n" && !somenteLeitura) abrirNovaRef.current();
       if (e.key === "/") { e.preventDefault(); document.getElementById("cx-busca")?.focus(); }
     };
     window.addEventListener("keydown", k);
@@ -163,7 +186,8 @@ export default function CentralExpedicoes() {
     return linhas.filter((l) => {
       const e = l.e;
       if (q && !`${e.codigo} ${e.nome} ${e.destino}`.toLowerCase().includes(q) && !semAcento(paxPorExp.get(e.id) ?? "").includes(semAcento(q))) return false;
-      if (ano && grupoAno(l) !== ano) return false;
+      // Ano: no Por destino quem filtra é o próprio quadro (pílulas); nas outras, "2028" = o ano exato e "futuras"/"anteriores" = o grupo.
+      if (ano && visao !== "destinos" && (/^\d{4}$/.test(ano) ? (e.data_embarque ?? "").slice(0, 4) !== ano : grupoAno(l) !== ano)) return false;
       if (destino && e.destino !== destino) return false;
       if (respOp && e.responsavel_operacional_id !== respOp) return false;
       if (status && e.status !== status) return false;
@@ -171,9 +195,23 @@ export default function CentralExpedicoes() {
       if (periodo) { const d = l.inf.diasParaInicio; if (!e.data_embarque || d < 0 || d > Number(periodo)) return false; }
       return true;
     });
-  }, [linhas, busca, destino, respOp, status, periodo, ano, hoje, paxPorExp]);
-  const filtrosAtivos = [busca.trim(), destino, respOp, status, periodo, ano].filter(Boolean).length;
+  }, [linhas, busca, destino, respOp, status, periodo, ano, hoje, paxPorExp, visao]);
+  const filtrosAtivos = [busca.trim(), destino, respOp, status, periodo, visao === "destinos" ? "" : ano].filter(Boolean).length;
   const anosComExp = useMemo(() => new Set(linhas.map(grupoAno)), [linhas]);
+  const opcoesAno = useMemo(() => {
+    const ops = ORDEM_ANOS.filter((g) => anosComExp.has(g)).map((g) => ({ v: g as string, r: ROTULO_ANO[g] }));
+    return ano && !ops.some((o) => o.v === ano) ? [...ops, { v: ano, r: ano }] : ops;
+  }, [anosComExp, ano]);
+
+  // Por destino (04/12): ano do quadro = o do endereço (?ano=2027) ou, sem ele, o da próxima expedição a embarcar.
+  const anoQuadroPadrao = useMemo(() => anoPadrao(linhas, lerTurma, hoje), [linhas, hoje]);
+  const anoQuadro = /^\d{4}$/.test(ano) ? Number(ano) : anoQuadroPadrao;
+  const anosQuadro = useMemo(() => [...new Set([...anosDisponiveis(linhas, lerTurma), anoQuadro])].sort((a, b) => a - b), [linhas, anoQuadro]);
+  const escolherAnoQuadro = (a: number) => setAno(a === anoQuadroPadrao ? "" : String(a));
+  const abrirNova = (destinoInicial?: string | null, anoInicial?: number) =>
+    setNovaInicial({ destino: destinoInicial ?? null, ano: anoInicial ?? (/^\d{4}$/.test(ano) ? Number(ano) : anoQuadroPadrao) });
+  const abrirNovaRef = useRef(abrirNova);
+  abrirNovaRef.current = abrirNova;
 
   const ativas = filtradas.filter((l) => !l.cancelada);
 
@@ -221,7 +259,7 @@ export default function CentralExpedicoes() {
   const nTotal = linhas.filter((l) => !l.cancelada).length;
 
   return (
-    <div className={`cx-page${visao === "fases" ? " cx-page--largo" : ""}`}>
+    <div className={`cx-page${visao === "fases" || visao === "destinos" ? " cx-page--largo" : ""}`}>
       <header className="cx-head">
         <div>
           <h1>Expedições</h1>
@@ -230,7 +268,7 @@ export default function CentralExpedicoes() {
         </div>
         <div className="cx-acts">
           <Btn onClick={exportar} disabled={!lista?.length} title="Baixar CSV das expedições visíveis">Exportar</Btn>
-          {!somenteLeitura && <Btn variant="primary" onClick={() => setNova(true)} title="Atalho: n">Nova expedição</Btn>}
+          {!somenteLeitura && <Btn variant="primary" onClick={() => abrirNova()} title="Atalho: n">Nova expedição</Btn>}
         </div>
       </header>
 
@@ -258,8 +296,7 @@ export default function CentralExpedicoes() {
             <div className="cx-bar__f">
               <SearchInput id="cx-busca" placeholder="Buscar por expedição, código, destino ou cliente  [/]" value={busca}
                 onChange={(e) => setBusca(e.target.value)} aria-label="Buscar expedição" autoFocus />
-              <Seletor rotulo="Ano" valor={ano} onMudar={setAno} todos="Todos"
-                opcoes={ORDEM_ANOS.filter((g) => anosComExp.has(g)).map((g) => ({ v: g, r: ROTULO_ANO[g] }))} />
+              {visao !== "destinos" && <Seletor rotulo="Ano" valor={ano} onMudar={setAno} todos="Todos" opcoes={opcoesAno} />}
               <Seletor rotulo="Destino" valor={destino} onMudar={setDestino} opcoes={destinos.map((x) => ({ v: x, r: x }))} />
               <Seletor rotulo="Resp. operacional" valor={respOp} onMudar={setRespOp}
                 opcoes={responsaveis.map((u) => ({ v: u.id, r: u.nome.split(" ")[0] }))} />
@@ -275,8 +312,11 @@ export default function CentralExpedicoes() {
           {lista.length === 0 ? (
             <div className="cx-sec cx-vazio">
               Nenhuma expedição ainda. Crie a primeira viagem em grupo para organizar passageiros, prazos, rooming e prontidão.
-              {!somenteLeitura && <div style={{ marginTop: 12 }}><Btn variant="primary" onClick={() => setNova(true)}>Criar primeira expedição</Btn></div>}
+              {!somenteLeitura && <div style={{ marginTop: 12 }}><Btn variant="primary" onClick={() => abrirNova()}>Criar primeira expedição</Btn></div>}
             </div>
+          ) : visao === "destinos" ? (
+            <VisaoDestinos linhas={filtradas} ano={anoQuadro} anos={anosQuadro} onAno={escolherAnoQuadro} proximaId={proximaId}
+              abrir={abrir} acoes={acoes} novasPorExp={novasPorExp} onNovaTurma={somenteLeitura ? undefined : (d, a) => abrirNova(d, a)} />
           ) : visao === "fases" ? (
             <VisaoFases linhas={filtradas} hoje={hoje} proximaId={proximaId} abrir={abrir} prontoApp={prontoApp}
               saudePorExp={saude.porExpedicao} onEditar={somenteLeitura ? undefined : (l) => setEditando(l.e)} />
@@ -289,7 +329,8 @@ export default function CentralExpedicoes() {
         </>
       )}
 
-      <NovaExpedicao aberta={nova} tipo="expedicao" onFechar={() => setNova(false)} onCriada={(id) => { setNova(false); void carregar(); abrir(id); }} />
+      <NovaExpedicao aberta={!!nova} tipo="expedicao" destinoInicial={nova?.destino ?? undefined} anoInicial={nova?.ano}
+        onFechar={() => setNovaInicial(null)} onCriada={(id) => { setNovaInicial(null); void carregar(); abrir(id); }} />
       <EditarExpedicao exp={editando} onFechar={() => setEditando(null)} onSalva={() => { setEditando(null); void carregar(); }} />
       <Modal aberto={!!excluindo} titulo={excluindo ? `Excluir "${excluindo.nome}"?` : ""} onFechar={() => setExcluindo(null)} largura={440}
         rodape={<>
