@@ -465,6 +465,12 @@ export async function cancelarVenda(vendaId: string, motivo: string): Promise<Re
   return lerCancelamento(data);
 }
 
+/** 04/12: a venda já tem o Pix de entrada lançado (valor > 0)? — etapa 1 do passo a passo do cartão. */
+export async function temPixDeEntrada(vendaId: string): Promise<boolean> {
+  const { data, error } = await supabase.from("qs_venda_pagamentos").select("valor").eq("venda_id", vendaId).eq("forma", "pix_entrada").gt("valor", 0).limit(1);
+  return !error && (data ?? []).length > 0;
+}
+
 /** A venda deste cartão que ainda vale (não cancelada) — pro botão "Cancelar venda". null = nenhuma (ou banco antigo). */
 export async function vendaAtivaDoCartao(negocioId: string): Promise<{ id: string; estado: string } | null> {
   const { data, error } = await supabase.from("qs_vendas").select("id, estado").eq("negocio_id", negocioId).maybeSingle();
