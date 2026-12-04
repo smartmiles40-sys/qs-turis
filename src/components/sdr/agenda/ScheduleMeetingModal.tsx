@@ -15,7 +15,8 @@ import CampoBitrixId from "./CampoBitrixId";
 import TemperaturaSdrPicker from "./TemperaturaSdrPicker";
 import { normalizeTemperature, type LeadTemperature } from "@/lib/leadScore";
 import SlotPicker, { type SlotSelection } from "./SlotPicker";
-import { escolherEspecialista } from "@/lib/qs/closerAgenda";
+import { escolherEspecialista, precisaAprovacao, closerFixoLivre } from "@/lib/qs/closerAgenda";
+import CampoIndicacao, { salvarIndicacaoNoLead, type Indicacao } from "./CampoIndicacao";
 import ProdutoGanhoPicker from "../produto/ProdutoGanhoPicker";
 import { ESCOLHA_VAZIA, ROTA_PADRAO, problemaDaEscolha, tituloDoProduto, type EscolhaProduto, type ExpedicaoAVenda, type ProdutoTipo, type Rota } from "@/lib/qs/produtoGanho";
 import { fetchRotas } from "@/lib/qs/produtoGanhoDados";
@@ -73,13 +74,19 @@ export default function ScheduleMeetingModal({
   // closer agenda na agenda do TIME e o sistema define quem atende. Ao remarcar,
   // fica o mesmo especialista (sem o nome na tela); reunião antiga sem closer
   // cai no automático.
+  // INDICAÇÃO (04/12/2026, 0493): a reunião vai pro especialista de quem indicou.
+  const [indicacao, setIndicacao] = useState<Indicacao | null>(null);
+  const closerDaIndicacao = !remarcando ? indicacao?.closerId ?? null : null;
   const modoEspecialista: "automatico" | "oculto" | undefined =
     isManager || currentUser?.role === "closer"
       ? undefined
-      : remarcando && reschedule?.closer_id
+      : (remarcando && reschedule?.closer_id) || closerDaIndicacao
         ? "oculto"
         : "automatico";
   const semNome = !!modoEspecialista;
+  // FORA DO HORÁRIO (04/12/2026, 0493): SDR marcando 1h+ fora da janela ou no
+  // fim de semana vira PEDIDO pro gestor. Gestor e closer marcam direto.
+  const pedeAprovacao = !isManager && currentUser?.role !== "closer";
 
   const [leads, setLeads] = useState<Lead[]>([]);
   const [leadId, setLeadId] = useState<string>(lead?.id ?? reschedule?.lead_id ?? "");
@@ -87,6 +94,13 @@ export default function ScheduleMeetingModal({
   const [leadListOpen, setLeadListOpen] = useState(false);
 
   const [pick, setPick] = useState<SlotSelection | null>(null);
+  const [motivoPedido, setMotivoPedido] = useState<string | null>(null);
+  useEffect(() => {
+    let vivo = true;
+    if (!pick || !pedeAprovacao) { setMotivoPedido(null); return; }
+    void precisaAprovacao(pick.start).then((m) => { if (vivo) setMotivoPedido(m); });
+    return () => { vivo = false; };
+  }, [pick, pedeAprovacao]);
   // Produto (Bruno, 06/11): Aéreo · Pacote · Expedição · Outros. Monta o título.
   const [produtoEsc, setProdutoEsc] = useState<EscolhaProduto>(ESCOLHA_VAZIA);
   const [expedicoesAVenda, setExpedicoesAVenda] = useState<ExpedicaoAVenda[]>([]);
@@ -207,7 +221,23 @@ export default function ScheduleMeetingModal({
     // Automático: quem atende é decidido de novo AGORA, com a agenda fresca — a
     // escolha feita no clique pode ter envelhecido enquanto o SDR preenchia o resto.
     let especialista = { closerId: pick.closerId, closerName: pick.closerName };
-    if (modoEspecialista === "automatico") {
+    // Fora do horário: o motivo é conferido de novo aqui (não confia no efeito).
+    const pedido = pedeAprovacao ? await precisaAprovacao(pick.start) : null;
+    if (pedido && remarcando) {
+      setSaving(false);
+      setError(`${pedido}: remarcação nesse horário só pelo gestor. Peça a ele ou escolha um horário dentro do expediente.`);
+      return;
+    }
+    if (closerDaIndicacao) {
+      const livre = await closerFixoLivre(closerDaIndicacao, pick.start, pick.durationMin);
+      if (!livre.ok) {
+        setSaving(false);
+        setError(livre.error);
+        setPick(null);
+        return;
+      }
+      especialista = { closerId: closerDaIndicacao, closerName: indicacao?.closerNome ?? pick.closerName };
+    } else if (modoEspecialista === "automatico") {
       const e = await escolherEspecialista(pick.start, pick.durationMin, { ignoreMeetingId: reschedule?.id });
       if (!e.ok) {
         setSaving(false);
@@ -353,12 +383,26 @@ export default function ScheduleMeetingModal({
       notes,
       tipo,
       temperatura_sdr: tipo === "primeira" ? temperaturaSdr || null : null,
+      aguardandoAprovacao: pedido,
     });
 
     if (!res.ok) {
       setSaving(false);
       setError(res.error);
       if (res.conflict) setPick(null); // força escolher outro horário
+      return;
+    }
+
+    void salvarIndicacaoNoLead(leadId, indicacao);
+
+    // PEDIDO fora do horário: o horário ficou segurado; sala, Bitrix e a
+    // passagem do lead pro especialista só acontecem quando o gestor aprovar.
+    if (res.pendente) {
+      if (emailLimpo && emailLimpo !== selectedLead?.email) void salvarEmailDoLead(leadId, emailLimpo);
+      setSaving(false);
+      notifySuccess(`${pedido}: pedido enviado ao gestor. O horário fica segurado e você recebe um aviso quando ele responder.`);
+      onSaved(res.meeting);
+      onClose();
       return;
     }
 
@@ -523,15 +567,33 @@ export default function ScheduleMeetingModal({
           )}
 
           {/* Closer + horário */}
+          {!remarcando && (
+            <CampoIndicacao
+              value={indicacao}
+              onChange={(v) => { setIndicacao(v); setPick(null); }}
+              leadAtualId={leadId || null}
+            />
+          )}
+
           <SlotPicker
+            key={closerDaIndicacao ?? "time"}
             value={pick}
             onChange={setPick}
             ignoreMeetingId={reschedule?.id}
-            initialCloserId={initialCloserId ?? reschedule?.closer_id ?? null}
+            initialCloserId={closerDaIndicacao ?? initialCloserId ?? reschedule?.closer_id ?? null}
             initialDate={initialDate ?? (reschedule ? new Date(reschedule.scheduled_at) : null)}
             allowManual={isManager}
             modoEspecialista={modoEspecialista}
           />
+
+          {motivoPedido && (
+            <div className="rounded-lg border border-yellow-300 bg-yellow-50 px-3 py-2 text-xs text-yellow-900">
+              <strong>{motivoPedido}.</strong>{" "}
+              {remarcando
+                ? "Remarcação nesse horário só pelo gestor — escolha um horário dentro do expediente ou peça a ele."
+                : "Esse agendamento vai pro gestor aprovar. O horário fica segurado e você recebe um aviso com a resposta."}
+            </div>
+          )}
 
           {!remarcando && (
             <>

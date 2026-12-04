@@ -1256,7 +1256,7 @@ export default function SdrDashboard() {
           // (closer_id) e o embed curto passou a devolver PGRST201, derrubando
           // este bloco inteiro de métricas do gestor.
           .select("owner_id, status, owner:qs_users!qs_meetings_owner_id_fkey(name)")
-          .not("status", "in", "(cancelada,arquivada)")
+          .not("status", "in", "(cancelada,arquivada,aguardando_aprovacao)")
           // Reagendamento não é agendamento novo: conta a reunião original (24/11).
           .is("reagendado_de", null)
           .order("id");
@@ -1372,7 +1372,7 @@ export default function SdrDashboard() {
           return q.range(f, t);
         }),
         fetchAllRows<{ lead_id: string }>((f, t) => {
-          let q = supabase.from("qs_meetings").select("lead_id").not("status", "in", "(cancelada,arquivada)").order("id");
+          let q = supabase.from("qs_meetings").select("lead_id").not("status", "in", "(cancelada,arquivada,aguardando_aprovacao)").order("id");
           if (from) q = q.gte("created_at", from);
           return q.range(f, t);
         }),
@@ -1681,7 +1681,7 @@ export default function SdrDashboard() {
           supabase.from("qs_tasks").select("lead_id, owner_id").eq("status", "concluida").order("id").range(f, t)
         ),
         fetchAllRows<{ lead_id: string; owner_id: string | null }>((f, t) =>
-          supabase.from("qs_meetings").select("lead_id, owner_id").not("status", "in", "(cancelada,arquivada)").order("id").range(f, t)
+          supabase.from("qs_meetings").select("lead_id, owner_id").not("status", "in", "(cancelada,arquivada,aguardando_aprovacao)").order("id").range(f, t)
         ),
         supabase.from("qs_users").select("id, name").eq("is_active", true).in("role", ["sdr", "closer", "gestor"]).order("name"),
       ]);

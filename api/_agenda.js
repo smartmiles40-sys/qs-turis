@@ -355,7 +355,7 @@ async function ocupacao(de, ate, closers = null) {
       // 28/09 (0096): a lista virou "o que OCUPA", não "o que libera" —
       // desistência (o cliente desistiu ANTES da reunião) prendia o horário.
       // Mesma lista em closerAgenda.ts (STATUS_QUE_OCUPA) e na 0096.
-      'qs_meetings?select=closer_id,scheduled_at,ends_at,duration_min&status=in.(agendada,confirmada,realizada)' +
+      'qs_meetings?select=closer_id,scheduled_at,ends_at,duration_min&status=in.(agendada,confirmada,realizada,aguardando_aprovacao)' +
       `&scheduled_at=gte.${de.toISOString()}&scheduled_at=lt.${ate.toISOString()}`
     ).catch(() => []),
     rest(

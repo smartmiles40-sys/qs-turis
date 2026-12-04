@@ -71,7 +71,7 @@ async function computeGoalCurrent(goal: Goal): Promise<number> {
     let q = supabase
       .from("qs_meetings")
       .select("id", { count: "exact", head: true })
-      .not("status", "in", "(cancelada,arquivada)")
+      .not("status", "in", "(cancelada,arquivada,aguardando_aprovacao)")
       .is("reagendado_de", null)
       .gte("created_at", from)
       .lte("created_at", to);

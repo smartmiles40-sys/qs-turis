@@ -408,6 +408,13 @@ export async function transferirLeadProCloser(
 
 export interface CreateMeetingInput {
   lead_id: string;
+  /**
+   * PEDIDO DE APROVAÇÃO (0493, 04/12/2026): o motivo ("Sábado", "Fora do
+   * horário…") quando o SDR marca fora da janela. A reunião nasce
+   * 'aguardando_aprovacao' — segura o horário e mais nada. O resto (tarefas,
+   * Bitrix, Meet, transferência) roda no aprovarAgendamento.
+   */
+  aguardandoAprovacao?: string | null;
   lead_name?: string | null;
   lead_bitrix_id?: string | null;
   lead_email?: string | null;
@@ -450,7 +457,7 @@ export interface CreateMeetingInput {
 }
 
 export type MeetingResult =
-  | { ok: true; meeting: Meeting }
+  | { ok: true; meeting: Meeting; pendente?: boolean }
   | { ok: false; error: string; conflict?: boolean; semBitrixId?: boolean };
 
 // ── O ID DO NEGÓCIO NO BITRIX ───────────────────────────────────────────────
@@ -673,7 +680,11 @@ export async function createMeeting(input: CreateMeetingInput): Promise<MeetingR
   const bitrixParaOSync =
     idBitrix === "__nao_verificado__" ? input.lead_bitrix_id ?? null : idBitrix;
 
-  const status: MeetingStatus = input.status ?? "agendada";
+  const pedido = String(input.aguardandoAprovacao ?? "").trim();
+  const status: MeetingStatus = pedido ? "aguardando_aprovacao" : input.status ?? "agendada";
+  // As exigências de quem agenda (e-mail, temperatura) valem igual pro pedido:
+  // aprovado, ele vira reunião sem ninguém voltar pra completar nada.
+  const marcando = status === "agendada" || status === "aguardando_aprovacao";
 
   // ── SEM E-MAIL NÃO AGENDA (Bruno, 04/11) ───────────────────────────────────
   // A coluna "Reunião de Vendas" do Bitrix exige "E-mail do cliente" e o
@@ -681,7 +692,7 @@ export async function createMeeting(input: CreateMeetingInput): Promise<MeetingR
   // (Agenda, Reuniões, Ganho na atividade). Lançamento retroativo (realizada /
   // no-show) não passa por aqui: é registro do que já houve.
   const emailDoCliente = String(input.lead_email ?? "").trim();
-  if (status === "agendada" && !emailDoCliente) {
+  if (marcando && !emailDoCliente) {
     return {
       ok: false,
       error:
@@ -707,7 +718,7 @@ export async function createMeeting(input: CreateMeetingInput): Promise<MeetingR
 
   const temperaturaSdr = normalizeTemperature(input.temperatura_sdr ?? null);
   const tipoDaReuniao = input.tipo ?? "primeira";
-  if (status === "agendada" && tipoDaReuniao === "primeira" && !temperaturaSdr) {
+  if (marcando && tipoDaReuniao === "primeira" && !temperaturaSdr) {
     return {
       ok: false,
       error: "Escolha a temperatura do SDR (Quente, Morno ou Frio). É por ela que o closer sabe quem atender primeiro.",
@@ -735,6 +746,7 @@ export async function createMeeting(input: CreateMeetingInput): Promise<MeetingR
     ...(input.produto ? { produto: input.produto } : {}),
     ...(input.expedicao_id ? { expedicao_id: input.expedicao_id } : {}),
     ...(input.desfecho_sdr ? { desfecho_sdr: input.desfecho_sdr, desfecho_em: new Date().toISOString() } : {}),
+    ...(pedido ? { aprovacao: "pendente", aprovacao_motivo: pedido } : {}),
   };
 
   let { data, error } = await supabase.from("qs_meetings").insert(row).select().single();
@@ -801,6 +813,49 @@ export async function createMeeting(input: CreateMeetingInput): Promise<MeetingR
       .eq("id", input.lead_id);
     if (tErr && !isMissingSchema(tErr)) console.warn("[meetings] temperatura do SDR não foi pro lead:", tErr.message);
   }
+
+  // Pedido fora do horário: o horário está segurado; o resto espera o gestor.
+  if (status === "aguardando_aprovacao") return { ok: true, meeting, pendente: true };
+
+  await efeitosDoAgendamento(meeting, { cadenceId: input.cadence_id ?? null, bitrixId: bitrixParaOSync });
+  return { ok: true, meeting };
+}
+
+/**
+ * Tudo que um agendamento DISPARA depois de gravado: atividade de confirmação,
+ * cobrança do desfecho, fim da prospecção e o aviso ao Bitrix. Sai do
+ * createMeeting (agendamento direto) e do aprovarAgendamento (pedido aprovado
+ * pelo gestor) — os dois caminhos fazem a mesma coisa, lendo da própria linha.
+ */
+async function efeitosDoAgendamento(
+  meeting: Meeting,
+  extra: { cadenceId: string | null; bitrixId: string | null }
+): Promise<void> {
+  const status = meeting.status;
+  const m = meeting as unknown as Record<string, string | null | undefined>;
+  const input = {
+    lead_id: meeting.lead_id,
+    lead_name: m.lead_name ?? null,
+    owner_id: meeting.owner_id,
+    closer_id: meeting.closer_id ?? null,
+    closer_name: m.meeting_owner ?? null,
+    cadence_id: extra.cadenceId,
+    title: meeting.title,
+  };
+  const bitrixParaOSync = extra.bitrixId;
+  const temperaturaSdr = normalizeTemperature(meeting.temperatura_sdr ?? null);
+  const row = {
+    title: meeting.title,
+    scheduled_at: meeting.scheduled_at,
+    duration_min: meeting.duration_min,
+    location: meeting.location,
+    meeting_link: meeting.meeting_link,
+    notes: meeting.notes,
+    scheduled_by: m.scheduled_by ?? null,
+    meeting_owner: m.meeting_owner ?? null,
+    client_email: m.client_email ?? null,
+    booking_date: m.booking_date ?? null,
+  };
 
   // Reunião registrada já com desfecho (retroativa) não gera cobrança de confirmação.
   if (status === "agendada") {
@@ -877,8 +932,86 @@ export async function createMeeting(input: CreateMeetingInput): Promise<MeetingR
     // servidor: enquanto o alias não estiver cadastrado, só não é gravado.
     temperatura_sdr: temperaturaSdr ? chipDaTemperatura(temperaturaSdr).label : null,
   });
+}
 
-  return { ok: true, meeting };
+// ── APROVAÇÃO DO GESTOR (0493, 04/12/2026) ──────────────────────────────────
+// Pedido = reunião 'aguardando_aprovacao' (fora da janela comercial ou fim de
+// semana, marcada por SDR). O banco só deixa o gestor tirar desse status.
+
+/** Pedidos esperando o gestor, do mais próximo pro mais longe. */
+export async function fetchAguardandoAprovacao(): Promise<Meeting[]> {
+  const { data, error } = await supabase
+    .from("qs_meetings")
+    .select("*, lead:qs_leads(id, full_name, phone, email, bitrix_id, cadence_id)")
+    .eq("status", "aguardando_aprovacao")
+    .order("scheduled_at", { ascending: true });
+  if (error) {
+    if (!isMissingSchema(error)) console.warn("[meetings] pedidos de aprovação:", error.message);
+    return [];
+  }
+  return (data ?? []) as Meeting[];
+}
+
+/**
+ * Gestor aprovou: a reunião vira 'agendada' e roda tudo que um agendamento
+ * normal roda — atividade de confirmação e de desfecho, fim da prospecção,
+ * Bitrix, sala do Meet e o lead passando pro especialista (por último: é o que
+ * tira o lead do SDR). O cartão do closer nasce pelo gatilho do banco.
+ */
+export async function aprovarAgendamento(meeting: Meeting, gestorId: string | null): Promise<MeetingResult> {
+  const { data, error } = await supabase
+    .from("qs_meetings")
+    .update({ status: "agendada", aprovacao: "aprovada", aprovacao_por: gestorId, aprovacao_em: new Date().toISOString() })
+    .eq("id", meeting.id)
+    .eq("status", "aguardando_aprovacao")
+    .select()
+    .maybeSingle();
+  if (error) {
+    if (isConflict(error)) return { ok: false, conflict: true, error: "O especialista já tem reunião nesse horário." };
+    return { ok: false, error: "Não foi possível aprovar: " + error.message };
+  }
+  if (!data) return { ok: false, error: "Este pedido já foi respondido (ou você não é gestor do comercial)." };
+  const aprovada = data as Meeting;
+  const m = aprovada as unknown as Record<string, string | null | undefined>;
+
+  const idBitrix = await bitrixIdDoLead(aprovada.lead_id);
+  await efeitosDoAgendamento(aprovada, {
+    cadenceId: meeting.lead?.cadence_id ?? null,
+    bitrixId: idBitrix === "__nao_verificado__" ? meeting.lead?.bitrix_id ?? null : idBitrix,
+  });
+  const sala = await gerarSalaMeet(aprovada);
+  if (sala.link) {
+    avisarBitrixDaSala(aprovada, {
+      bitrix_id: meeting.lead?.bitrix_id,
+      lead_name: m.lead_name ?? meeting.lead?.full_name ?? null,
+      link: sala.link,
+    });
+  }
+  if (sala.aviso) notifyError(sala.aviso);
+  await transferirLeadProCloser(aprovada.lead_id, aprovada.closer_id, m.meeting_owner ?? null);
+  return { ok: true, meeting: sala.link ? { ...aprovada, meeting_link: sala.link } : aprovada };
+}
+
+/** Gestor recusou: libera o horário e o SDR recebe o aviso (gatilho 0493) pra remarcar. */
+export async function recusarAgendamento(meeting: Meeting, gestorId: string | null, motivo: string): Promise<MeetingResult> {
+  const texto = motivo.trim();
+  if (texto.length < 3) return { ok: false, error: "Escreva o motivo da recusa — o SDR precisa saber o que fazer." };
+  const { data, error } = await supabase
+    .from("qs_meetings")
+    .update({
+      status: "cancelada",
+      aprovacao: "recusada",
+      aprovacao_recusa: texto,
+      aprovacao_por: gestorId,
+      aprovacao_em: new Date().toISOString(),
+    })
+    .eq("id", meeting.id)
+    .eq("status", "aguardando_aprovacao")
+    .select()
+    .maybeSingle();
+  if (error) return { ok: false, error: "Não foi possível recusar: " + error.message };
+  if (!data) return { ok: false, error: "Este pedido já foi respondido." };
+  return { ok: true, meeting: data as Meeting };
 }
 
 /**

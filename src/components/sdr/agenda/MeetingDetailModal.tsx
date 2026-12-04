@@ -51,6 +51,8 @@ function statusClasses(status: MeetingStatus): string {
     // Desistência (0079): roxo, porque não é nem "aconteceu" (verde) nem "o
     // cliente furou" (vermelho) — é o cliente saindo da negociação.
     case "desistencia": return "bg-purple-50 text-purple-700";
+    // 0493: fora do horário, esperando o gestor.
+    case "aguardando_aprovacao": return "bg-yellow-50 text-yellow-800";
   }
 }
 
