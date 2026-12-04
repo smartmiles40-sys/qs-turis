@@ -63,7 +63,8 @@ export async function exportarRoomingExcel(r: Rooming): Promise<void> {
 
     let linha = 5;
     let grupoAtual: number | null = null;
-    for (const q of r.quartosOrdenados(t).filter((x) => !quartoCancelado(x))) {
+    // 04/12: quarto vazio também não entra (o painel de conferência avisa).
+    for (const q of r.quartosOrdenados(t).filter((x) => !quartoCancelado(x) && (r.ocupantesPorQuarto.get(x.id) ?? []).length > 0)) {
       if (r.temGrupos) {
         const g = r.grupoDoQuarto(q);
         const pr = g === "G1" ? 0 : g === "G2" ? 1 : 2;

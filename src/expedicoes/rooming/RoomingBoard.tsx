@@ -1,4 +1,8 @@
 // src/expedicoes/rooming/RoomingBoard.tsx
+// 04/12: virou o "Ajuste fino" do rooming guiado (RoomingGuiado.tsx). O caminho
+// principal agora é o passo a passo; aqui ficou só o quadro de arrastar. Saíram
+// daqui (foram pro passo a passo / painel de conferência): faixa de status,
+// exportar Excel, "Criar quartos automáticos", painéis de conexões e acompanhantes.
 // Quadro do Rooming (app antigo: app/(app)/expedicoes/[id]/rooming/RoomingBoard.tsx).
 // Um bloco por hotel/trecho (hotel + datas + extensão), coluna "Sem quarto" e os
 // quartos; arrasta passageiro entre quartos (@dnd-kit/core). Quem viaja junto
@@ -22,8 +26,7 @@ import type { AlocacaoQuartoRow, PassageiroRow, QuartoRow } from "../lib/databas
 import * as db from "./dados";
 import type { DadosRooming } from "./dados";
 import { calcularRooming, capacidade, primeiroNome, quartoCancelado, type Grupo, type GrupoTrecho, type Trecho } from "./calculos";
-import { exportarRoomingExcel } from "./exportar";
-import { GavetaConexao, GavetaCriarQuartos, GavetaDuplicar, GavetaEditarQuarto, type OrigemDuplicar, type PrefillHotel } from "./Gavetas";
+import { GavetaCriarQuartos, GavetaDuplicar, GavetaEditarQuarto, type OrigemDuplicar, type PrefillHotel } from "./Gavetas";
 
 const erroDe = (e: unknown) => (e instanceof Error ? e.message : "Algo deu errado");
 
@@ -90,12 +93,7 @@ export default function RoomingBoard({ expId, dados, recarregar }: { expId: stri
   const [criar, setCriar] = useState<{ modo: "novo" | "auto"; prefill: PrefillHotel | null } | null>(null);
   const [editandoId, setEditandoId] = useState<string | null>(null);
   const [duplicar, setDuplicar] = useState<OrigemDuplicar | null>(null);
-  const [conexaoGaveta, setConexaoGaveta] = useState<string[] | null>(null);
   const [recolhidos, setRecolhidos] = useState<Set<string>>(new Set());
-  const [conexoesAberto, setConexoesAberto] = useState(false);
-  const [acompAberto, setAcompAberto] = useState(false);
-  const [escolhaAcomp, setEscolhaAcomp] = useState<Record<string, string>>({});
-  const [exportando, setExportando] = useState(false);
 
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 5 } }),
@@ -166,29 +164,6 @@ export default function RoomingBoard({ expId, dados, recarregar }: { expId: stri
     }
   }
 
-  async function exportar() {
-    if (!r.completo) {
-      avisar(r.conexoesSeparadas.length
-        ? "Rooming incompleto: há pessoas que viajam juntas em quartos diferentes. Junte-as antes de exportar."
-        : "Rooming incompleto: aloque todos os passageiros em todos os hotéis antes de exportar.", "erro");
-      return;
-    }
-    setExportando(true);
-    try { await exportarRoomingExcel(r); avisar("Rooming exportado (.xlsx)"); }
-    catch (e) { avisar(`Não foi possível gerar o Excel: ${erroDe(e)}`, "erro"); }
-    finally { setExportando(false); }
-  }
-
-  async function vincular(paxId: string, ids: string[]) {
-    const alvos = [...new Set(ids.filter(Boolean))].filter((id) => id !== paxId);
-    if (!alvos.length) return;
-    try {
-      await db.salvarConexao(expId, [], [paxId, ...alvos]);
-      avisar(alvos.length > 1 ? "Grupo vinculado como 'viajam juntas'" : "Vinculados como 'viajam juntas'");
-      depois();
-    } catch (e) { avisar(`Não foi possível vincular: ${erroDe(e)}`, "erro"); }
-  }
-
   const alternar = (k: string) => setRecolhidos((s) => { const n = new Set(s); if (n.has(k)) n.delete(k); else n.add(k); return n; });
 
   return (
@@ -196,110 +171,18 @@ export default function RoomingBoard({ expId, dados, recarregar }: { expId: stri
       <div className="space-y-4">
         {/* Cabeçalho */}
         <div className="flex items-start justify-between flex-wrap gap-2">
-          <div>
-            <h2 className="text-[15px] font-bold" style={{ color: "var(--ink)" }}>Rooming list</h2>
-            <p className="text-[12px]" style={{ color: "var(--ink3)" }}>
-              {r.trechos.length} hotel(éis) · {dados.quartos.length} quartos · {r.paxAtivos.length} passageiros{somenteLeitura ? "" : " · arraste para alocar"}
-            </p>
-          </div>
-          <div className="flex items-center gap-2 flex-wrap">
-            <Botao onClick={exportar} disabled={!r.completo || exportando}
-              title={r.completo ? "Exportar rooming" : "Aloque todos em todos os hotéis para liberar a exportação"}>
-              <Ic d={I.baixar} /> {exportando ? "Gerando…" : "Exportar Excel"}
-            </Botao>
-            {!somenteLeitura && (
-              <>
-                <Botao onClick={() => setCriar({ modo: "auto", prefill: null })}><Ic d={I.varinha} /> Criar quartos automáticos</Botao>
-                <Botao variante="primario" onClick={() => setCriar({ modo: "novo", prefill: null })}><Ic d={I.mais} /> Novo quarto</Botao>
-              </>
-            )}
-          </div>
-        </div>
-
-        {/* Faixa da obrigatoriedade */}
-        {r.trechos.length > 0 && <FaixaStatus r={r} />}
-
-        {/* Viajam juntas */}
-        <Painel aberto={conexoesAberto} onAlternar={() => setConexoesAberto((v) => !v)} icone={I.pessoas}
-          titulo="Viajam juntas" sub="ficam no mesmo quarto" contagem={r.conexoes.length}
-          acao={!somenteLeitura && <BotaoPequeno onClick={() => setConexaoGaveta([])}><Ic d={I.link} t={12} /> Nova conexão</BotaoPequeno>}>
-          {r.conexoes.length === 0 ? (
-            <p className="text-[12px]" style={{ color: "var(--ink3)" }}>
-              Marque pessoas que viajam juntas (casal, família). Elas são tratadas como bloco: ao alocar uma, todas vão para o mesmo quarto — e o sistema <strong>impede</strong> deixá-las em quartos separados.
-            </p>
-          ) : (
-            <div className="space-y-1.5">
-              {r.conexoes.map((c) => (
-                <div key={c.id} className="flex items-center gap-2 rounded-lg px-2.5 py-1.5" style={{ border: "1px solid var(--line)", background: "var(--card)" }}>
-                  <span className="w-2.5 h-2.5 rounded-full flex-shrink-0" style={{ background: c.cor }} />
-                  <span className="text-[12.5px] truncate flex-1" style={{ color: "var(--ink)" }}>{c.membros.map((m) => m.nome_completo).join(" · ")}</span>
-                  <Selo>{c.membros.length}</Selo>
-                  {!somenteLeitura && (
-                    <button type="button" onClick={() => setConexaoGaveta(c.membros.map((m) => m.id))}
-                      className="qs-tam-sm text-[11.5px] font-semibold px-1.5 py-0.5 rounded hover:bg-[var(--card2)]" style={{ color: "var(--ink2)" }}>Editar</button>
-                  )}
-                  <BotaoExcluir icone={false} rotulo="Desfazer" titulo="Desfazer esta conexão?"
-                    descricao="As pessoas deixam de ser tratadas como grupo de quarto. As alocações atuais de quarto não mudam."
-                    sucesso="Conexão desfeita" onConfirmar={async () => { await db.desfazerConexao(expId, c.id); depois(); }} />
-                </div>
-              ))}
-            </div>
+          <p className="text-[12px]" style={{ color: "var(--ink3)" }}>
+            {r.trechos.length} hotel(éis) · {dados.quartos.length} quartos · {r.paxAtivos.length} passageiros{somenteLeitura ? "" : " · arraste para mudar de quarto"}
+          </p>
+          {!somenteLeitura && (
+            <Botao onClick={() => setCriar({ modo: "novo", prefill: null })}><Ic d={I.mais} /> Novo quarto avulso</Botao>
           )}
-        </Painel>
-
-        {/* Acompanhantes indicados */}
-        {r.acompanhantes.length > 0 && (
-          <Painel aberto={acompAberto} onAlternar={() => setAcompAberto((v) => !v)} icone={I.cama}
-            titulo="Acompanhantes indicados" sub="informado na inscrição" contagem={r.acompanhantes.length}>
-            <div className="space-y-1.5">
-              {r.acompanhantes.map(({ pax, partes, jaConectados }) => {
-                const escolha = (i: number) => escolhaAcomp[`${pax.id}:${i}`] ?? partes[i]?.candidato?.id ?? "";
-                const escolhidos = [...new Set(partes.map((_, i) => escolha(i)).filter(Boolean))].filter((id) => id !== pax.id);
-                const multi = partes.length > 1;
-                return (
-                  <div key={pax.id} className="flex flex-wrap items-center gap-2 rounded-lg px-2.5 py-1.5" style={{ border: "1px solid var(--line)", background: "var(--card)" }}>
-                    <span className="text-[12.5px]" style={{ color: "var(--ink)" }}>
-                      <strong>{primeiroNome(pax.nome_completo)}</strong> quer viajar com <strong>{pax.acompanhante_nome}</strong>
-                    </span>
-                    {pax.acompanhante_divide_quarto && <Selo tom="lista">{pax.acompanhante_divide_quarto}</Selo>}
-                    <span className="flex-1" />
-                    {jaConectados ? (
-                      <span className="inline-flex items-center gap-1 text-[11.5px] font-semibold" style={{ color: "#16A34A" }}><Ic d={I.ok} t={12} /> vinculados</span>
-                    ) : somenteLeitura ? (
-                      <span className="text-[11.5px]" style={{ color: "var(--ink3)" }}>{partes.map((p) => p.candidato?.nome_completo).filter(Boolean).join(", ") || "—"}</span>
-                    ) : (
-                      <div className="flex w-full flex-col gap-1 sm:w-auto sm:flex-row sm:flex-wrap sm:items-center">
-                        {partes.map((parte, i) => (
-                          <div key={i} className="flex items-center gap-1.5">
-                            {multi && <span className="text-[11px] whitespace-nowrap" style={{ color: "var(--ink3)" }}>{parte.nome}:</span>}
-                            <select className="rel-input" style={{ padding: "4px 8px", maxWidth: 230, fontSize: 12 }} value={escolha(i)}
-                              title={`Passageiro correspondente a "${parte.nome}"`}
-                              onChange={(e) => setEscolhaAcomp((s) => ({ ...s, [`${pax.id}:${i}`]: e.target.value }))}>
-                              <option value="">{multi ? "— ignorar —" : "Escolher passageiro…"}</option>
-                              {r.paxOrdenados.filter((o) => o.id !== pax.id).map((o) => (
-                                <option key={o.id} value={o.id}>{o.nome_completo}{o.id === parte.candidato?.id ? " (sugerido)" : ""}</option>
-                              ))}
-                            </select>
-                          </div>
-                        ))}
-                        <BotaoPequeno onClick={() => void vincular(pax.id, escolhidos)}>
-                          <Ic d={I.link} t={12} /> {multi ? `Vincular (${escolhidos.length})` : "Vincular"}
-                        </BotaoPequeno>
-                      </div>
-                    )}
-                  </div>
-                );
-              })}
-            </div>
-          </Painel>
-        )}
+        </div>
 
         {/* Hotéis */}
         {r.trechos.length === 0 ? (
           <div className="rounded-2xl" style={{ border: "1px dashed var(--line)", background: "var(--card)" }}>
-            <Vazio titulo="Monte o rooming por hotel"
-              texto="Crie os quartos (com hotel e datas de check-in/out) e depois arraste os passageiros para distribuí-los. O jeito rápido é gerar vários de uma vez."
-              acao={somenteLeitura ? undefined : <Botao variante="primario" onClick={() => setCriar({ modo: "auto", prefill: null })}><Ic d={I.varinha} /> Criar quartos automáticos</Botao>} />
+            <Vazio titulo="Ainda não há quartos" texto="Gere os quartos no passo 3 (Gerar quartos). Aqui é só pra ajustar depois." />
           </div>
         ) : (
           r.itens.map((item) =>
@@ -322,67 +205,12 @@ export default function RoomingBoard({ expId, dados, recarregar }: { expId: stri
         <GavetaEditarQuarto quarto={quartoEditando} ocupantes={quartoEditando ? (r.ocupantesPorQuarto.get(quartoEditando.id) ?? []).length : 0}
           extensoes={dados.extensoes} onFechar={() => setEditandoId(null)} onSalvo={depois} />
         <GavetaDuplicar expId={expId} origem={duplicar} onFechar={() => setDuplicar(null)} onSalvo={depois} />
-        <GavetaConexao expId={expId} passageiros={r.paxAtivos} membrosIniciais={conexaoGaveta} onFechar={() => setConexaoGaveta(null)} onSalvo={depois} />
       </div>
     </DndContext>
   );
 }
 
 type R = ReturnType<typeof calcularRooming>;
-
-function FaixaStatus({ r }: { r: R }) {
-  const tom = r.completo ? { fundo: "#DCFCE7", texto: "#166534" } : r.conexoesSeparadas.length ? { fundo: "var(--err-bg)", texto: "var(--err-ink)" } : { fundo: "var(--warn-bg)", texto: "var(--warn-ink)" };
-  return (
-    <div className="flex items-start gap-2 rounded-lg px-3 py-2.5 text-[12.5px]" style={{ background: tom.fundo, color: tom.texto }}>
-      <span className="mt-0.5"><Ic d={r.completo ? I.ok : I.alerta} t={16} /></span>
-      {r.completo ? (
-        <span>Todos os passageiros estão alocados em todos os hotéis. Exportação liberada. ✅</span>
-      ) : (
-        <div className="space-y-1.5">
-          {r.conexoesSeparadas.length > 0 && (
-            <div>
-              <strong>Quem viaja junto não pode ficar em quartos separados.</strong> Junte antes de exportar:
-              <ul className="mt-1 list-disc list-inside">
-                {r.conexoesSeparadas.map(({ trecho, conexao }) => (
-                  <li key={`${trecho.key}-${conexao.id}`}>{trecho.hotel_cidade ?? "—"}: {conexao.membros.map((m) => primeiroNome(m.nome_completo)).join(" + ")} em quartos diferentes</li>
-                ))}
-              </ul>
-            </div>
-          )}
-          {r.totalFaltam > 0 && (
-            <div>
-              <strong>Faltam alocar {r.totalFaltam} no total.</strong> A exportação fica bloqueada até todos terem quarto em cada hotel:
-              <ul className="mt-1 list-disc list-inside">
-                {r.pendencias.filter((p) => p.faltam > 0).map((p) => <li key={p.trecho.key}>{p.trecho.hotel_cidade ?? "—"}: {p.faltam} sem quarto</li>)}
-              </ul>
-            </div>
-          )}
-          {r.paxAtivos.length === 0 && <div>Nenhum passageiro ativo nesta expedição.</div>}
-        </div>
-      )}
-    </div>
-  );
-}
-
-function Painel({ aberto, onAlternar, icone, titulo, sub, contagem, acao, children }: {
-  aberto: boolean; onAlternar: () => void; icone: ReactNode; titulo: string; sub: string; contagem: number; acao?: ReactNode; children: ReactNode;
-}) {
-  return (
-    <section className="rounded-xl overflow-hidden" style={{ border: "1px solid var(--line)", background: "var(--card)" }}>
-      <header className="flex items-center gap-2 px-3 py-2" style={{ background: "var(--card2)", borderBottom: aberto ? "1px solid var(--line)" : undefined }}>
-        <button type="button" onClick={onAlternar} aria-expanded={aberto} className="flex items-center gap-2 min-w-0 flex-1 text-left" style={{ color: "var(--ink)" }}>
-          <span style={{ color: "var(--ink3)" }}><Ic d={aberto ? I.abaixo : I.direita} t={16} /></span>
-          <span style={{ color: "var(--ink3)" }}><Ic d={icone} /></span>
-          <span className="font-bold text-[13px]">{titulo}</span>
-          <span className="text-[11.5px] hidden sm:inline" style={{ color: "var(--ink3)" }}>{sub}</span>
-          {contagem > 0 && <Selo>{contagem}</Selo>}
-        </button>
-        {acao}
-      </header>
-      {aberto && <div className="p-3">{children}</div>}
-    </section>
-  );
-}
 
 function BlocoHotel({ t, r, expId, recolhido, onAlternar, onAdicionar, onDuplicar, onEditarQuarto, onJuntar, depois }: {
   t: Trecho; r: R; expId: string; recolhido: boolean; onAlternar: () => void; onAdicionar: () => void;

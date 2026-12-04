@@ -83,3 +83,18 @@ export const desalocar = (paxIds: string[], quartoIds: string[]) => rpc("exp_roo
 export const salvarConexao = (expId: string, remover: string[], conectar: string[]) =>
   rpc("exp_rooming_conexao", { p_exp: expId, p_remover: remover, p_conectar: conectar });
 export const desfazerConexao = (expId: string, conexaoId: string) => rpc("exp_rooming_desfazer_conexao", { p_exp: expId, p_conexao: conexaoId });
+
+// ---- Rooming guiado (0497) ----
+/** Tipo pedido (Single/Duplo/Twin/Triplo) e/ou sexo (F/M). null = não mexe, "" = limpa. */
+export const marcarPax = (expId: string, paxIds: string[], tipo: string | null, sexo: string | null) =>
+  rpc<number>("exp_rooming_marcar", { p_exp: expId, p_pax: paxIds, p_tipo: tipo, p_sexo: sexo });
+/** Confirmado por gente: dividem o quarto (vira "viajam juntas") + tipo do quarto. */
+export const juntarPax = (expId: string, paxIds: string[], tipo: string | null) =>
+  rpc("exp_rooming_juntar", { p_exp: expId, p_pax: paxIds, p_tipo: tipo });
+export const separarPax = (expId: string, paxIds: string[]) => rpc<number>("exp_rooming_separar", { p_exp: expId, p_pax: paxIds });
+/** Cria todos os quartos + alocações numa transação só. Devolve quantos quartos criou. */
+export function gerarQuartos(expId: string, grupos: string[][], hoteis: {
+  hotel: string; check_in: string; check_out: string; extensao_id: string | null; quartos: { tipo: string; pax: string[] }[];
+}[]) {
+  return rpc<number>("exp_rooming_gerar", { p_exp: expId, p_grupos: grupos, p_hoteis: hoteis });
+}

@@ -141,6 +141,12 @@ export type PassageiroRow = {
   // Token de "viajam juntas" (mesmo quarto no rooming). Pax com o mesmo valor,
   // dentro da expedição, formam uma conexão. Null = sem conexão. (migration 0019)
   conexao_viagem_id: string | null;
+  /** Tipo de quarto pedido (venda/inscrição/Operacional). Texto livre — o rooming normaliza (0214). */
+  quarto_desejado?: string | null;
+  /** Mesmo valor = dividem o quarto (vem da venda, 0214). */
+  quarto_par_id?: string | null;
+  /** F/M — só pra sugerir par entre quem quer dividir e não tem com quem (0497). */
+  sexo?: string | null;
   bitrix_contact_id: string | null;
   bitrix_deal_id: string | null;
   nome_completo: string;
