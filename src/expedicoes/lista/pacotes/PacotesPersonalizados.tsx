@@ -18,10 +18,17 @@
 // 03/12 (Bruno): Pacotes continua em tela SEPARADA das Expedições, mas ganha a
 // mesma visão FASES (colunas, lib/quadroFases.ts) — é a visão padrão; a lista
 // por ano de antes vira a visão "Lista" (#ops/pacotes?visao=lista).
+//
+// 04/12 (Bruno): "a parte Pacotes deve ter somente os pacotes personalizados
+// que o comercial vende e não deve ter aéreo e etc." — além de servico=pacote,
+// a venda tem que ser "Pacote de Viagens" no Bitrix (rpc ops_pacotes_comerciais,
+// 0492). Saíram passagem aérea, seguro e "Outros" que passaram pelo funil de
+// pacote. E a visão (Fases/Lista) pode ser fixada (lib/visaoFixada).
 // -----------------------------------------------------------------------------
 import { useEffect, useMemo, useState, type KeyboardEvent as KE } from "react";
 import { SearchInput, Segmented } from "@/components/ui";
 import { gravarParamNoHash, lerParamDoHash } from "@/lib/hashQuery";
+import { BotaoFixarVisao, lerVisaoFixada, useVisaoFixada } from "@/lib/visaoFixada";
 import { supabase } from "@/lib/supabase";
 import { periodo, quandoEmbarca, type Viagem } from "@/rel/lib/viagens";
 import { Carregando, useAoVivo } from "../../ui";
@@ -40,14 +47,22 @@ type Pacote = Pick<Viagem, "id" | "titulo" | "destino" | "data_embarque" | "data
 const COLUNAS = "id,titulo,destino,data_embarque,data_retorno,status,fase,dias_para_embarque,cliente_nome,responsavel_nome,passageiros,qtd_passageiros,tarefas_atrasadas,tarefas_pendentes,proximo_voo_em";
 
 async function lerPacotes(): Promise<Pacote[]> {
-  const { data, error } = await supabase.from("rel_viagens_v").select(COLUNAS)
-    .eq("servico", "pacote").neq("status", "arquivada").order("data_embarque", { ascending: true, nullsFirst: false }).limit(1000);
-  if (error) throw new Error(error.message);
-  return (data ?? []) as Pacote[];
+  const [r, ids] = await Promise.all([
+    supabase.from("rel_viagens_v").select(COLUNAS)
+      .eq("servico", "pacote").neq("status", "arquivada").order("data_embarque", { ascending: true, nullsFirst: false }).limit(1000),
+    supabase.rpc("ops_pacotes_comerciais"),
+  ]);
+  if (r.error) throw new Error(r.error.message);
+  if (ids.error) throw new Error(ids.error.message);
+  // Só o que o comercial vendeu como pacote (sem aéreo, seguro, "Outros"…).
+  const doComercial = new Set(((ids.data ?? []) as unknown[]).map((x) => String(x)));
+  return ((r.data ?? []) as Pacote[]).filter((p) => doComercial.has(p.id));
 }
 
 type VisaoPac = "fases" | "lista";
 const VISOES_PAC: { value: VisaoPac; label: string }[] = [{ value: "fases", label: "Fases" }, { value: "lista", label: "Lista" }];
+const VALIDAS_PAC: VisaoPac[] = ["fases", "lista"];
+const chaveVisaoPac = () => (window.location.hash.startsWith("#rel") ? "pacotes-rel" : "pacotes-ops");
 /** Pacote já está vendido: a 1ª coluna não é "Vendendo", é o que está longe (ou sem data). */
 const TITULOS_PACOTE: Partial<Record<Fase, TituloColuna>> = {
   vendendo: { titulo: "Mais adiante", dica: "mais de 120 dias ou sem data" },
@@ -66,9 +81,13 @@ export default function PacotesPersonalizados() {
   const [erro, setErro] = useState<string | null>(null);
   const [busca, setBusca] = useState("");
   const [verConcluidos, setVerConcluidos] = useState(false);
-  const [visao, setVisao] = useState<VisaoPac>(() => (lerParamDoHash("visao") === "lista" ? "lista" : "fases"));
+  const [visao, setVisao] = useState<VisaoPac>(() => {
+    const v = lerParamDoHash("visao");
+    return VALIDAS_PAC.includes(v as VisaoPac) ? (v as VisaoPac) : lerVisaoFixada(chaveVisaoPac(), VALIDAS_PAC) ?? "fases";
+  });
+  const [visaoFixada, fixarVisao] = useVisaoFixada(chaveVisaoPac(), VALIDAS_PAC);
   const [verTodasPos, setVerTodasPos] = useState(false);
-  useEffect(() => { gravarParamNoHash("visao", visao === "fases" ? null : visao); }, [visao]);
+  useEffect(() => { gravarParamNoHash("visao", visao === (visaoFixada ?? "fases") ? null : visao); }, [visao, visaoFixada]);
 
   const carregar = () => { lerPacotes().then((l) => { setLista(l); setErro(null); }).catch((e) => setErro(e instanceof Error ? e.message : "Não carregou")); };
   useEffect(carregar, []);
@@ -98,14 +117,17 @@ export default function PacotesPersonalizados() {
       <header className="cx-head">
         <div>
           <h1>Pacotes personalizados</h1>
-          <p>{lista ? `${ativos} em andamento · ${emViagem.length} em viagem agora` : "…"} · os mesmos do Relacionamento (vendas de pacote do Bitrix)</p>
+          <p>{lista ? `${ativos} em andamento · ${emViagem.length} em viagem agora` : "…"} · só os pacotes personalizados vendidos pelo comercial (sem aéreo, seguro e afins)</p>
         </div>
       </header>
       {erro && <p style={{ color: "var(--danger)", fontSize: 13, margin: 0 }}>{erro}</p>}
       {!lista ? <Carregando /> : (
         <>
           <section className="cx-bar" aria-label="Busca">
-            <Segmented label="Visualização" options={VISOES_PAC} value={visao} onChange={setVisao} />
+            <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
+              <Segmented label="Visualização" options={VISOES_PAC} value={visao} onChange={setVisao} />
+              <BotaoFixarVisao atual={visao} fixada={visaoFixada} onFixar={fixarVisao} nome={visao === "fases" ? "Fases" : "Lista"} />
+            </div>
             <div className="cx-bar__f">
               <SearchInput placeholder="Buscar por cliente, destino, pacote ou responsável" value={busca}
                 onChange={(e) => setBusca(e.target.value)} aria-label="Buscar pacote" autoFocus />

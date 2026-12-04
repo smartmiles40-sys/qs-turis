@@ -33,6 +33,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { Btn, SearchInput, Segmented } from "@/components/ui";
 import { Botao, Modal } from "@/rel/ui";
 import { gravarParamNoHash, lerParamDoHash } from "@/lib/hashQuery";
+import { BotaoFixarVisao, lerVisaoFixada, useVisaoFixada } from "@/lib/visaoFixada";
 import { useExp } from "../../contexto";
 import { Carregando, useAoVivo } from "../../ui";
 import { supabase, listarExpedicoes, traduzirErro } from "../../lib/banco";
@@ -59,7 +60,13 @@ const PERIODOS = [
 ] as const;
 const DIAS_SEMANA = ["domingo", "segunda", "terça", "quarta", "quinta", "sexta", "sábado"];
 
-const lerVisao = (): Visao => { const v = lerParamDoHash("visao"); return v === "tabela" || v === "cartoes" ? v : "fases"; };
+const VALIDAS: Visao[] = ["fases", "cartoes", "tabela"];
+/** 04/12: endereço manda; sem ?visao=, vale a visão fixada (cada área a sua); senão Fases. */
+const chaveVisao = () => (window.location.hash.startsWith("#rel") ? "expedicoes-rel" : "expedicoes-ops");
+const lerVisao = (): Visao => {
+  const v = lerParamDoHash("visao");
+  return VALIDAS.includes(v as Visao) ? (v as Visao) : lerVisaoFixada(chaveVisao(), VALIDAS) ?? "fases";
+};
 
 const semAcento = (t: string) => t.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
 
@@ -82,6 +89,7 @@ export default function CentralExpedicoes() {
   const [lista, setLista] = useState<ExpedicaoComAgregados[] | null>(null);
   const [erro, setErro] = useState<string | null>(null);
   const [visao, setVisao] = useState<Visao>(lerVisao);
+  const [visaoFixada, fixarVisao] = useVisaoFixada(chaveVisao(), VALIDAS);
   const [busca, setBusca] = useState(() => lerParamDoHash("q") ?? "");
   const [destino, setDestino] = useState(() => lerParamDoHash("destino") ?? "");
   const [respOp, setRespOp] = useState(() => lerParamDoHash("resp") ?? "");
@@ -107,7 +115,7 @@ export default function CentralExpedicoes() {
   const naoProntas = useMemo(() => (listaApp ?? []).filter((p) => p.fase !== "concluida" && p.nivel !== "pronta").length, [listaApp]);
 
   // Estado → URL (sem navegar; ver lib/hashQuery.ts)
-  useEffect(() => { gravarParamNoHash("visao", visao === "fases" ? null : visao); }, [visao]);
+  useEffect(() => { gravarParamNoHash("visao", visao === (visaoFixada ?? "fases") ? null : visao); }, [visao, visaoFixada]);
   useEffect(() => { gravarParamNoHash("q", busca.trim() || null); }, [busca]);
   useEffect(() => { gravarParamNoHash("destino", destino || null); }, [destino]);
   useEffect(() => { gravarParamNoHash("resp", respOp || null); }, [respOp]);
@@ -243,7 +251,10 @@ export default function CentralExpedicoes() {
       {!lista ? <Carregando /> : (
         <>
           <section className="cx-bar" aria-label="Controles">
-            <Segmented label="Visualização" options={VISOES} value={visao} onChange={setVisao} />
+            <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
+              <Segmented label="Visualização" options={VISOES} value={visao} onChange={setVisao} />
+              <BotaoFixarVisao atual={visao} fixada={visaoFixada} onFixar={fixarVisao} nome={VISOES.find((o) => o.value === visao)?.label} />
+            </div>
             <div className="cx-bar__f">
               <SearchInput id="cx-busca" placeholder="Buscar por expedição, código, destino ou cliente  [/]" value={busca}
                 onChange={(e) => setBusca(e.target.value)} aria-label="Buscar expedição" autoFocus />
