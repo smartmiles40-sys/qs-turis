@@ -1,6 +1,7 @@
 // src/expedicoes/lib/novasVendas.ts
 // Fila "Novas vendas" (app antigo: app/(app)/novas-vendas/actions.ts, 685d5f8).
-// Quem a sync do Bitrix trouxe NOVO pra uma expedição (passageiros.nova_venda,
+// Quem a sync do Bitrix — ou, desde 04/12 (0496), a venda feita no próprio QS ao
+// reservar a vaga — trouxe NOVO pra uma expedição (passageiros.nova_venda,
 // 0317) e o time ainda não conferiu. "Conferir" só tira da fila (nova_venda=false);
 // o passageiro continua na expedição. Degrada: sem a 0317 a fila fica vazia e a
 // tela avisa; sem a 0318 (nova_venda_em) usa a data de criação.
@@ -15,6 +16,8 @@ export type NovaVenda = {
   email: string | null;
   status_reserva: string;
   bitrix_deal_id: string | null;
+  /** 04/12 (0496): veio de uma venda feita no próprio QS (Subir venda) — null = Bitrix/manual. */
+  venda_id: string | null;
   expedicao_id: string;
   expedicao_codigo: string;
   expedicao_nome: string;
@@ -27,11 +30,11 @@ export type NovaVenda = {
 
 type Linha = {
   id: string; nome_completo: string; cpf: string | null; telefone: string | null; email: string | null;
-  status_reserva: string; bitrix_deal_id: string | null; expedicao_id: string; created_at: string; nova_venda_em?: string | null;
+  status_reserva: string; bitrix_deal_id: string | null; venda_id?: string | null; expedicao_id: string; created_at: string; nova_venda_em?: string | null;
   expedicoes: { codigo: string; nome: string; destino: string; data_embarque: string | null; status: string; tipo?: string | null } | null;
 };
 
-const BASE = "id,nome_completo,cpf,telefone,email,status_reserva,bitrix_deal_id,expedicao_id,created_at";
+const BASE = "id,nome_completo,cpf,telefone,email,status_reserva,bitrix_deal_id,venda_id,expedicao_id,created_at";
 const EXP = "expedicoes!inner(codigo,nome,destino,data_embarque,status,tipo)";
 
 /** A fila existe no banco? (false = falta a 0317.) */
@@ -58,7 +61,7 @@ export async function listarNovasVendas(): Promise<NovaVenda[]> {
   }
   return linhas.filter((p) => p.expedicoes).map((p) => ({
     passageiro_id: p.id, nome: p.nome_completo, cpf: p.cpf, telefone: p.telefone, email: p.email,
-    status_reserva: p.status_reserva, bitrix_deal_id: p.bitrix_deal_id, expedicao_id: p.expedicao_id,
+    status_reserva: p.status_reserva, bitrix_deal_id: p.bitrix_deal_id, venda_id: p.venda_id ?? null, expedicao_id: p.expedicao_id,
     expedicao_codigo: p.expedicoes!.codigo, expedicao_nome: p.expedicoes!.nome,
     expedicao_tipo: p.expedicoes!.tipo === "pacote" ? ("pacote" as const) : ("expedicao" as const),
     destino: p.expedicoes!.destino, data_embarque: p.expedicoes!.data_embarque,

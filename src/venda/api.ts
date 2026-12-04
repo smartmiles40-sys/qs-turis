@@ -525,6 +525,8 @@ export function erroDaVenda(e: unknown): string {
   const m = String((e as { message?: string })?.message ?? e ?? "");
   const sv = m.match(/sem-vaga:([^:]+):(\d+)/);
   if (sv) return `A expedição ${sv[1]} não tem vaga pra todos (${sv[2]} livre${sv[2] === "1" ? "" : "s"}). Peça pro Operacional abrir vaga.`;
+  const sq = m.match(/quarto-obrigatorio:([^\n"]*)/);
+  if (sq) return `Escolha o tipo de quarto de ${sq[1].trim() || "cada pessoa"} na expedição (Duplo, Twin, Triplo, Single ou Compartilhado) — é ele que monta o rooming do Operacional.`;
   const ab = m.match(/abaixo-dos-ocupados:(\d+)/);
   if (ab) return `Não dá pra deixar menos que os ${ab[1]} lugares já vendidos.`;
   const psv = m.match(/pagamento-sem-valor:(\d+)/);

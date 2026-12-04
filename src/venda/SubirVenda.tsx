@@ -66,7 +66,7 @@ import {
   vendaDoContrato, vendaDoNegocio, vendaPorId, viajanteNovo, contratosDoCartao, copiarContratoParaFicha,
   type CartaoParaLigar, type ExpedicaoVaga, type OrigemVenda, type PessoaVenda, type ResultadoVenda, type Viajante,
 } from "./api";
-import { completarPessoa, normNome, restaurarViajantes, viajantesParaJson, type AcompFicha, type PaxJson } from "./vendaRegras";
+import { completarPessoa, faltaQuarto, normNome, restaurarViajantes, viajantesParaJson, type AcompFicha, type PaxJson } from "./vendaRegras";
 import {
   conferirPagamento, linhaEmBranco, passoDaFalta, somaLinhas,
   ESTADOS_VENDA, PASSO, VERSAO_RASCUNHO, chaveRascunho, escolherRascunho, estadoDaVenda, faltasDePassaporteNaTela, faltasParaConsolidar, faltasParaReservar, juntarPessoas,
@@ -687,6 +687,8 @@ export default function SubirVenda({ origem, aberto, onFechar, onSalvo, negocio,
         if (vs.some((v) => !v.comprador && v.nome.trim().length < 3)) return "Escreva o nome de quem viaja junto.";
         if (vs.some((v) => !lerValor(v.valor_contratado))) return "Coloque o valor que cada pessoa paga na expedição.";
         if (vs.some((v) => v.valor_pago.trim() && lerValor(v.valor_pago) == null)) return "Valor pago que não entendi. Use só números, ex.: 2.500,00";
+        const semQuarto = faltaQuarto(vs, pessoa.nome);   // 04/12 (0496): alimenta o rooming
+        if (semQuarto) return `${exp.nome}: ${semQuarto}`;
         if (vs.some((v) => v.divide === "t" && !v.divide_nome.trim())) return "Escreva o nome de quem divide o quarto.";
         if (vs.some((v) => !v.comprador && v.cpf.trim() && v.cpf.replace(/\D/g, "").length !== 11)) return "CPF de quem viaja junto: são 11 números (ou deixe em branco).";
       }

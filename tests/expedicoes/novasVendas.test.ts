@@ -5,7 +5,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   colunaDaExpedicao, contatoParaPassageiro, decidirCasamento, acharNaLista, patchVazios,
-  colunaEhDividida, autoGravando, pendentesDaRodada, rotuloColuna,
+  colunaEhDividida, autoGravando, pendentesDaRodada, rotuloColuna, paxDaVendaPorDeal,
   // @ts-expect-error — módulo JS das funções da Vercel, sem tipos
 } from "../../api/_expBitrixSync.js";
 
@@ -162,4 +162,31 @@ test("retomada: pula as expedições já feitas no dia, mantendo a ordem", () =>
   const exps = [{ id: "a" }, { id: "b" }, { id: "c" }];
   assert.deepEqual(pendentesDaRodada(exps, ["b"]).map((e: { id: string }) => e.id), ["a", "c"]);
   assert.deepEqual(pendentesDaRodada(exps, null).length, 3);
+});
+
+// ── 04/12 (0496): venda do QS criou o passageiro antes da sync ──────────────
+test("0496: negócio da venda do QS casa com o passageiro dela (prefere o desta expedição)", () => {
+  const m = paxDaVendaPorDeal([
+    { deal: "5001", passageiro_id: "p-outra", expedicao_id: OUTRA },
+    { deal: "5001", passageiro_id: "p-esta", expedicao_id: EXP },
+    { deal: " 5002 ", passageiro_id: "p2", expedicao_id: OUTRA },
+    { deal: "", passageiro_id: "px", expedicao_id: EXP },
+    { deal: "5003", passageiro_id: null, expedicao_id: EXP },
+  ], EXP);
+  assert.equal(m.get("5001"), "p-esta");
+  assert.equal(m.get("5002"), "p2");
+  assert.equal(m.size, 2);
+});
+
+test("0496: negócio que já casou por bitrix_deal_id não é trocado", () => {
+  const m = paxDaVendaPorDeal([{ deal: "5001", passageiro_id: "p1", expedicao_id: EXP }], EXP, new Set(["5001"]));
+  assert.equal(m.size, 0);
+});
+
+test("0496: passageiro da venda (sem negócio) vira 'atualizar' e ganha o nº do negócio — nunca 'criar'", () => {
+  const daVenda = { id: "p1", expedicao_id: EXP, pendente_aprovacao: false, nome_completo: "Maria da Silva", cpf: null, bitrix_deal_id: null };
+  const r = decidirCasamento(dados(), { expedicaoId: EXP, porDeal: daVenda, lista: [daVenda] });
+  assert.equal(r.acao, "atualizar");
+  assert.equal(r.patch.bitrix_deal_id, "5001");
+  assert.equal(r.patch.cpf, "12345678909");
 });

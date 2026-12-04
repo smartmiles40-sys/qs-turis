@@ -327,7 +327,7 @@ export default function BlocoExpedicao({ item, viajantes, expedicoes, carregando
                   {cond === "expedamigo" && <p className="text-[12px] mt-1" style={{ color: "var(--ink3)" }}>Está como ExpedAmigo (definido pelo Operacional).</p>}
                 </Campo>
                 </div>
-                <Campo rotulo="Quarto">
+                <Campo rotulo="Quarto *">
                   <select className="rel-input" value={v.quarto_desejado} onChange={(e) => mudar(v.chave, { quarto_desejado: e.target.value })}>
                     {["", ...QUARTOS_EXPEDICAO].map((o) => <option key={o} value={o}>{o || "Escolha…"}</option>)}
                   </select>
