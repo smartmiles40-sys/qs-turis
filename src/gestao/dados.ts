@@ -132,7 +132,7 @@ async function alertaReuniaoSemBitrix(): Promise<Alerta> {
   const base: Alerta = { id: "reuniao-bitrix", setor: "closer", titulo: "Reuniões que não chegaram no Bitrix (últimos 30 dias)", n: null, tom: "warn", link: "#closer/agenda/dia", linkRotulo: "Abrir a agenda" };
   const desde = new Date(Date.now() - 30 * 86_400_000).toISOString();
   const q = () => supabase.from("qs_meetings").select("id", { count: "exact", head: true })
-    .not("status", "in", "(cancelada,arquivada)").gte("created_at", desde);
+    .not("status", "in", "(cancelada,arquivada,aguardando_aprovacao)").gte("created_at", desde);
   const [total, comErro] = await Promise.all([
     contar(q().or("bitrix_synced.not.is.true,bitrix_error.not.is.null")),
     contar(q().not("bitrix_error", "is", null)),

@@ -12,6 +12,7 @@ import { useQsAuth, canSeeAllData } from "@/contexts/QsAuthContext";
 import { formatPhoneDisplay } from "@/lib/whatsapp";
 import { STATUS_LABELS } from "./types";
 import type { LeadStatus } from "./types";
+import { semAcento } from "@/lib/semAcento";
 
 interface Hit {
   id: string;
@@ -75,7 +76,7 @@ export default function CommandPalette({ onOpenLead }: { onOpenLead: (leadId: st
       const like = `%${q.replace(/[%_]/g, "")}%`;
       const digits = q.replace(/\D/g, "");
       const ors = [
-        `full_name.ilike.${like}`,
+        `full_name_busca.ilike.%${semAcento(q).replace(/[%_]/g, "")}%`,
         `company_name.ilike.${like}`,
         `email.ilike.${like}`,
         `bitrix_id.ilike.${like}`,

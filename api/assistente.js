@@ -20,6 +20,7 @@
 // -----------------------------------------------------------------------------
 
 import { comSentry } from './_sentry.js';
+import { semAcento } from './_buscaPessoa.js';
 
 const MODELO = () => process.env.OPENAI_MODEL || 'gpt-4o-mini';
 const MAX_RODADAS = 4;
@@ -175,7 +176,7 @@ function ferramentas(sb, eu, links) {
         eu.setores.includes('comercial')
           ? sb.q(`qs_leads?select=id,full_name,phone,status,updated_at&order=updated_at.desc&limit=8&${soNumero
             ? `phone=ilike.${encodeURIComponent(`*${d.slice(-8)}*`)}`
-            : `or=${encodeURIComponent(`(full_name.ilike.*${t}*,email.ilike.*${t}*)`)}`}`).catch(() => [])
+            : `or=${encodeURIComponent(`(full_name_busca.ilike.*${semAcento(t)}*,email.ilike.*${t}*)`)}`}`).catch(() => [])
           : [],
       ]);
       const cs = (clientes || []).slice(0, 8).map((c) => {

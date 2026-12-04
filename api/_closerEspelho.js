@@ -23,7 +23,7 @@
 //                  timeline do pai e de cada filho (uma vez — marca no histórico).
 // -----------------------------------------------------------------------------
 
-import { CAMPO_MOTIVO_DESISTENCIA, CAMPO_MOTIVO_PERDA, CAMPO_TIPO_VENDA, ETAPAS_DE_VENDA, FUNIL_COMERCIAL, FUNIL_PRE_VENDAS, NOME_ETAPA, planejarEspelho } from './_closerBitrixPlano.js';
+import { CAMPO_MOTIVO_DESISTENCIA, CAMPO_MOTIVO_PERDA, CAMPO_QTD_PAX, CAMPO_TIPO_VENDA, ETAPAS_DE_VENDA, FUNIL_COMERCIAL, FUNIL_PRE_VENDAS, NOME_ETAPA, planejarEspelho } from './_closerBitrixPlano.js';
 import { carregarFamilia, carregarVenda, espelharFamilia, filhosAtivos, resumoDaFamilia, somaDosFilhos, textoVendaCancelada } from './_closerBitrixFamilia.js';
 
 const SERVICO = {
@@ -204,7 +204,8 @@ export async function espelharCartao(negocioId, u, extra = {}, deps) {
       const titularNome = familia.pessoas.find((p) => p.comprador)?.cliente?.nome || deal.TITLE || '';
       const listaDoPai = String(destino.para.funil) === String(deal.CATEGORY_ID ?? '0') ? lista : listaComercial || lista;
       // O filho herda do pai o que o pai vai receber agora (ex.: "Tipo de venda" da pré-venda).
-      const { OPPORTUNITY: _o, CURRENCY_ID: _c, STAGE_ID: _s, CATEGORY_ID: _f, ...herda } = destino.fields;
+      // A quantidade de passageiros (03/12) é do grupo todo: fica só no card do pai.
+      const { OPPORTUNITY: _o, CURRENCY_ID: _c, STAGE_ID: _s, CATEGORY_ID: _f, [CAMPO_QTD_PAX]: _p, ...herda } = destino.fields;
       fam = await espelharFamilia(
         { familia, titularNome, dealPai: { ...deal, ...herda, ID: dealId }, para: destino.para, lista: listaDoPai, porPessoa, cancelada },
         { bx, rest },

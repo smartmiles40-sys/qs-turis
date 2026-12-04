@@ -353,7 +353,80 @@ export function sameDay(a: Date, b: Date): boolean {
  * banco recusava ao marcar), e desistência/no-show ficavam presas no banco.
  * Desistência, no-show, arquivada, cancelada e reagendada LIBERAM o horário.
  */
-export const STATUS_QUE_OCUPA: readonly string[] = ["agendada", "confirmada", "realizada"];
+export const STATUS_QUE_OCUPA: readonly string[] = ["agendada", "confirmada", "realizada", "aguardando_aprovacao"];
+
+// ── FORA DO HORÁRIO → APROVAÇÃO DO GESTOR (Bruno, 04/12/2026; 0493) ─────────
+// A agenda continua aberta (17/08), mas o SDR que marca longe do expediente não
+// agenda direto: pede ao gestor. "Longe" = 1h ou mais fora da janela comercial
+// (09:00–19:30 → 20:30 em diante e 08:00 pra trás passam pelo gestor; 19:45 e
+// 08:30 não) e QUALQUER horário no sábado ou domingo. A referência é a janela
+// comercial (qs_settings.agenda_janela_agendamento), não o expediente de cada
+// closer — o cadastrado hoje (07:30–22:30) é largo de propósito, pra grade.
+
+/** Folga em volta da janela antes de precisar do gestor. */
+export const FOLGA_APROVACAO_MIN = 60;
+
+/**
+ * Por que este horário precisa do gestor — ou null quando o SDR marca direto.
+ * O texto vai pro aviso do gestor e pra tela, então é frase pronta.
+ */
+export function motivoDeAprovacao(inicio: Date, janela: JanelaAgendamento = JANELA_AGENDAMENTO_PADRAO): string | null {
+  if (Number.isNaN(inicio.getTime())) return null;
+  const dia = inicio.getDay();
+  if (dia === 0) return "Domingo";
+  if (dia === 6) return "Sábado";
+  const ini = minutosDoDia(janela.inicio) ?? minutosDoDia(JANELA_AGENDAMENTO_PADRAO.inicio)!;
+  const fim = minutosDoDia(janela.fim) ?? minutosDoDia(JANELA_AGENDAMENTO_PADRAO.fim)!;
+  const agora = inicio.getHours() * 60 + inicio.getMinutes();
+  if (agora >= fim + FOLGA_APROVACAO_MIN) return `Fora do horário (depois das ${janela.fim})`;
+  if (agora <= ini - FOLGA_APROVACAO_MIN) return `Fora do horário (antes das ${janela.inicio})`;
+  return null;
+}
+
+/** Igual ao motivoDeAprovacao, já com a janela configurada no banco. */
+export async function precisaAprovacao(inicio: Date): Promise<string | null> {
+  return motivoDeAprovacao(inicio, await loadJanelaAgendamento());
+}
+
+/**
+ * INDICAÇÃO (0493): a reunião vai pro closer de quem indicou, não pro rodízio.
+ * Confere só o que é físico — ele tem outra reunião (ou pedido) nesse horário?
+ */
+export async function closerFixoLivre(
+  closerId: string,
+  inicio: Date,
+  duracaoMin: number,
+  ignoreMeetingId?: string
+): Promise<{ ok: true } | { ok: false; error: string }> {
+  if (Number.isNaN(inicio.getTime())) return { ok: false, error: "Data e hora inválidas." };
+  if (inicio.getTime() < Date.now()) return { ok: false, error: "Esse horário já passou." };
+  const fim = new Date(inicio.getTime() + duracaoMin * 60_000);
+  const { data, error } = await supabase
+    .from("qs_meetings")
+    .select("id, scheduled_at, ends_at, duration_min, status")
+    .eq("closer_id", closerId)
+    .in("status", STATUS_QUE_OCUPA as string[])
+    .gte("scheduled_at", new Date(inicio.getTime() - 6 * 3_600_000).toISOString())
+    .lt("scheduled_at", fim.toISOString());
+  if (error) return { ok: true }; // o banco ainda barra o choque na gravação
+  const choca = (data ?? []).some((m) => {
+    if (ignoreMeetingId && m.id === ignoreMeetingId) return false;
+    const s = new Date(m.scheduled_at).getTime();
+    const e = m.ends_at ? new Date(m.ends_at).getTime() : s + (m.duration_min ?? DURACAO_PADRAO_MIN) * 60_000;
+    return s < fim.getTime() && e > inicio.getTime();
+  });
+  return choca
+    ? { ok: false, error: "O especialista de quem indicou já tem reunião nesse horário. Escolha outro horário." }
+    : { ok: true };
+}
+
+/** O especialista que atendeu/vendeu pra quem indicou (RPC 0493). null = rodízio. */
+export async function closerDaIndicacao(indicadorLeadId: string): Promise<{ id: string; name: string } | null> {
+  const { data, error } = await supabase.rpc("qs_closer_da_indicacao", { p_indicador: indicadorLeadId });
+  if (error) return null;
+  const r = (Array.isArray(data) ? data[0] : data) as { closer_id?: string; closer_nome?: string } | null;
+  return r?.closer_id ? { id: r.closer_id, name: r.closer_nome ?? "Especialista" } : null;
+}
 
 export function computeDaySlots(input: SlotInput, day: Date, opts: SlotOptions = {}): Slot[] {
   const { closerId } = input;

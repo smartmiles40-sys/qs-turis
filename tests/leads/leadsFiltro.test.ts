@@ -38,8 +38,11 @@ test("filtros simples viram eq na coluna certa; recorte do SDR vem primeiro", ()
 test("busca procura em nome, empresa, e-mail e ID Bitrix; telefone só com 4+ dígitos", () => {
   assert.equal(
     expressaoBusca("Maria"),
-    'full_name.ilike."%maria%",company_name.ilike."%maria%",email.ilike."%maria%",bitrix_id.ilike."%maria%"',
+    'full_name_busca.ilike."%maria%",company_name.ilike."%maria%",email.ilike."%maria%",bitrix_id.ilike."%maria%"',
   );
+  // 0465: nome sem acento dos dois lados ("José" e "Jose" viram "jose").
+  assert.ok(expressaoBusca("José")!.startsWith('full_name_busca.ilike."%jose%"'));
+  assert.ok(expressaoBusca("Fátima")!.startsWith('full_name_busca.ilike."%fatima%"'));
   const comFone = expressaoBusca("(85) 9966")!;
   assert.match(comFone, /phone\.match\."8\[\^0-9\]\*5\[\^0-9\]\*9\[\^0-9\]\*9\[\^0-9\]\*6\[\^0-9\]\*6"$/);
   assert.ok(!expressaoBusca("85 9")!.includes("phone"), "3 dígitos não buscam telefone (regra antiga)");
@@ -49,7 +52,7 @@ test("texto do usuário não vira sintaxe: vírgula, parêntese, aspas, % e _", 
   assert.equal(padraoContem("50%_x\\"), "%50\\%\\_x\\\\%");
   assert.equal(aspasPostgrest('a"b\\c'), '"a\\"b\\\\c"');
   const e = expressaoBusca("silva, (joão)")!;
-  assert.ok(e.startsWith('full_name.ilike."%silva, (joão)%"'));
+  assert.ok(e.startsWith('full_name_busca.ilike."%silva, (joao)%"'));
 });
 
 test("regex de telefone acha EXATAMENTE o que o includes() nos dígitos achava", () => {
@@ -87,7 +90,7 @@ test("sem fonte = segment nulo ou vazio; junto com a busca vira and(or(),or())",
   assert.equal(ops.length, 1);
   assert.equal(ops[0].op, "or");
   const expr = (ops[0] as { expr: string }).expr;
-  assert.ok(expr.startsWith("and(or(full_name.ilike."));
+  assert.ok(expr.startsWith("and(or(full_name_busca.ilike."));
   assert.ok(expr.endsWith(',or(segment.is.null,segment.eq.""))'));
 });
 

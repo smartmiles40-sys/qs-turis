@@ -42,6 +42,7 @@ import AtualizacoesViajante from "@/viagem-eventos/AtualizacoesViajante";
 import { HistoricoViagem } from "./DonoViagem";
 import PreferenciasViagem from "./PreferenciasViagem";
 import FichaFechamentoResumo from "@/closer/FichaFechamentoResumo";
+import ContextoDoComercial from "@/clientes/ContextoDoComercial";
 import { desarquivarViagens } from "../lib/operacao";
 import { podeGerirRelacionamento } from "../equipe/permissao";
 import { BotaoSubirVenda } from "@/venda/SubirVenda";
@@ -596,6 +597,9 @@ export default function ViagemPage({ id, onVoltar, onAbrirCliente, onAbrirConver
 
               {/* 0176: o que o closer consolidou (itens, plano de pagamento, preferências). Sem venda consolidada não aparece nada. */}
               <FichaFechamentoResumo viagemId={v.id} />
+
+              {/* 03/12 (0460, "o processo é um só"): ficha SPIN, conversa, reunião e o que o closer anotou — o lead desta venda primeiro */}
+              <ContextoDoComercial viagemId={v.id} clienteId={v.cliente_id} recolhido />
             </aside>
           </div>
 

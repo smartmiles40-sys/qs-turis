@@ -94,10 +94,10 @@ export async function listarRequisitosDe(passageiroIds: string[]): Promise<Passa
 // a ler outro campo, ACRESCENTE aqui e no Pick (o TypeScript acusa).
 // -----------------------------------------------------------------------------
 export const COLUNAS_PAX_PRONTIDAO =
-  "id, expedicao_id, nome_completo, tipo, status_reserva, cpf, data_nascimento, passaporte, validade_passaporte, passaporte_arquivo_id, contrato_assinado, created_at";
+  "id, expedicao_id, nome_completo, tipo, status_reserva, cpf, data_nascimento, passaporte, validade_passaporte, passaporte_arquivo_id, contrato_assinado, created_at, endereco_cidade";
 export type PaxProntidao = Pick<PassageiroRow,
   "id" | "expedicao_id" | "nome_completo" | "tipo" | "status_reserva" | "cpf" | "data_nascimento"
-  | "passaporte" | "validade_passaporte" | "passaporte_arquivo_id" | "contrato_assinado" | "created_at">;
+  | "passaporte" | "validade_passaporte" | "passaporte_arquivo_id" | "contrato_assinado" | "created_at" | "endereco_cidade">;
 
 export const COLUNAS_REQ_PRONTIDAO = "id, passageiro_id, tipo, descricao, status, obrigatoriedade, bloqueia_embarque, validade, arquivo_id";
 export type ReqProntidao = Pick<PassageiroRequisitoRow,

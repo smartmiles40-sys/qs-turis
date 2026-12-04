@@ -22,7 +22,7 @@ test("mensagem: primeiro nome, expedição e link no lugar", () => {
 
 test("mensagem: pacote fala 'sua viagem' e 'viagem'", () => {
   const m = montarMensagemOnboarding("João", { nome: "Lisboa", tipo: "pacote" }, "L");
-  assert.ok(m.includes("na sua viagem Lisboa"));
+  assert.ok(m.includes("na sua viagem Lisboa"), m);
   assert.ok(m.includes("informações da sua viagem no *Portal do Viajante*"));
 });
 

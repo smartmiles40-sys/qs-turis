@@ -137,6 +137,30 @@ test("rodada única: roda com env e flag desligadas, tudo pelo porteiro com p_co
   assert.ok(!reg.some((i) => "sincronizado_em" in i), "não finge que o espelho ao vivo sincronizou");
 });
 
+test("rodada única sem_apagar (0453): traz pelo porteiro mas não apaga nada no QS", async () => {
+  const { fn, pedidos } = dubleFetch(
+    {
+      quartos: [{ id: "q1", numero: "8", updated_at: TS }],
+      passageiro_quarto: [{ id: "pq1", passageiro_id: "p1", quarto_id: "q1" }],
+    },
+    { recuperar: { corte: CORTE }, idsVistos: { quartos: ["q1", "q-velho"], passageiro_quarto: ["pq1", "pq-velho"] } },
+  );
+  const r = await rodarEspelho({ env: ENV_DESLIGADO, rodadaUnica: true, semApagar: true, fetchImpl: fn as never });
+  assert.equal(r.ok, true, JSON.stringify(r));
+  assert.equal(r.sem_apagar, true);
+  assert.match(String(r.limpeza), /pulada/);
+  assert.ok(pedidos.some((p) => p.url.endsWith("/rpc/exp_recuperar_aplicar")), "traz pelo porteiro");
+  assert.ok(!pedidos.some((p) => p.url.endsWith("/rpc/exp_recuperar_apagar")), "não apaga (nem rooming)");
+  assert.ok(!pedidos.some((p) => p.url.endsWith("/rpc/exp_espelho_apagar")), "não apaga (nem rooming)");
+});
+
+test("sem_apagar só vale na rodada única (rodada normal desligada continua não fazendo nada)", async () => {
+  const { fn, pedidos } = dubleFetch({}, { recuperar: { corte: CORTE } });
+  const r = await rodarEspelho({ env: ENV_DESLIGADO, semApagar: true, fetchImpl: fn as never });
+  assert.equal(r.desligado, true);
+  assert.equal(pedidos.length, 0);
+});
+
 test("rodada única seca: só conta, não chama porteiro nem grava estado", async () => {
   const { fn, pedidos } = dubleFetch({ quartos: [{ id: "q1", numero: "8", updated_at: TS }] }, { recuperar: { corte: CORTE } });
   const r = await rodarEspelho({ env: ENV_DESLIGADO, rodadaUnica: true, seco: true, fetchImpl: fn as never });

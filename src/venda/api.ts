@@ -25,6 +25,7 @@ import {
 import { familiaParaPayload, lerCancelamento, lerVendaDoContrato, linhasParaPayload, type ContratoDoCartao, type PaxAtivo, type ResultadoCancelamento, type VendaDoContrato } from "./vendaFinal";
 import { condicaoDe, extrasParaPayload, vinculoDeValido } from "./vendaRegras";
 import { comTrechos, dadosParaBanco, lerTrechos } from "./iata";
+import { semAcento } from "@/lib/semAcento";
 
 export type OrigemVenda = "closer" | "rel" | "ops";
 
@@ -296,7 +297,7 @@ export async function cartoesParaLigar(busca: string): Promise<CartaoParaLigar[]
   const { data, error } = await supabase.from("qs_closer_negocios")
     .select("id, etapa, lead:qs_leads!inner(full_name, first_name, last_name), closer:qs_users!qs_closer_negocios_closer_id_fkey(name)")
     .is("arquivado_em", null).not("etapa", "in", "(perdido,venda_cancelada)")
-    .ilike("lead.full_name", `%${q}%`).limit(20);
+    .ilike("lead.full_name_busca", `%${semAcento(q)}%`).limit(20);
   if (error) return [];
   type Linha = { id: string; etapa: string | null; lead: { full_name: string | null; first_name: string | null; last_name: string | null } | null; closer: { name: string | null } | null };
   return ((data ?? []) as unknown as Linha[]).map((n) => ({
@@ -462,6 +463,12 @@ export async function cancelarVenda(vendaId: string, motivo: string): Promise<Re
     throw new Error(erroDaVenda(error));
   }
   return lerCancelamento(data);
+}
+
+/** 04/12: a venda já tem o Pix de entrada lançado (valor > 0)? — etapa 1 do passo a passo do cartão. */
+export async function temPixDeEntrada(vendaId: string): Promise<boolean> {
+  const { data, error } = await supabase.from("qs_venda_pagamentos").select("valor").eq("venda_id", vendaId).eq("forma", "pix_entrada").gt("valor", 0).limit(1);
+  return !error && (data ?? []).length > 0;
 }
 
 /** A venda deste cartão que ainda vale (não cancelada) — pro botão "Cancelar venda". null = nenhuma (ou banco antigo). */

@@ -161,9 +161,9 @@ export default function AdvancedAnalyticsPanel() {
           .select("lead_id")
           .not("lead_id", "is", null)
           // Reunião CANCELADA não conta como "teve reunião" (mesmo critério do funil
-          // do dashboard principal, que usa .not("status", "in", "(cancelada,arquivada)")) — senão a
+          // do dashboard principal, que usa .not("status", "in", "(cancelada,arquivada,aguardando_aprovacao)")) — senão a
           // etapa reunião infla e diverge do outro painel.
-          .not("status", "in", "(cancelada,arquivada)")
+          .not("status", "in", "(cancelada,arquivada,aguardando_aprovacao)")
           .order("id")
           .range(f, t),
       );

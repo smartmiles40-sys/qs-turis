@@ -18,7 +18,7 @@ import { mascaraCpf } from "../lib/cpf";
 import type { ResultadoProntidao } from "../lib/prontidao/regras";
 import type { ExpedicaoRow, PassageiroRow, SaudePassageiro, StatusReserva, TipoPassageiro } from "../lib/database";
 import type { DadosAba } from "./dados";
-import { atualizarPassageiro, espalharVacina, removerPassageiro } from "./dados";
+import { atualizarPassageiro, espalharVacina, removerPassageiro, salvarAereoProprio } from "./dados";
 import { ProntidaoConteudo } from "./Prontidao";
 import SaudeCampos from "./SaudeCampos";
 import { Bloco, LiberarExpedAmigo, MudarExpedicao, PassaporteAnexo, PasseiosEExtensoes, PerfilConexoes, QuartoAcompanhante } from "./blocos";
@@ -26,6 +26,7 @@ import { Ponto, SeloFidelidade } from "./pecas";
 import BlocoFichaCliente from "@/clientes/BlocoFichaCliente";
 import { BlocoValoresPax } from "../valores/PainelValores";
 import CancelarVendaModal from "@/cancelamento/CancelarVendaModal";
+import ExtrairDadosClaude from "../extrair/ExtrairDadosClaude";
 
 const CAMPOS_TEXTO = [
   "nome_completo", "cpf", "telefone", "passaporte", "validade_passaporte", "data_nascimento", "email", "observacoes",
@@ -55,7 +56,9 @@ export default function EditarPassageiro({ exp, pax, dados, resultado, posicao, 
   const [salvando, setSalvando] = useState(false);
   const [cancelando, setCancelando] = useState(false);
   const [erros, setErros] = useState<Partial<Record<CampoTexto, string>>>({});
-  const sujo = JSON.stringify(f) !== JSON.stringify(inicial);
+  const [aereoProprio, setAereoProprio] = useState(!!pax.aereo_proprio);
+  const aereoMudou = aereoProprio !== !!pax.aereo_proprio;
+  const sujo = JSON.stringify(f) !== JSON.stringify(inicial) || aereoMudou;
   const set = (c: CampoTexto, v: string) => setF((x) => ({ ...x, [c]: v }));
   const aniv = aniversarioNaViagem(f.data_nascimento || null, exp.data_embarque, exp.data_retorno);
 
@@ -75,8 +78,11 @@ export default function EditarPassageiro({ exp, pax, dados, resultado, posicao, 
       patch.saude = Object.fromEntries(Object.entries(f.saude).filter(([, v]) => v != null && String(v).trim() !== ""));
     }
     if (vaiCancelar) {
-      if (Object.keys(patch).length) {
-        try { await atualizarPassageiro(pax.id, patch as Partial<PassageiroRow>); }
+      if (Object.keys(patch).length || aereoMudou) {
+        try {
+          if (Object.keys(patch).length) await atualizarPassageiro(pax.id, patch as Partial<PassageiroRow>);
+          if (aereoMudou) await salvarAereoProprio(pax.id, aereoProprio);
+        }
         catch (er) { avisar(er instanceof Error ? er.message : "Erro ao salvar", "erro"); return; }
       }
       setCancelando(true);
@@ -84,7 +90,8 @@ export default function EditarPassageiro({ exp, pax, dados, resultado, posicao, 
     }
     setSalvando(true);
     try {
-      await atualizarPassageiro(pax.id, patch as Partial<PassageiroRow>);
+      if (Object.keys(patch).length) await atualizarPassageiro(pax.id, patch as Partial<PassageiroRow>);
+      if (aereoMudou) await salvarAereoProprio(pax.id, aereoProprio);
       const cert = f.saude.vacina_febre_amarela_arquivo_id;
       if (cert && cert !== inicial.saude.vacina_febre_amarela_arquivo_id) await espalharVacina(f.cpf || pax.cpf, cert).catch(() => 0);
       avisar("Passageiro atualizado");
@@ -109,6 +116,8 @@ export default function EditarPassageiro({ exp, pax, dados, resultado, posicao, 
         <SeloFidelidade posicao={posicao} />
         <span>Dados pessoais, prontidão e saúde do passageiro.</span>
         <button className="underline" style={{ color: "var(--rel-ink)" }} onClick={onPerfil}>Abrir página completa</button>
+        <ExtrairDadosClaude expedicaoId={exp.id} passageiroId={pax.id}
+          gatilho={(abrir) => <button className="underline" style={{ color: "var(--rel-ink)" }} onClick={abrir} title="Extrair os dados deste passageiro pra conferir na Claude">Extrair p/ Claude</button>} />
       </span>}
       rodape={<>
         <Botao onClick={onFechar}>Fechar</Botao>
@@ -152,6 +161,14 @@ export default function EditarPassageiro({ exp, pax, dados, resultado, posicao, 
               <b>Aniversário na viagem: </b>
               {aniv ? `🎂 Faz aniversário em ${formatDate(aniv.data)}${aniv.idade != null ? ` (${aniv.idade} anos)` : ""}` : "Não faz aniversário durante esta viagem."}
             </div>
+            {/* Aéreo próprio (0439): esconde os voos de grupo no portal do ExpedAmigo deste passageiro. */}
+            <label className="flex cursor-pointer items-start gap-2 rounded-lg px-3 py-2.5 text-[12.5px]" style={{ background: "var(--card2)", border: "1px solid var(--line)" }}>
+              <input type="checkbox" className="mt-0.5 h-4 w-4" checked={aereoProprio} disabled={somenteLeitura} onChange={(e) => setAereoProprio(e.target.checked)} />
+              <span style={{ color: "var(--ink)" }}>
+                <b>Compra o próprio aéreo</b> — comprou a passagem por conta própria (não com a agência).
+                <span className="mt-0.5 block" style={{ color: "var(--ink2)" }}>Oculta os voos de grupo no portal do ExpedAmigo deste passageiro.</span>
+              </span>
+            </label>
             <Campo rotulo="Observações">
               <textarea className="rel-input" rows={3} value={f.observacoes} disabled={somenteLeitura} onChange={(e) => set("observacoes", e.target.value)} />
             </Campo>

@@ -14,7 +14,7 @@ import { notifyBitrix } from "@/lib/qs/bitrixSync";
 import { createMeeting, avisarBitrixDaSala, transferirLeadProCloser, vincularCardAoBitrix, somenteDigitos } from "@/lib/qs/meetings";
 import CampoBitrixId from "@/components/sdr/agenda/CampoBitrixId";
 import { criarCardNoBitrix } from "@/components/sdr/leads/cardBitrix";
-import { fetchClosers, fetchCloserConfigs, configFor, escolherEspecialista } from "@/lib/qs/closerAgenda";
+import { fetchClosers, fetchCloserConfigs, configFor, escolherEspecialista, precisaAprovacao, motivoDeAprovacao, closerFixoLivre } from "@/lib/qs/closerAgenda";
 import { getSetting } from "@/lib/qsSettings";
 import AgendaMiniatura from "@/components/sdr/agenda/AgendaMiniatura";
 import RespostasDoFormulario from "@/components/sdr/leads/RespostasDoFormulario";
@@ -24,7 +24,8 @@ import { confirmar } from "@/lib/qs/confirmar";
 import { criarEvento } from "@/lib/qs/agendaMeet";
 import { notifyError, notifySuccess } from "@/lib/qs/notify";
 import { completeTask, skipTask, fetchQsUsers, transferLead, fetchActivityCounts, fetchActivityCountOnDay, fetchActivityGoals, fetchMeetingCounts, fetchMeetingKpis, fetchContactBreakdownToday, createCadenceTasks, undoCompleteTask, updateOpenTask, deleteExtraTask, fetchCadenceScripts, fetchAvailableCadences, fetchQueueTasks, fetchLeadsDaFila, fetchNoteCountsByLead, fetchContactedLeadIds, fetchLossReasons, type CadenceScriptRow, type ContactBreakdownRow, type MeetingKpis, type DayActivityCount } from "@/lib/qs/queries";
-import { useQsAuth, canSeeAllData } from "@/contexts/QsAuthContext";
+import { useQsAuth, canSeeAllData, coordena } from "@/contexts/QsAuthContext";
+import CampoIndicacao, { salvarIndicacaoNoLead, type Indicacao } from "@/components/sdr/agenda/CampoIndicacao";
 import { useChatAppDock } from "@/contexts/ChatAppDockContext";
 import { useWhatsAppApp } from "@/lib/qs/waApp";
 import { caronaDasOportunidades } from "@/lib/qs/oportunidadeFutura";
@@ -743,6 +744,8 @@ export default function TasksPanel({ onOpenLead, ownerFilter: ownerFilterProp, o
   const [transferTo, setTransferTo] = useState("");
   // "Ganho" → formulário de agendamento da reunião
   const [meetingFor, setMeetingFor] = useState<{ taskId: string; leadId: string; leadName: string } | null>(null);
+  // INDICAÇÃO no Ganho (04/12/2026, 0493): vai pro especialista de quem indicou.
+  const [indicacaoGanho, setIndicacaoGanho] = useState<Indicacao | null>(null);
   // O que a tela de sucesso mostra depois que a reunião foi criada.
   const [meetingDone, setMeetingDone] = useState<MeetingDone | null>(null);
   const [linkCopiado, setLinkCopiado] = useState(false);
@@ -1275,6 +1278,7 @@ export default function TasksPanel({ onOpenLead, ownerFilter: ownerFilterProp, o
     setCotacaoDados(COTACAO_VAZIA);
     setPendingResult(null);
     setMeetingFor({ taskId: task.id, leadId: task.lead_id, leadName: lead?.full_name ?? "Lead" });
+    setIndicacaoGanho(null);
   }
 
   // Cancela o modal de agendamento COM rede de segurança. No caminho "com avanço"
@@ -1495,12 +1499,26 @@ export default function TasksPanel({ onOpenLead, ownerFilter: ownerFilterProp, o
     // QUEM ATENDE é decidido aqui, com a agenda buscada de novo (02/12/2026).
     // Substitui a conferência do closer escolhido no select: escolherEspecialista
     // só devolve alguém que está livre nesse horário.
-    const escolha = await escolherEspecialista(inicio, meeting.duracaoMin);
-    if (!escolha.ok) {
-      notifyError(`${escolha.error} (A reunião ocupa ${meeting.duracaoMin} min.)`);
-      return;
+    // FORA DO HORÁRIO (04/12/2026, 0493): SDR marcando 1h+ fora da janela
+    // comercial ou no fim de semana vira PEDIDO pro gestor aprovar.
+    const pedeAprovacao = !coordena(currentUser, "comercial") && currentUser?.role !== "closer";
+    const pedido = pedeAprovacao ? await precisaAprovacao(inicio) : null;
+    let especialista: { id: string; name: string };
+    if (indicacaoGanho?.closerId) {
+      const livre = await closerFixoLivre(indicacaoGanho.closerId, inicio, meeting.duracaoMin);
+      if (!livre.ok) {
+        notifyError(livre.error);
+        return;
+      }
+      especialista = { id: indicacaoGanho.closerId, name: indicacaoGanho.closerNome ?? "Especialista" };
+    } else {
+      const escolha = await escolherEspecialista(inicio, meeting.duracaoMin);
+      if (!escolha.ok) {
+        notifyError(`${escolha.error} (A reunião ocupa ${meeting.duracaoMin} min.)`);
+        return;
+      }
+      especialista = escolha.especialista;
     }
-    const especialista = escolha.especialista;
     setSavingMeeting(true);
     const { taskId, leadId, leadName } = meetingFor;
     const currentTask = tasks.find((t) => t.id === taskId);
@@ -1548,6 +1566,7 @@ export default function TasksPanel({ onOpenLead, ownerFilter: ownerFilterProp, o
         notes: resumo,
         booking_date: meeting.dataAgendamento || null,
         temperatura_sdr: meeting.temperaturaSdr || null,
+        aguardandoAprovacao: pedido,
       });
       // A REUNIÃO É O FATO CENTRAL DO GANHO — se ela não gravou, nada mais pode
       // acontecer. Antes o erro só entrava numa lista de avisos e o fluxo seguia:
@@ -1563,6 +1582,22 @@ export default function TasksPanel({ onOpenLead, ownerFilter: ownerFilterProp, o
             ? "Esse horário acabou de ser ocupado. Escolha outro horário — nada foi alterado."
             : `A reunião não pôde ser registrada (${res.error}). Nada foi alterado — tente de novo.`
         );
+        return;
+      }
+      void salvarIndicacaoNoLead(leadId, indicacaoGanho);
+      // PEDIDO fora do horário: horário segurado, e só. A atividade continua
+      // na fila e o lead continua do SDR até o gestor responder — aprovado,
+      // a reunião segue o caminho normal (Bitrix, Meet, lead pro especialista);
+      // recusado, o SDR recebe o aviso e remarca daqui mesmo.
+      if (res.pendente) {
+        if (meeting.emailCliente) {
+          await supabase.from("qs_leads").update({ email: meeting.emailCliente }).eq("id", leadId);
+        }
+        await persistObservation(leadId, `Pedido de agendamento (${pedido}) enviado ao gestor — ${meeting.dataHora}. ${resumo}`, ["reuniao"]);
+        notifySuccess(`${pedido}: pedido enviado ao gestor. O horário fica segurado e você recebe um aviso quando ele responder.`);
+        setSavingMeeting(false);
+        setMeetingFor(null);
+        setIndicacaoGanho(null);
         return;
       }
       // ── Google Meet automático ────────────────────────────────────────────
@@ -1664,6 +1699,7 @@ export default function TasksPanel({ onOpenLead, ownerFilter: ownerFilterProp, o
     setObsText("");
     setSavingMeeting(false);
     setMeetingFor(null);
+    setIndicacaoGanho(null);
     refreshCounts();
     // A tela de sucesso substitui o toast: o link do Meet fica À VISTA, com
     // "Copiar" e "Abrir conversa". Fechar com um toast obrigava o SDR a ir em
@@ -4840,6 +4876,19 @@ export default function TasksPanel({ onOpenLead, ownerFilter: ownerFilterProp, o
                   Esta é a agenda do time de especialistas. O sistema define quem atende.
                 </p>
               </div>
+              <CampoIndicacao value={indicacaoGanho} onChange={setIndicacaoGanho} leadAtualId={meetingFor?.leadId ?? null} />
+              {indicacaoGanho?.closerId && (
+                <p className="text-[10.5px] text-green-700">
+                  Indicação: o horário é conferido na agenda do especialista de quem indicou.
+                </p>
+              )}
+              {meeting.dataHora && !coordena(currentUser, "comercial") && currentUser?.role !== "closer" &&
+                motivoDeAprovacao(new Date(meeting.dataHora)) && (
+                <div className="rounded-lg border border-yellow-300 bg-yellow-50 px-3 py-2 text-xs text-yellow-900">
+                  <strong>{motivoDeAprovacao(new Date(meeting.dataHora))}.</strong> Esse agendamento vai pro gestor aprovar —
+                  o horário fica segurado e você recebe um aviso com a resposta.
+                </div>
+              )}
               <AgendaMiniatura
                 dia={meeting.dataHora ? new Date(meeting.dataHora) : null}
                 selecionado={meeting.dataHora ? new Date(meeting.dataHora) : null}

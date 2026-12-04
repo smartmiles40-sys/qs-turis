@@ -10,7 +10,7 @@ Todos os caminhos são relativos a `src/expedicoes/`, salvo quando indicado. "RL
 
 ### 1.1 Quem monta a área
 
-- **Operações** (`src/ops/OpsApp.tsx`) é quem edita. O prefixo é `ops`. `TELAS` inclui `...TELAS_EXP`. Quando `ehExp(rota.tela)`, renderiza `<ExpedicoesArea tela={rota.tela} caminho={rota.id} ir={(tela, id) => ir({ tela, id })} />`. O menu vem de `grupoExpedicoes(contExp)` (`menu.ts`), com os itens Expedições, Pacotes, Inscrições, Avisos e Fornecedores. Os badges vêm de `useContagensExp.ts`.
+- **Operações** (`src/ops/OpsApp.tsx`) é quem edita. O prefixo é `ops`. `TELAS` inclui `...TELAS_EXP`. Quando `ehExp(rota.tela)`, renderiza `<ExpedicoesArea tela={rota.tela} caminho={rota.id} ir={(tela, id) => ir({ tela, id })} />`. O menu é montado no próprio `OpsApp.tsx` (03/12: `menu.ts` saiu — ver seção 7.0). Os badges vêm de `useContagensExp.ts` e `useVendasSemRevisao.ts`.
 - **Relacionamento** (`src/rel/RelApp.tsx`) abre em modo leitura (o banco decide via `is_readonly()`), mas pode decidir inscrições. Monta `<ExpedicoesArea setorRelacionamento tela={REL_EXP[rota.tela]} …/>`. O mapa `REL_EXP` (linha 72) é `exp-expedicoes→expedicoes`, `exp-pacotes→pacotes`, `exp-passageiros→passageiros`, `exp-inscricoes→inscricoes`, `exp-avisos→avisos`. O `ir` do Rel só navega para telas desse mapa. Uma chamada para outra tela (ex.: `clientes`) é **ignorada sem aviso**.
 - `ExpedicoesArea.tsx`: com `tela` igual a `expedicoes` ou `pacotes`, renderiza `ExpedicaoDetalhe` se houver `caminho` (com `key = 1º segmento`). Sem `caminho`, renderiza `ExpedicoesLista tipo="expedicao"|"pacote"`. As outras telas vêm de `PAGINAS` (lazy).
 
@@ -583,6 +583,15 @@ Outras observações úteis para o redesign:
 Irmãs (mesmo `viagem_grupo`, senão mesmo nome base, **e** mesma data de embarque) viram um alerta só, com números somados ("Tailândia G1 e G2 embarcam em 15 dias com 0 de 44 passageiros aptos"). O selo conta só Crítico + Atenção. Os links usam o endereço ANTIGO de aba (`ir("expedicoes", "<id>/<aba>")`) — **o cockpit novo precisa manter esses redirects** (`passageiros`, `valores`, `roteiro-lider`).
 
 Decisões: canceladas ficam fora das fases, da Linha do tempo e dos indicadores (aparecem só na Tabela, com chip "Cancelada"); a seção Concluídas mostra só os últimos 12 meses (as mais antigas ficam na Tabela, com aviso no cabeçalho da seção); "passageiros fora do Brasil" = não cancelados (líderes contam); o card de alertas não obedece aos filtros (é consolidado).
+
+### 7.0 Quadro por fase (03/12) — a 1ª tela do Operacional
+
+- `#ops` sem rota abre a Central na visão **Fases** (padrão; `visao=cartoes` = grade por ano, `visao=tabela` = Tabela). Colunas Vendendo · Preparação · Embarque ≤30d · Em viagem · Pós-viagem (últimos 60 dias, "Ver todas"); canceladas num bloco à parte.
+- Conta pura: `lib/quadroFases.ts` (`distribuirPorFase`, `contagemDaFase`, `alertasDoCartao`) — testes em `tests/expedicoes/quadroFases.test.ts`. A fase é a de `lib/fase.ts`.
+- Cartão: `lista/central/CartaoFase.tsx` (visual do cartão do sistema antigo) + linha "o que falta": selo app ✓/½/✗ (`useProntidaoAppLista`, 1 RPC), "N acima das vagas", "N tarefas atrasadas" (`checklist_atrasadas` em `lib/agregados.ts`, mesma leitura do checklist) e "N laudos pendentes" (`useSaudePendente`, 1 leitura, corte de 45 dias). Lápis = `EditarExpedicao`.
+- Atalhos no topo (só no Operacional, `ExpCtx.setorRelacionamento=false`): Pronto pro app, Saúde · médico, Resumo geral (`exp-inicio`).
+- Pacotes (`lista/pacotes/PacotesPersonalizados.tsx`) usam as mesmas colunas (`QuadroColunas`), padrão Fases, `?visao=lista` = a lista antiga.
+- Menu do Operacional (`src/ops/OpsApp.tsx`; `menu.ts` foi apagado): Expedições · Pacotes · Vendas novas · Solicitações · Clientes · Mais (Subir venda, Propostas, Cancelamentos) · Gestão (Fornecedores, Time, Acesso). "Vendas novas" = `src/ops/VendasNovas.tsx`, abas = rotas antigas `novas-vendas`, `revisar-vendas`, `inscricoes`.
 
 ### 7.1 Central: onde ficou cada ação da lista antiga
 

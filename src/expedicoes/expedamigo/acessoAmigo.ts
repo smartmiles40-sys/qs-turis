@@ -25,6 +25,7 @@ export const ALFABETO_CODIGO = "abcdefghjkmnpqrstuvwxyz23456789";
 export const TAMANHO_CODIGO = 10;
 
 /** Texto de boas-vindas do onboarding — verbatim do app antigo (lib/expedamigo/onboarding.ts). */
+// 03/12: texto novo do antigo (8662dbd, 02/12).
 export const MENSAGEM_ONBOARDING_PADRAO = `Oii, {nome}! Que alegria ter você com a gente na {rotulo_viagem} {expedição} 💚
 
 Aqui é o time de Relacionamento da Se Tu For, Eu Vou. A partir de agora, somos nós que acompanhamos você em cada etapa da preparação até o embarque, e também durante a viagem.

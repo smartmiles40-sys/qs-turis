@@ -94,41 +94,37 @@ export function ResumoRapido({ n, extras }: { n: Negocio; extras: ExtrasPerfil |
 // ── Passo a passo do fechamento ──────────────────────────────────────────────
 export interface Passo { titulo: string; texto: string; estado: string; feito: boolean; tom?: "ok" | "aviso" | "neutro"; botao?: { rotulo: string; onClick: () => void; primario?: boolean }; alerta?: string }
 
+/**
+ * 04/12 (Bruno): "eles olham pro card da venda e não sabem o que fazer". A sequência é UMA:
+ *   1. Receber o Pix de entrada (expedição: já reserva a vaga) → 2. Enviar o contrato → 3. Consolidar.
+ * Só o passo da vez tem botão principal. 04/12: consolidar também pode vir antes (Bruno: "não tem problema").
+ */
 export function passosDoFechamento(p: {
-  n: Negocio; temItens: boolean; vendaEstado: string | null;
-  abrirVenda: () => void; irPara: (id: string) => void;
+  n: Negocio; vendaEstado: string | null; temEntrada: boolean;
+  abrirEntrada: () => void; abrirConsolidar: () => void; irPara: (id: string) => void;
 }): Passo[] {
-  const { n, temItens, vendaEstado, abrirVenda, irPara } = p;
-  const pago = n.status_pagamento === "pago";
-  const linkOk = !!n.pagamento_link || pago || n.status_pagamento === "parcial" || n.status_pagamento === "enviado";
+  const { n, vendaEstado, temEntrada, abrirEntrada, abrirConsolidar, irPara } = p;
   const contratoOk = n.status_contrato === "assinado";
   const contratoFoi = n.status_contrato === "enviado" || n.status_contrato === "visualizado";
-  const reservou = vendaEstado === "reservada" || vendaEstado === "consolidada" || !!n.pre_venda_em || !!n.consolidada_em;
   const subiu = !!n.consolidada_em || vendaEstado === "consolidada";
+  const entrou = subiu || temEntrada || vendaEstado === "reservada" || !!n.pre_venda_em;
   return [
     {
-      titulo: "Link de pagamento", texto: "Valor, entrada e parcelas. Você cola o link ou pede ao Financeiro.",
-      estado: pago ? "Pago" : n.status_pagamento === "parcial" ? "Pago em parte" : linkOk ? "Link criado" : "Não gerado",
-      feito: linkOk, tom: pago ? "ok" : linkOk ? "neutro" : undefined,
-      botao: temItens || linkOk ? { rotulo: linkOk ? "Ver pagamento" : "Gerar link", onClick: () => irPara("bloco-pagamento"), primario: !linkOk }
-        : { rotulo: "Registrar a venda", onClick: abrirVenda, primario: true },
-      alerta: !temItens && !linkOk ? "Primeiro registre o que vendeu (abre a venda): o pagamento usa o valor dela." : undefined,
+      titulo: "Receber o Pix de entrada", texto: "O que ele comprou + o valor e o dia do Pix. Na expedição, lançar o Pix já reserva a vaga no Operacional.",
+      estado: subiu ? "Feito" : entrou ? (vendaEstado === "reservada" ? "Vaga reservada" : "Entrada lançada") : "Pendente",
+      feito: entrou, tom: entrou ? "ok" : undefined,
+      botao: subiu ? undefined : { rotulo: entrou ? "Corrigir" : "Lançar o Pix de entrada", onClick: abrirEntrada, primario: !entrou },
     },
     {
-      titulo: "Contrato", texto: "Gerado pelo modelo e enviado no ZapSign (ou mandado por fora e marcado aqui).",
+      titulo: "Enviar o contrato", texto: "Um clique manda pra todo mundo que vai. O cliente assina pelo celular.",
       estado: contratoOk ? "Assinado" : n.status_contrato === "visualizado" ? "Cliente abriu" : contratoFoi ? "Enviado" : n.status_contrato === "recusado" ? "Recusado" : "Não enviado",
       feito: contratoOk || contratoFoi, tom: contratoOk ? "ok" : n.status_contrato === "recusado" ? "aviso" : contratoFoi ? "neutro" : undefined,
-      botao: { rotulo: contratoOk || contratoFoi ? "Ver contrato" : "Enviar contrato", onClick: () => irPara("bloco-contrato") },
+      botao: { rotulo: contratoOk || contratoFoi ? "Ver contrato" : "Enviar contrato", onClick: () => irPara("bloco-contrato"), primario: !(contratoOk || contratoFoi) },
     },
     {
-      titulo: "Reservar vaga", texto: "Escolhe a expedição e a turma. Já conta no Dashboard.",
-      estado: reservou ? "Vaga reservada" : "Sem vaga", feito: reservou, tom: reservou ? "ok" : undefined,
-      botao: reservou ? undefined : { rotulo: "Reservar vaga", onClick: abrirVenda },
-    },
-    {
-      titulo: "Subir venda", texto: "Produto, quem vai e como paga. Consolidar manda pro Relacionamento e pro Financeiro.",
+      titulo: "Consolidar a venda", texto: "Como paga o resto e conferir o que falta. Manda pro Relacionamento e pro Financeiro.",
       estado: subiu ? "Consolidada" : "Pendente", feito: subiu, tom: subiu ? "ok" : undefined,
-      botao: { rotulo: subiu ? "Corrigir a venda" : "Subir venda", onClick: abrirVenda },
+      botao: { rotulo: subiu ? "Corrigir a venda" : "Consolidar a venda", onClick: abrirConsolidar, primario: !subiu },
     },
   ];
 }
@@ -150,8 +146,8 @@ export function PassoAPasso({ passos }: { passos: Passo[] }) {
     <section className="rel-card p-4">
       <div className="flex flex-wrap items-center justify-between gap-2 pb-3">
         <div>
-          <h2 className="text-[12px] font-semibold uppercase tracking-wider" style={{ color: "var(--ink3)" }}>Passo a passo do fechamento</h2>
-          <p className="text-[13px]" style={{ color: "var(--ink3)" }}>Faça na ordem. O que já está feito fica marcado sozinho.</p>
+          <h2 className="text-[12px] font-semibold uppercase tracking-wider" style={{ color: "var(--ink3)" }}>Como subir a venda</h2>
+          <p className="text-[13px]" style={{ color: "var(--ink3)" }}>3 passos. Clique no botão em destaque — o que já está feito fica marcado sozinho. Já tem tudo? Pode consolidar direto.</p>
         </div>
         <div className="flex items-center gap-2">
           <div className="w-[120px] h-1.5 rounded-full" style={{ background: "var(--card2)" }}>

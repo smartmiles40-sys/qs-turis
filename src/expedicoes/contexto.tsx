@@ -17,6 +17,8 @@ export interface ExpCtx {
   emValidacao: boolean;
   /** Relacionamento só vê, mas aprova/recusa inscrições (regra do app antigo). */
   podeDecidirInscricao: boolean;
+  /** Aberto de dentro do Relacionamento (03/12: lá não há atalhos pro Pronto pro app/Saúde do Ops). */
+  setorRelacionamento: boolean;
   usuarios: UsuarioRow[];
   recarregarUsuarios: () => void;
   /** Navega: ir("expedicoes", "<id>/passageiros"). */
@@ -98,6 +100,7 @@ export function ExpProvider({ ir, setorRelacionamento, children }: {
     somenteLeitura: somenteLeitura || emValidacao,
     emValidacao,
     podeDecidirInscricao: !emValidacao && (!somenteLeitura || setorRelacionamento),
+    setorRelacionamento,
     usuarios,
     recarregarUsuarios: () => { esquecer("usuarios"); setSinal((n) => n + 1); },
     ir,

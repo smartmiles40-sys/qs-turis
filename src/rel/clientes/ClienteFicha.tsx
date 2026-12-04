@@ -73,6 +73,7 @@ import { solicitacoesDe, type Solicitacao } from "@/solicitacoes/lib";
 import { conversaPorTelefone, conversasDoCliente, duracao, horaCurta, type Conversa } from "../lib/whatsapp";
 import ComprasDoCliente from "@/clientes/ComprasDoCliente";
 import ExpedAmigoDoCliente from "@/clientes/ExpedAmigoDoCliente";
+import AcessoAppDoPassageiro from "@/expedicoes/acessoApp/AcessoAppDoPassageiro";
 import CadastroPessoa from "@/clientes/cadastro/CadastroPessoa";
 import { lerPessoa, type Pessoa } from "@/clientes/cadastro";
 import { nivelFidelidade } from "@/expedicoes/lib/fidelidade";
@@ -110,7 +111,7 @@ import "./ficha/ficha.css";
 
 // 23/10 (cadastro único): a ficha é O lugar da pessoa — tudo que estava espalhado
 // (Clube de viajantes, Clientes & compras, Acessos ExpedAmigo, passageiro) virou aba.
-type Aba = "geral" | "viagens" | "compras" | "documentos" | "contratos" | "saude" | "preferencias" | "expedamigo" | "atendimento" | "historico";
+type Aba = "geral" | "viagens" | "compras" | "documentos" | "contratos" | "saude" | "preferencias" | "expedamigo" | "atendimento" | "comercial" | "historico";
 const ABAS: { id: Aba; rotulo: string }[] = [
   { id: "geral", rotulo: "Visão geral" },
   { id: "viagens", rotulo: "Viagens" },
@@ -124,6 +125,8 @@ const ABAS: { id: Aba; rotulo: string }[] = [
   // Atendimento: WhatsApp/contatos/chamados só pro Relacionamento (0173); as
   // solicitações e o status no Financeiro, pros dois setores.
   { id: "atendimento", rotulo: "Atendimento" },
+  // 03/12 (Bruno: "o processo é um só"): tudo o que o SDR e o closer anotaram, só leitura (0460).
+  { id: "comercial", rotulo: "Comercial" },
   // 0213: Operações também edita a ficha — e vê o histórico de quem mudou o quê.
   { id: "historico", rotulo: "Histórico" },
 ];
@@ -676,7 +679,11 @@ export default function ClienteFicha({ id, onAbrir, onVoltar, onAbrirConversa, o
             )}
 
             {aba === "expedamigo" && (
-              <ExpedAmigoDoCliente nome={c.nome} cpf={c.cpf} telefone={c.telefone} idas={idas} onMudou={() => void carregar()} />
+              <div className="space-y-4">
+                {/* 0487: acesso ao app do viajante (nasce na venda consolidada) */}
+                <AcessoAppDoPassageiro clienteId={c.id} nome={c.nome} somenteLeitura={bloqueado} />
+                <ExpedAmigoDoCliente nome={c.nome} cpf={c.cpf} telefone={c.telefone} idas={idas} onMudou={() => void carregar()} />
+              </div>
             )}
 
             {aba === "atendimento" && <>
@@ -689,8 +696,6 @@ export default function ClienteFicha({ id, onAbrir, onVoltar, onAbrirConversa, o
               )}
               <HistoricoDeSolicitacoes clienteId={c.id} recarregar={sinalPedidos} links={{ onAbrirViagem, onAbrirConversa, onAbrirCliente: onAbrir }} />
               <StatusNoFinanceiro alvo={{ clienteId: c.id }} recarregar={sinalFin} />
-              {/* Visão cruzada (0382): origem/UTM, motivo de perda, formulário, notas e reuniões do Comercial — só leitura. */}
-              <ContextoDoComercial clienteId={c.id} />
 
               {ehRel && <>
                 {/* WhatsApp do Relacionamento (Fase 2) */}
@@ -738,6 +743,15 @@ export default function ClienteFicha({ id, onAbrir, onVoltar, onAbrirConversa, o
                 <ChamadosDoCliente key={versaoChamados} clienteId={c.id} />
               </>}
             </>}
+
+            {aba === "comercial" && (
+              <ContextoDoComercial clienteId={c.id} seVazio={
+                <Card as="div">
+                  <EmptyState title="Nada do Comercial ligado a esta pessoa"
+                    description="Quando ela passar por um SDR ou closer (ou viajar na compra de alguém que passou), a ficha SPIN, as conversas, a reunião e o que o closer anotou aparecem aqui." />
+                </Card>
+              } />
+            )}
 
             {aba === "historico" && <>
               <Card title="Histórico completo" action={<span className="qs-num qs-tone-subtle" style={{ fontSize: 13 }}>{timeline.length} evento{timeline.length === 1 ? "" : "s"}</span>}>

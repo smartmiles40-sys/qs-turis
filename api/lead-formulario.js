@@ -218,7 +218,7 @@ export async function rodadaInstagram({ limite = LOTE_INSTAGRAM, orcamentoMs = 4
 
 function cronAutorizado(req) {
   const cron = String(process.env.CRON_SECRET || '').trim();
-  const veio = String(req.headers?.authorization || '').replace(/^Bearers+/i, '').trim();
+  const veio = String(req.headers?.authorization || '').replace(/^Bearer\s+/i, '').trim();
   return !!cron && segredoConfere(veio, cron);
 }
 

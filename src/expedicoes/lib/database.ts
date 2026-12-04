@@ -40,6 +40,7 @@ export type TipoRequisito =
   | "Vacina"
   | "Seguro"
   | "Aéreo Internacional"
+  | "Aéreo Nacional"
   | "Aéreo Doméstico"
   | "Voo Interno"
   | "Contrato"
@@ -210,6 +211,8 @@ export type PassageiroRow = {
   receita_enviada_em?: string | null;
   /** 0172: a ficha do cliente (rel_clientes) — cadastro único. */
   cliente_id?: string | null;
+  /** Comprou o aéreo por conta própria (não com a agência) → esconde voos de grupo no portal. Coluna da 0439. */
+  aereo_proprio?: boolean;
   created_at: string;
   updated_at: string;
 }
@@ -619,6 +622,8 @@ export type RoteiroLiderDiaRow = {
   alerta_texto: string | null;
   alerta_acao: string | null;
   alerta_responsavel: string | null;
+  /** Arquivos (ids) vinculados a este dia — vouchers/docs da Área do Líder. Coluna da 0439. */
+  arquivo_ids?: string[] | null;
   ordem: number;
   created_at: string;
   updated_at: string;
@@ -687,7 +692,7 @@ export type InscricaoPendenteRow = {
 export type ExpedamigoAcessoRow = {
   id: string;
   cpf: string;
-  evento: "login" | "download_pdf" | "viagem_aberta" | "download_voucher" | "primeiro_acesso";
+  evento: "login" | "download_pdf" | "viagem_aberta" | "download_voucher" | "primeiro_acesso" | "formulario_preenchido";
   expedicao_id: string | null;
   created_at: string;
 }
@@ -753,6 +758,8 @@ export type ExpedicaoComAgregados = ExpedicaoRow & {
   docs_pendentes: number;
   /** Fração (0..1) dos processos do checklist concluídos. */
   checklist_pct: number;
+  /** Tarefas do checklist não concluídas com prazo vencido (03/12, quadro por fase). */
+  checklist_atrasadas?: number;
   /** Passageiros aptos a embarcar / total avaliado (não cancelados). */
   prontidao_aptos: number;
   prontidao_total: number;

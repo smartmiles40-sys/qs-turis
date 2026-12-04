@@ -16,6 +16,7 @@
 //   POST ?acao=marcar-lido       → app_viagem_eventos_marcar_lidos(ref, ids) (0442)
 //   POST ?acao=upload-url        → URL assinada pra subir documento direto no Storage
 //   POST ?acao=upload-confirmar  → confere que subiu e registra (arquivos / rel_documentos)
+//   POST ?acao=equipe-link       → (EQUIPE do QS, 0487) link de convite do app pra copiar
 //
 // SEGURANÇA
 //   - Só a service_role fala com o banco, e só daqui. O app nunca recebe chave do Supabase.
@@ -106,10 +107,21 @@ async function fichaAtiva(clienteId) {
   return null;
 }
 
-/** Bloqueio feito pela equipe (app_cliente_acessos.bloqueado_em). */
+/**
+ * Bloqueio feito pela equipe: app_cliente_acessos.bloqueado_em (0210) OU "Revogar" do
+ * componente AcessoAppDoPassageiro (0487: acessos revogados pela equipe e nenhum ativo).
+ * A tabela da 0487 é lida de forma TOLERANTE: sem ela (migration não aplicada) não bloqueia.
+ */
 async function bloqueado(clienteId) {
   const r = await db(`app_cliente_acessos?select=cliente_id&cliente_id=eq.${clienteId}&bloqueado_em=not.is.null&limit=1`);
-  return Array.isArray(r) && r.length > 0;
+  if (Array.isArray(r) && r.length > 0) return true;
+  try {
+    const ac = await rest(`app_viajante_acessos?select=revogado_em,revogado_motivo&cliente_id=eq.${clienteId}&limit=200`);
+    return A.bloqueadoPelosAcessos(ac);
+  } catch (e) {
+    if (A.ehFaltaDeContrato(e)) return false;
+    throw e;
+  }
 }
 
 // ── Sessão ──────────────────────────────────────────────────────────────────
@@ -423,6 +435,65 @@ async function uploadConfirmar(_req, body, sessao) {
   return { ok: true, ref: r.ref, arquivo_id: d.id };
 }
 
+// ── Equipe (QS): link de convite do app (0487) ──────────────────────────────
+/**
+ * Quem chama é a EQUIPE logada no QS (token do Supabase Auth, não sessão do app).
+ * A permissão é do BANCO: app_acesso_pode_gerenciar() roda com o token da pessoa
+ * e devolve o id dela só se tiver Ops/Rel/gestão.
+ */
+async function autenticarEquipe(req) {
+  const t = A.bearer(req.headers);
+  if (!t) falhar('nao-autenticado', 'Entre no QS de novo.');
+  const base = String(env.SUPABASE_URL || '').replace(/\/$/, '');
+  const chave = env.SUPABASE_ANON_KEY || env.SUPABASE_SERVICE_ROLE_KEY;
+  let r;
+  try {
+    r = await fetch(`${base}/rest/v1/rpc/app_acesso_pode_gerenciar`, {
+      method: 'POST', headers: { apikey: chave, Authorization: `Bearer ${t}`, 'Content-Type': 'application/json' }, body: '{}',
+    });
+  } catch { falhar('erro-interno'); }
+  const j = await r.json().catch(() => null);
+  if (r.status === 401) falhar('nao-autenticado', 'Entre no QS de novo.');
+  if (!r.ok) {
+    if (A.ehFaltaDeContrato({ status: r.status, code: j?.code, message: j?.message })) falhar('em-preparacao');
+    falhar('proibido', 'Sem permissão para o acesso ao app.');
+  }
+  if (!A.ehUuid(j)) falhar('proibido', 'Sem permissão para o acesso ao app.');
+  return { usuarioId: j };
+}
+
+/**
+ * POST ?acao=equipe-link  { cliente_id } | { passageiro_id }
+ * Gera o link mágico de CONVITE (uso único, APP_VIAJANTE_CONVITE_DIAS, padrão 30 dias).
+ * O token em claro só existe nesta resposta; o banco guarda o HMAC (0443) amarrado ao
+ * acesso (app_acesso_registrar_link, 0487). Gerar de novo invalida o convite anterior.
+ * Sem acesso ativo, a RPC cria um acesso 'manual' (é a equipe liberando).
+ */
+async function equipeLink(_req, body, equipe) {
+  await limitar('equipe_link', equipe.usuarioId);
+  const alvo = A.alvoDoConvite(body);
+  if (!alvo) falhar('dados-invalidos', 'Informe cliente_id ou passageiro_id.');
+  let clienteId = alvo.id;
+  if (alvo.tipo === 'passageiro') {
+    const pax = (await db(`passageiros?select=cliente_id&id=eq.${alvo.id}&limit=1`))?.[0];
+    if (!pax) falhar('nao-encontrado', 'Passageiro não encontrado.');
+    if (!pax.cliente_id) falhar('dados-invalidos', 'Este passageiro ainda não tem ficha (cadastro único). Ligue a ficha antes.');
+    clienteId = pax.cliente_id;
+  }
+  const ficha = await fichaAtiva(clienteId);
+  if (!ficha) falhar('nao-encontrado', 'Ficha não encontrada.');
+  const token = A.gerarTokenLink();
+  const link = A.montarLinkConvite(env.APP_VIAJANTE_URL, token);
+  if (!link) falhar('nao-configurado', 'Falta APP_VIAJANTE_URL no servidor (endereço do app).');
+  const dias = A.diasConvite(env);
+  const expira = new Date(Date.now() + dias * 86_400_000).toISOString();
+  const acessoId = await rpc('app_acesso_registrar_link', {
+    p_cliente_id: ficha.id, p_hash: A.hashSegredo(segredo(), 'link', token), p_expira_em: expira, p_por: equipe.usuarioId,
+  });
+  console.log(`[app-viajante] equipe-link: acesso=${String(acessoId).slice(0, 8)} dias=${dias}`);
+  return { ok: true, link, expira_em: expira, dias, cliente_id: ficha.id, primeiro_nome: A.primeiroNome(ficha.nome) };
+}
+
 // ── Roteador ────────────────────────────────────────────────────────────────
 const ROTAS = {
   'status': { metodo: 'GET', publica: true, fn: async () => ({ ok: true, configurado: A.segredoValido(segredo()), envio_ligado: String(env.APP_VIAJANTE_ENVIO_LIGADO || '') === '1' }) },
@@ -438,6 +509,8 @@ const ROTAS = {
   'marcar-lido': { metodo: 'POST', fn: marcarLido },
   'upload-url': { metodo: 'POST', fn: uploadUrl },
   'upload-confirmar': { metodo: 'POST', fn: uploadConfirmar },
+  // 0487 — só EQUIPE do QS (token do Supabase Auth + permissão no banco), chamada da mesma origem.
+  'equipe-link': { metodo: 'POST', equipe: true, fn: equipeLink },
 };
 
 function corpoDe(req) {
@@ -456,7 +529,10 @@ async function handler(req, res) {
   res.setHeader('Cache-Control', 'no-store');
   res.setHeader('X-Content-Type-Options', 'nosniff');
   const origin = req.headers.origin;
-  if (origin) {
+  const acaoPedida = String(req.query?.acao || '');
+  const rotaPedida = Object.prototype.hasOwnProperty.call(ROTAS, acaoPedida) ? ROTAS[acaoPedida] : null;
+  // Rota da equipe vinda do próprio QS (mesma origem): sem CORS (o navegador não pede).
+  if (origin && !(rotaPedida?.equipe && A.mesmaOrigem(origin, req.headers))) {
     if (!A.origemPermitida(origin, A.origensPermitidas(env))) return enviarErro(res, 'proibido', 'Origem não permitida.');
     res.setHeader('Access-Control-Allow-Origin', String(origin).replace(/\/+$/, ''));
     res.setHeader('Vary', 'Origin');
@@ -474,7 +550,7 @@ async function handler(req, res) {
 
   try {
     const body = corpoDe(req);
-    const sessao = rota.publica ? null : await autenticar(req);
+    const sessao = rota.publica ? null : rota.equipe ? await autenticarEquipe(req) : await autenticar(req);
     const corpo = await rota.fn(req, body, sessao);
     return res.status(200).json(corpo);
   } catch (e) {

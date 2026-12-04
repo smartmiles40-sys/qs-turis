@@ -17,6 +17,7 @@
 import { supabase } from "@/lib/supabase";
 import { setoresDe } from "@/contexts/QsAuthContext";
 import type { Setor, SdrUser } from "@/components/sdr/types";
+import { semAcento } from "@/lib/semAcento";
 
 export type EstadoJanela = "bolinha" | "menu" | "painel";
 /** Onde está o centro da bolinha dentro da janela (no menu, a janela é maior que a bolinha). */
@@ -126,7 +127,7 @@ export async function buscarLeads(termo: string, limite = 8): Promise<LeadAchado
   const d = t.replace(/\D/g, "");
   const soNumero = d.length >= 4 && d.length === t.replace(/[\s.\-/()+]/g, "").length;
   let q = supabase.from("qs_leads").select("id, full_name, phone, status").order("updated_at", { ascending: false }).limit(limite);
-  q = soNumero ? q.ilike("phone", `%${d.slice(-8)}%`) : q.or(`full_name.ilike.*${t}*,email.ilike.*${t}*`);
+  q = soNumero ? q.ilike("phone", `%${d.slice(-8)}%`) : q.or(`full_name_busca.ilike.*${semAcento(t)}*,email.ilike.*${t}*`);
   const { data, error } = await q;
   if (error) throw new Error(error.message);
   return ((data ?? []) as { id: string; full_name: string | null; phone: string | null; status: string | null }[]).map((l) => ({

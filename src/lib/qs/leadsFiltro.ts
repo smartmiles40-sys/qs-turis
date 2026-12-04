@@ -12,6 +12,7 @@
 // qualquer que tenha eq/or/filter/not — o do supabase-js, ou um falso no teste.
 // -----------------------------------------------------------------------------
 import { SEM_FONTE } from "../../controle-comercial/filtroUrl.ts";
+import { semAcento } from "../semAcento.ts";
 
 export type TemperaturaFiltro = "quente" | "morno" | "frio";
 
@@ -92,7 +93,8 @@ export function expressaoBusca(busca: string): string | null {
   const qDigits = q.replace(/\D/g, "");
   const like = aspasPostgrest(padraoContem(q));
   const partes = [
-    `full_name.ilike.${like}`,
+    // 0465: nome sem acento ("Jose" acha "José") — coluna gerada full_name_busca.
+    `full_name_busca.ilike.${aspasPostgrest(padraoContem(semAcento(q)))}`,
     `company_name.ilike.${like}`,
     `email.ilike.${like}`,
     `bitrix_id.ilike.${like}`,

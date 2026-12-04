@@ -88,6 +88,8 @@ const STATUS: Record<MeetingStatus, StatusToken> = {
   // É o cliente saindo da negociação — cor própria pra não se confundir com
   // cancelada, que é a agenda mudando de ideia, não o cliente.
   desistencia: { label: "Desistência", cor: "#7C3AED", fundo: "rgba(124,58,237,0.10)", texto: "#6D28D9" },
+  // 0493: pedido fora do horário esperando o gestor — âmbar tracejado na grade.
+  aguardando_aprovacao: { label: "Aguardando aprovação", cor: "#CA8A04", fundo: "rgba(202,138,4,0.12)", texto: "#854D0E" },
 };
 
 /** Usada até o banco responder e no preview. A de verdade vem de qs_settings. */

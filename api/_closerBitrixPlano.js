@@ -73,6 +73,38 @@ export function opcaoMotivoPerda(texto) {
 }
 const valorDoCampo = (v) => String(Array.isArray(v) ? v[0] ?? '' : v ?? '').trim();
 
+// INFORMAÇÕES DA VENDA → BITRIX (03/12, Bruno). O bloco "Informações da venda" do
+// cartão (qs_closer_negocios.previa, 0451) vai pros MESMOS campos do deal que o
+// funil Comercial 1 e os de venda (Vendas Realizadas, Expedições 2027, Pós-venda)
+// já usam — conferido em 03/12 no crm.deal.fields + uso real (800+ deals no funil 0):
+//   Quantidade de passageiros  UF_CRM_1756146545056  (texto; vai o total adultos+crianças+bebês)
+//   Destino                    UF_CRM_1746633298495  (texto)
+//   Data de Ida                UF_CRM_1746633380991  (data)
+//   Data de Volta              UF_CRM_1746633410333  (data)
+// ("Ida/Volta - Prevista" UF_CRM_1770123693704/…722849 são do contrato e quase
+// ninguém usa no funil 0; "Quantidade de Pax" UF_CRM_1778773233483 é do funil Operações.)
+// Só PREENCHE/ATUALIZA: campo vazio no QS não apaga o que está no Bitrix.
+export const CAMPO_QTD_PAX = 'UF_CRM_1756146545056';
+export const CAMPO_DESTINO = 'UF_CRM_1746633298495';
+export const CAMPO_DATA_IDA = 'UF_CRM_1746633380991';
+export const CAMPO_DATA_VOLTA = 'UF_CRM_1746633410333';
+const dataDoBitrix = (v) => valorDoCampo(v).slice(0, 10);
+/** previa do cartão + deal atual → só os campos que mudam (puro). */
+export function camposDaPrevia(previa, deal) {
+  const p = previa && typeof previa === 'object' ? previa : {};
+  const out = {};
+  const num = (x) => Math.max(0, Math.trunc(Number(x) || 0));
+  const pax = num(p.adultos) + num(p.criancas) + num(p.bebes);
+  if (pax > 0 && valorDoCampo(deal?.[CAMPO_QTD_PAX]) !== String(pax)) out[CAMPO_QTD_PAX] = String(pax);
+  const destino = String(p.destino ?? '').replace(/\s+/g, ' ').trim().slice(0, 200);
+  if (destino && valorDoCampo(deal?.[CAMPO_DESTINO]) !== destino) out[CAMPO_DESTINO] = destino;
+  for (const [k, campo] of [['ida', CAMPO_DATA_IDA], ['volta', CAMPO_DATA_VOLTA]]) {
+    const d = String(p[k] ?? '').trim();
+    if (/^\d{4}-\d{2}-\d{2}$/.test(d) && dataDoBitrix(deal?.[campo]) !== d) out[campo] = d;
+  }
+  return out;
+}
+
 export const NOMES_BITRIX = {
   aguardando_reuniao: [/aguardando\s+reuni/, /reuniao\s+de\s+venda/],
   reagendamento: [/reagend/],
@@ -237,6 +269,8 @@ export function planejarEspelho({ n, deal, lista, listaComercial = null, porPess
     const txt = motivo.slice(0, 250);
     if (valorDoCampo(deal?.[CAMPO_MOTIVO_DESISTENCIA]) !== txt) fields[CAMPO_MOTIVO_DESISTENCIA] = txt;
   }
+  // 03/12 (Bruno): "Informações da venda" do cartão (previa, 0451) → card do Bitrix.
+  Object.assign(fields, camposDaPrevia(n.previa, deal));
   // Responsável trocado no QS (closer_negocio_trocar_closer) → o card muda de dono no Bitrix.
   const resp = String(responsavel || '').replace(/\D/g, '');
   if (resp && valorDoCampo(deal?.ASSIGNED_BY_ID) !== resp) fields.ASSIGNED_BY_ID = resp;

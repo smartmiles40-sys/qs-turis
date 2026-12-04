@@ -13,6 +13,20 @@
 //
 // 21/10: EXPEDIÇÕES — todas as telas internas do Sistema de Expedições vivem
 // aqui (src/expedicoes/, banco 0160–0162). Grupo "Expedições" no menu.
+//
+// 03/12 (Bruno: "o pipeline do Operacional está fragmentado demais"):
+//  - a área abre direto nas EXPEDIÇÕES em colunas por fase (#ops sem rota → a
+//    Central, visão Fases). O 1º item do menu passou a ser "Expedições".
+//  - menu enxuto: Expedições · Pacotes · Vendas novas · Solicitações · Clientes,
+//    e embaixo "Mais" (Subir venda, Propostas, Cancelamentos) e "Gestão"
+//    (Fornecedores, Time, Acesso às Expedições).
+//  - "Vendas novas" junta numa tela com abas (VendasNovas.tsx) o que eram 3 itens:
+//    Novas vendas (sync Bitrix), Vendas para revisar e Inscrições. A bolinha soma.
+//  - "Pronto pro app", "Saúde · médico" e o Resumo (antigo Início das Expedições)
+//    viraram atalhos no topo da tela de Expedições.
+//  - NENHUMA rota antiga morreu: #ops/novas-vendas, #ops/revisar-vendas,
+//    #ops/inscricoes abrem a aba certa; #ops/pronto-app, #ops/saude,
+//    #ops/exp-inicio, #ops/solicitacoes etc. abrem as mesmas telas de antes.
 // -----------------------------------------------------------------------------
 import { Suspense, lazy, useCallback, useEffect, useState } from "react";
 import { useQsAuth } from "@/contexts/QsAuthContext";
@@ -26,10 +40,10 @@ import PropostasPage from "@/propostas/PropostasPage";
 import { useAprovacoesNovas } from "@/propostas/lib";
 import { SELO_PROPOSTAS } from "@/propostas/disponivel";
 import { TELAS_EXP, type TelaExp } from "@/expedicoes/contexto";
-import { grupoExpedicoes } from "@/expedicoes/menu";
 import { useContagensExp } from "@/expedicoes/useContagensExp";
-import { useContagemSaude } from "@/expedicoes/useContagemSaude";
+import { Icon } from "@/components/ui/icons";
 import { useVendasSemRevisao } from "./useVendasSemRevisao";
+import VendasNovas, { ABAS_VENDAS, abaInicialVendas, type AbaVendas } from "./VendasNovas";
 import { useContagemDivergencias } from "@/clientes/useContagemDivergencias";
 
 const ExpedicoesArea = lazy(() => import("@/expedicoes/ExpedicoesArea"));
@@ -54,9 +68,12 @@ html.dark { --rel-ink: #FDBA74; --rel-soft: rgba(251, 146, 60, .15); }
 `;
 
 const PREFIXO = "ops";
-const TELAS = ["inicio", "solicitacoes", "subir-venda", "revisar-vendas", "cancelamentos", "propostas", "equipe", "fichas", "ficha", "arrumar", "viagem", "prioridades", ...TELAS_EXP] as const;
+const TELAS = ["inicio", "vendas-novas", "solicitacoes", "subir-venda", "revisar-vendas", "cancelamentos", "propostas", "equipe", "fichas", "ficha", "arrumar", "viagem", "prioridades", ...TELAS_EXP] as const;
 type Tela = (typeof TELAS)[number];
 const ehExp = (t: string): t is TelaExp => (TELAS_EXP as readonly string[]).includes(t);
+const ehAbaVendas = (t: string): t is AbaVendas => (ABAS_VENDAS as readonly string[]).includes(t);
+/** Telas que acendem "Expedições" no menu (a Central e o que virou atalho dela). */
+const DA_CENTRAL = new Set(["inicio", "expedicoes", "pronto-app", "saude", "exp-inicio", "painel", "avisos", "receitas", "checklist-padrao"]);
 interface Rota { tela: Tela; id?: string }
 
 function lerRota(): Rota {
@@ -70,7 +87,6 @@ export default function OpsApp() {
   const [central, recontar] = useContagemSolicitacoes("operacional");
   const [aprovacoes, recontarAprovacoes] = useAprovacoesNovas(currentUser?.id, "operacional");
   const contExp = useContagensExp();
-  const contSaude = useContagemSaude(); // 30/10: selo do "Saúde · médico"
   const [versaoRevisao, setVersaoRevisao] = useState(0);
   const semRevisao = useVendasSemRevisao(versaoRevisao);
   const [, recontarDivergencias] = useContagemDivergencias(); // ponte/pedidos: recontagem da tela "Arrumar cadastros" (16/11: saiu do menu, rota segue)
@@ -88,30 +104,61 @@ export default function OpsApp() {
   }, []);
 
   if (!currentUser) return null;
+  const contVendas: Record<AbaVendas, number> = { "novas-vendas": contExp.novasVendas, "revisar-vendas": semRevisao, inscricoes: contExp.inscricoes };
+  const somaVendas = contVendas["novas-vendas"] + contVendas["revisar-vendas"] + contVendas.inscricoes;
+  // O 1º item ("Expedições") vem da casca (inicioId). Grupo sem rótulo = continua a lista de cima.
   const grupos: GrupoDoMenu[] = [
-    { id: "demandas", rotulo: "Demandas", icone: ICONES_AREA.pedidos, itens: [
+    { id: "dia-a-dia", rotulo: "", icone: ICONES_AREA.aviao, itens: [
+      { id: "pacotes", rotulo: "Pacotes", icone: Icon.mapa },
+      { id: "vendas-novas", rotulo: "Vendas novas", badge: somaVendas || undefined, icone: Icon.dinheiro },
       { id: "solicitacoes", rotulo: "Solicitações", ...bolinhaDaCentral(central) },
-      { id: "subir-venda", rotulo: "Subir venda" },
-      { id: "revisar-vendas", rotulo: "Vendas para revisar", badge: semRevisao || undefined },
-      { id: "cancelamentos", rotulo: "Cancelamentos" },
-      { id: "propostas", rotulo: "Propostas", badge: aprovacoes || undefined, selo: SELO_PROPOSTAS },
-      // 16/11 (Bruno, limpeza): "Prioridades" saiu do menu (0 desde sempre); #ops/prioridades segue abrindo.
-    ] },
-    grupoExpedicoes({ ...contExp, saude: contSaude }),
-    { id: "clientes-ops", rotulo: "Carteira", icone: ICONES_AREA.lista, itens: [
       { id: "fichas", rotulo: "Clientes" },
-      // 16/11 (Bruno, limpeza): "Arrumar cadastros" saiu do menu (112 abertas, 1 resolvida); #ops/arrumar segue abrindo.
+      // 16/11 (Bruno, limpeza): "Arrumar cadastros" e "Prioridades" saíram do menu; #ops/arrumar e #ops/prioridades seguem abrindo.
+    ] },
+    { id: "mais", rotulo: "Mais", icone: ICONES_AREA.pedidos, itens: [
+      { id: "subir-venda", rotulo: "Subir venda", icone: Icon.mais },
+      { id: "propostas", rotulo: "Propostas", badge: aprovacoes || undefined, selo: SELO_PROPOSTAS },
+      { id: "cancelamentos", rotulo: "Cancelamentos", icone: Icon.alerta },
     ] },
     { id: "time", rotulo: "Gestão", icone: ICONES_AREA.equipe, itens: [
+      { id: "fornecedores", rotulo: "Fornecedores" },
       ...(podeGerirTime(currentUser, "operacional") ? [{ id: "equipe", rotulo: "Time" }] : []),
       { id: "exp-config", rotulo: "Acesso às Expedições" },
     ] },
   ];
+  const ativo = DA_CENTRAL.has(rota.tela) ? "expedicoes"
+    : ehAbaVendas(rota.tela) || rota.tela === "vendas-novas" ? "vendas-novas"
+    : rota.tela === "ficha" || rota.tela === "passageiros" || rota.tela === "clientes" || rota.tela === "acessos-amigo" || rota.tela === "arrumar" ? "fichas"
+    : rota.tela === "viagem" || rota.tela === "prioridades" ? "pacotes"
+    : rota.tela;
+  const onIr = (t: string) => ir({ tela: (t === "vendas-novas" ? abaInicialVendas(contVendas) : t) as Tela });
+  // #ops/vendas-novas digitado/salvo: abre a 1ª aba com pendência.
+  const abaVendas: AbaVendas | null = ehAbaVendas(rota.tela) ? rota.tela : rota.tela === "vendas-novas" ? abaInicialVendas(contVendas) : null;
 
   return (
     <CascaDeArea setor="operacional" nome="Operações" subtitulo="expedições e embarques" css={OPS_CSS}
-      grupos={grupos} inicioId="exp-inicio" ativo={rota.tela === "inicio" ? "solicitacoes" : rota.tela === "ficha" || rota.tela === "passageiros" || rota.tela === "clientes" || rota.tela === "acessos-amigo" ? "fichas" : rota.tela === "viagem" ? "pacotes" : rota.tela} onIr={(t) => ir({ tela: t as Tela })} chaveMenu="qs_ops_menu_aberto">
-      {(rota.tela === "inicio" || rota.tela === "solicitacoes") && (
+      grupos={grupos} inicioId="expedicoes" rotuloInicio="Expedições" iconeInicio={Icon.aviao} ativo={ativo} onIr={onIr} chaveMenu="qs_ops_menu_aberto">
+      {/* 03/12: #ops sem rota = Expedições em colunas por fase. */}
+      {rota.tela === "inicio" && (
+        <Suspense fallback={null}>
+          <ExpedicoesArea tela="expedicoes" ir={(tela, id) => ir({ tela, id })} />
+        </Suspense>
+      )}
+      {abaVendas && (
+        <VendasNovas aba={abaVendas} contagens={contVendas} onAba={(a) => ir({ tela: a })}>
+          {abaVendas === "revisar-vendas" ? (
+            <Suspense fallback={null}>
+              <VendasParaRevisar onMudou={() => setVersaoRevisao((v) => v + 1)}
+                onAbrirExpedicao={(exp, tipo) => ir({ tela: tipo === "pacote" ? "pacotes" : "expedicoes", id: `${exp}/financeiro` })} />
+            </Suspense>
+          ) : (
+            <Suspense fallback={null}>
+              <ExpedicoesArea tela={abaVendas} ir={(tela, id) => ir({ tela, id })} />
+            </Suspense>
+          )}
+        </VendasNovas>
+      )}
+      {rota.tela === "solicitacoes" && (
         <SolicitacoesPage setor="operacional" abrirId={rota.id ?? null} onMudou={recontar}
           onAbrirId={(id) => ir(id ? { tela: "solicitacoes", id } : { tela: "solicitacoes" })}
           links={{ onAbrirProposta: (id) => ir({ tela: "propostas", id }) }} />
@@ -122,12 +169,6 @@ export default function OpsApp() {
       )}
       {rota.tela === "subir-venda" && <Suspense fallback={null}><SubirVendaOps /></Suspense>}
       {rota.tela === "cancelamentos" && <Suspense fallback={null}><CancelamentosPage area="operacional" podeDecidir={false} /></Suspense>}
-      {rota.tela === "revisar-vendas" && (
-        <Suspense fallback={null}>
-          <VendasParaRevisar onMudou={() => setVersaoRevisao((v) => v + 1)}
-            onAbrirExpedicao={(exp, tipo) => ir({ tela: tipo === "pacote" ? "pacotes" : "expedicoes", id: `${exp}/financeiro` })} />
-        </Suspense>
-      )}
       {rota.tela === "prioridades" && <Suspense fallback={null}><PrioridadesPage setor="operacional" /></Suspense>}
       {rota.tela === "equipe" && <EquipePage area="operacional" />}
       {rota.tela === "fichas" && <Suspense fallback={null}><ClientesPage onAbrir={(id) => ir({ tela: "ficha", id })} /></Suspense>}
@@ -159,7 +200,7 @@ export default function OpsApp() {
           </div>
         </Suspense>
       )}
-      {ehExp(rota.tela) && (
+      {ehExp(rota.tela) && !ehAbaVendas(rota.tela) && (
         <Suspense fallback={null}>
           <ExpedicoesArea tela={rota.tela} caminho={rota.id} ir={(tela, id) => ir({ tela, id })} />
         </Suspense>

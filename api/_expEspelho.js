@@ -27,6 +27,9 @@
 //   · sempre faz a limpeza de apagados (se a rodada leu tudo sem erro);
 //   · registra recuperacao_em / recuperacao_ok (não mexe em sincronizado_em).
 // Pode ser chamada de novo até voltar completo: true (o cursor continua de onde parou).
+// 03/12 (0453): pode rodar VÁRIAS vezes (adiantar o grosso antes do dia D) sem conflito
+// falso. Com semApagar: true só TRAZ (não apaga no QS o que sumiu do antigo; a limpeza
+// fica pra rodada do dia D). Script local: scripts/ops-troca/recuperar.mjs.
 // -----------------------------------------------------------------------------
 
 import { timingSafeEqual } from 'node:crypto';
@@ -478,7 +481,7 @@ async function puxarInteira(ctx, cfg, r) {
     await salvarEstado(ctx, cfg.nome, { linhas_total: todas.length, ultima_leva_em: new Date().toISOString(), ultimo_erro: null });
   }
   // Rooming (passageiro_quarto) muda apagando/criando: limpeza a cada rodada, não de hora em hora.
-  if (cfg.apagar) await apagarSumidos(ctx, cfg, r, todas.map((l) => String(l[cfg.pk])));
+  if (cfg.apagar && !ctx.semApagar) await apagarSumidos(ctx, cfg, r, todas.map((l) => String(l[cfg.pk])));
   return true;
 }
 
@@ -558,7 +561,7 @@ async function montarMapaUsuarios(ctx) {
  * Uma rodada do espelho. `seco` = só conta (lidas desde o cursor, a apagar,
  * arquivos na fila), sem escrever nada em lugar nenhum.
  */
-export async function rodarEspelho({ seco = false, limpar = false, rodadaUnica = false, prazoMs = PRAZO_PADRAO_MS, env = process.env, fetchImpl = fetch } = {}) {
+export async function rodarEspelho({ seco = false, limpar = false, rodadaUnica = false, semApagar = false, prazoMs = PRAZO_PADRAO_MS, env = process.env, fetchImpl = fetch } = {}) {
   const inicio = Date.now();
   if (!rodadaUnica && String(env.EXP_ESPELHO_LIGADO || '').trim() !== '1') {
     return { ok: true, desligado: true, motivo: 'EXP_ESPELHO_LIGADO não é 1 — nada feito.' };
@@ -568,7 +571,7 @@ export async function rodarEspelho({ seco = false, limpar = false, rodadaUnica =
   if (!qs.url || !qs.chave) return { ok: false, error: 'Faltam SUPABASE_URL / SUPABASE_SERVICE_ROLE_KEY.' };
 
   const res = { ok: true, seco, tabelas: {}, avisos: [], arquivos_na_fila: 0 };
-  const ctx = { origem, qs, seco, fetchImpl, res, estado: {}, mapaUsuarios: new Map(), corte: null,
+  const ctx = { origem, qs, seco, semApagar: rodadaUnica && semApagar, fetchImpl, res, estado: {}, mapaUsuarios: new Map(), corte: null,
     semTempo: () => Date.now() - inicio > prazoMs };
 
   const flag = await pedir(qs, '/rest/v1/ops_config?select=valor&chave=eq.exp_espelho', { fetchImpl });
@@ -579,7 +582,7 @@ export async function rodarEspelho({ seco = false, limpar = false, rodadaUnica =
     const lib = liberarRodadaUnica(rec?.[0]?.valor);
     if (!lib.ok) return { ok: false, rodada_unica: true, error: lib.motivo };
     ctx.corte = lib.corte;
-    Object.assign(res, { rodada_unica: true, corte: lib.corte, conflitos: 0, convergentes: 0 });
+    Object.assign(res, { rodada_unica: true, corte: lib.corte, conflitos: 0, convergentes: 0, sem_apagar: ctx.semApagar });
   } else if (valor.ligado !== true) {
     return { ok: true, desligado: true, motivo: "ops_config 'exp_espelho'.ligado não é true — nada feito." };
   }
@@ -612,7 +615,8 @@ export async function rodarEspelho({ seco = false, limpar = false, rodadaUnica =
 
   // 3. Apagados (de hora em hora, só com a rodada completa e sem erro)
   const agora = Date.now();
-  if (completo && (limpar || rodadaUnica || horaDeLimpar(valor.limpeza_em, agora))) {
+  if (ctx.semApagar) res.limpeza = 'pulada (sem_apagar)';
+  else if (completo && (limpar || rodadaUnica || horaDeLimpar(valor.limpeza_em, agora))) {
     let limpou = true;
     for (const cfg of [...TABELAS].reverse()) {
       if (!cfg.apagar || cfg.modo === 'inteira') continue;

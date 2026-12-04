@@ -35,7 +35,7 @@ export type GoalPeriod = "diario" | "mensal";
 // "arquivada" (0072): passou e ninguém registrou o desfecho. NÃO é desfecho —
 // é a ausência dele, dita em voz alta. Fica fora de todo indicador: contar como
 // realizada inflaria, como cancelada derrubaria, e as duas mentiriam.
-export type MeetingStatus = "agendada" | "confirmada" | "realizada" | "no_show" | "reagendada" | "cancelada" | "arquivada" | "desistencia";
+export type MeetingStatus = "agendada" | "confirmada" | "realizada" | "no_show" | "reagendada" | "cancelada" | "arquivada" | "desistencia" | "aguardando_aprovacao";
 
 /** Sales Accepted Lead: o especialista aceitou ou recusou o lead na reunião (0028). */
 export type MeetingSal = "aceito" | "recusado";
@@ -437,6 +437,8 @@ export const MEETING_STATUS_LABELS: Record<MeetingStatus, string> = {
   // Desistência (0079) ≠ cancelada. Cancelada é agenda que mudou; desistência é
   // cliente que saiu da negociação — e por isso ela leva o lead pra perdido.
   desistencia: "Desistência",
+  // 0493: fora do horário/fim de semana, esperando o gestor. Segura o horário.
+  aguardando_aprovacao: "Aguardando aprovação",
 };
 
 export const SOURCE_LABELS: Record<LeadSource, string> = {

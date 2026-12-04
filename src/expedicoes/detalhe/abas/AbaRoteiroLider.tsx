@@ -13,7 +13,9 @@ import type { PropsAba } from "../ExpedicaoDetalhe";
 import { useExp } from "../../contexto";
 import { BotaoExcluir, Carregando, Gaveta } from "../../ui";
 import { supabase, erroOuDados, traduzirErro } from "../../lib/banco";
-import type { RoteiroLiderDiaRow } from "../../lib/database";
+import type { ArquivoRow, RoteiroLiderDiaRow } from "../../lib/database";
+import { MARCADOR_DOC_LIDER } from "../../lib/constants";
+import { alternarArquivoDia, arquivoIdsParaGravar, arquivosDoDia } from "../../roteiro-lider/vouchersDia";
 import { formatDate } from "../../lib/utils";
 import { tagDoDiaLider } from "../../lib/cockpit/viagem";
 import { dataSP } from "../../lib/fase";
@@ -26,18 +28,23 @@ const TOM_CLASSE = { neutral: "ck-tag", info: "ck-tag ck-tag--info", warn: "ck-t
 type Form = {
   dia: string; data: string; fase: string; local: string; programacao: string; lideres_ativos: string; pax: string;
   observacoes: string; alerta_nivel: string; alerta_texto: string; alerta_acao: string; alerta_responsavel: string;
+  arquivo_ids: string[];
 };
-const vazio = (): Form => ({ dia: "", data: "", fase: "", local: "", programacao: "", lideres_ativos: "", pax: "", observacoes: "", alerta_nivel: "", alerta_texto: "", alerta_acao: "", alerta_responsavel: "" });
+const vazio = (): Form => ({ dia: "", data: "", fase: "", local: "", programacao: "", lideres_ativos: "", pax: "", observacoes: "", alerta_nivel: "", alerta_texto: "", alerta_acao: "", alerta_responsavel: "", arquivo_ids: [] });
 const doRow = (d: RoteiroLiderDiaRow): Form => ({
   dia: String(d.dia ?? ""), data: d.data ?? "", fase: d.fase ?? "", local: d.local ?? "", programacao: d.programacao ?? "",
   lideres_ativos: d.lideres_ativos ?? "", pax: d.pax ?? "", observacoes: d.observacoes ?? "", alerta_nivel: d.alerta_nivel ?? "",
   alerta_texto: d.alerta_texto ?? "", alerta_acao: d.alerta_acao ?? "", alerta_responsavel: d.alerta_responsavel ?? "",
+  arquivo_ids: d.arquivo_ids ?? [],
 });
+type DocLider = Pick<ArquivoRow, "id" | "nome" | "mime">;
 
 export default function AbaRoteiroLider({ exp }: PropsAba) {
   const { somenteLeitura, avisar } = useExp();
   const [dias, setDias] = useState<RoteiroLiderDiaRow[] | null>(null);
   const [editando, setEditando] = useState<RoteiroLiderDiaRow | "novo" | null>(null);
+  // Documentos da Área do Líder (aba Portal) — anexáveis por dia como "Você pode precisar".
+  const [docs, setDocs] = useState<DocLider[] | null>(null);
   const hoje = dataSP(new Date());
 
   const carregar = useCallback(async () => {
@@ -47,6 +54,11 @@ export default function AbaRoteiroLider({ exp }: PropsAba) {
     } catch (e) { avisar(e instanceof Error ? e.message : "Erro ao carregar", "erro"); setDias([]); }
   }, [exp.id]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { void carregar(); }, [carregar]);
+  useEffect(() => {
+    supabase.from("arquivos").select("id, nome, mime").eq("expedicao_id", exp.id).is("passageiro_id", null)
+      .eq("descricao", MARCADOR_DOC_LIDER).order("created_at", { ascending: true })
+      .then(({ data, error }) => setDocs(error ? null : (data ?? []) as DocLider[]));
+  }, [exp.id, editando]);
 
   async function mover(i: number, delta: -1 | 1) {
     if (!dias) return;
@@ -95,6 +107,10 @@ export default function AbaRoteiroLider({ exp }: PropsAba) {
                     {d.local && <span>{d.local}</span>}
                     {d.lideres_ativos && <span>👤 {d.lideres_ativos}</span>}
                     {d.pax && <span>{d.pax} pax</span>}
+                    {(() => {
+                      const anexos = docs ? arquivosDoDia(d.arquivo_ids, docs) : [];
+                      return anexos.length > 0 && <span title={anexos.map((a) => a.nome).join("\n")}>📎 {anexos.length}</span>;
+                    })()}
                   </div>
                   {d.alerta_nivel && (d.alerta_texto || d.alerta_acao) && (
                     <div className="mt-1 text-[11.5px] rounded-md px-2 py-1" style={{ background: d.alerta_nivel === "Crítico" ? "var(--err-bg)" : "var(--warn-bg)", color: d.alerta_nivel === "Crítico" ? "var(--err-ink)" : "var(--warn-ink)" }}>
@@ -123,7 +139,7 @@ export default function AbaRoteiroLider({ exp }: PropsAba) {
       </section>
 
       {editando && (
-        <FormDia expedicaoId={exp.id} registro={editando === "novo" ? null : editando}
+        <FormDia expedicaoId={exp.id} registro={editando === "novo" ? null : editando} docs={docs}
           proximaOrdem={(dias ?? []).reduce((m, d) => Math.max(m, d.ordem + 1), 0)}
           proximoDia={(dias ?? []).reduce((m, d) => Math.max(m, d.dia), 0) + 1}
           onFechar={() => setEditando(null)} onSalvo={async () => { setEditando(null); await carregar(); }} />
@@ -132,13 +148,13 @@ export default function AbaRoteiroLider({ exp }: PropsAba) {
   );
 }
 
-function FormDia({ expedicaoId, registro, proximaOrdem, proximoDia, onFechar, onSalvo }: {
-  expedicaoId: string; registro: RoteiroLiderDiaRow | null; proximaOrdem: number; proximoDia: number; onFechar: () => void; onSalvo: () => void;
+function FormDia({ expedicaoId, registro, docs, proximaOrdem, proximoDia, onFechar, onSalvo }: {
+  expedicaoId: string; registro: RoteiroLiderDiaRow | null; docs: DocLider[] | null; proximaOrdem: number; proximoDia: number; onFechar: () => void; onSalvo: () => void;
 }) {
   const { avisar } = useExp();
   const [f, setF] = useState<Form>(() => registro ? doRow(registro) : { ...vazio(), dia: String(proximoDia) });
   const [salvando, setSalvando] = useState(false);
-  const set = (k: keyof Form, v: string) => setF((s) => ({ ...s, [k]: v }));
+  const set = (k: Exclude<keyof Form, "arquivo_ids">, v: string) => setF((s) => ({ ...s, [k]: v }));
 
   async function salvar() {
     if (!f.programacao.trim() && !f.dia.trim()) { avisar("Preencha ao menos o dia e a programação", "erro"); return; }
@@ -152,6 +168,8 @@ function FormDia({ expedicaoId, registro, proximaOrdem, proximoDia, onFechar, on
       // Sem nível = sem alerta: limpa os textos (no antigo ficavam gravados escondidos).
       alerta_texto: semAlerta ? null : nn(f.alerta_texto), alerta_acao: semAlerta ? null : nn(f.alerta_acao),
       alerta_responsavel: semAlerta ? null : nn(f.alerta_responsavel),
+      // Docs apagados saem da lista (só quando a lista de docs carregou — senão mantém o que havia).
+      arquivo_ids: arquivoIdsParaGravar(docs ? arquivosDoDia(f.arquivo_ids, docs).map((d) => d.id) : f.arquivo_ids),
     };
     setSalvando(true);
     const { error } = registro
@@ -163,7 +181,7 @@ function FormDia({ expedicaoId, registro, proximaOrdem, proximoDia, onFechar, on
     onSalvo();
   }
 
-  const area = (k: keyof Form, ph?: string, linhas = 2) => (
+  const area = (k: Exclude<keyof Form, "arquivo_ids">, ph?: string, linhas = 2) => (
     <textarea className="rel-input" rows={linhas} value={f[k]} placeholder={ph} onChange={(e) => set(k, e.target.value)} />
   );
 
@@ -183,6 +201,20 @@ function FormDia({ expedicaoId, registro, proximaOrdem, proximoDia, onFechar, on
         </div>
         <Campo rotulo="Líderes ativos" dica="Separe os nomes por ·"><Entrada value={f.lideres_ativos} placeholder="Everton · Jacqueline · Beatriz" onChange={(e) => set("lideres_ativos", e.target.value)} /></Campo>
         <Campo rotulo="Observações">{area("observacoes")}</Campo>
+
+        {docs && docs.length > 0 && (
+          <Campo rotulo="Vouchers / documentos deste dia" dica="Aparecem como “Você pode precisar” na Área do Líder. Os documentos vêm da aba Portal (Documentos da Área do Líder).">
+            <div className="max-h-44 space-y-1 overflow-y-auto rounded-lg border p-2" style={{ borderColor: "var(--line)" }}>
+              {docs.map((d) => (
+                <label key={d.id} className="flex cursor-pointer items-center gap-2 text-[12.5px]" style={{ color: "var(--ink)" }}>
+                  <input type="checkbox" checked={f.arquivo_ids.includes(d.id)}
+                    onChange={(e) => setF((s) => ({ ...s, arquivo_ids: alternarArquivoDia(s.arquivo_ids, d.id, e.target.checked) }))} />
+                  <span className="truncate">{d.nome}</span>
+                </label>
+              ))}
+            </div>
+          </Campo>
+        )}
 
         <div className="rounded-xl border p-3 space-y-2" style={{ borderColor: "var(--line)" }}>
           <div className="text-[12px] font-bold" style={{ color: "var(--ink)" }}>Alerta operacional (opcional)</div>

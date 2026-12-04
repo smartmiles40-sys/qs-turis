@@ -363,6 +363,7 @@ async function importarCompras(req, res) {
 
 // ── Onboarding diário do ExpedAmigo (portal do viajante) ────────────────────
 
+// 03/12: texto novo do antigo (8662dbd, 02/12) — igual ao de src/expedicoes/expedamigo/acessoAmigo.ts.
 const MENSAGEM_ONBOARDING = `Oii, {nome}! Que alegria ter você com a gente na {rotulo_viagem} {expedição} 💚
 
 Aqui é o time de Relacionamento da Se Tu For, Eu Vou. A partir de agora, somos nós que acompanhamos você em cada etapa da preparação até o embarque, e também durante a viagem.
@@ -472,7 +473,7 @@ async function handler(req, res) {
       // 2º segredo no header x-recuperar-segredo (o cron da Vercel nunca manda).
       const rodadaUnica = req.query?.rodada === 'unica';
       if (rodadaUnica && !recuperarOk(req)) return res.status(401).json({ ok: false, error: 'Rodada única: segredo ausente ou errado.' });
-      const r = await rodarEspelho({ seco: req.query?.seco === '1', limpar: req.query?.limpar === '1', rodadaUnica });
+      const r = await rodarEspelho({ seco: req.query?.seco === '1', limpar: req.query?.limpar === '1', rodadaUnica, semApagar: req.query?.sem_apagar === '1' });
       console.log(`[expedicoes] espelho: ${JSON.stringify({ completo: r.completo, desligado: r.desligado, parou_em: r.parou_em, ms: r.ms, avisos: r.avisos?.length })}`);
       return res.status(r.ok ? 200 : 500).json(r);
     }

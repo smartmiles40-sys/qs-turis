@@ -79,7 +79,7 @@ const ICONE_DO_ITEM: Record<string, ReactNode> = {
 };
 
 export default function CascaDeArea({
-  setor, css, grupos, ativo, onIr, temConfig, inicioId = "inicio", children,
+  setor, css, grupos, ativo, onIr, temConfig, inicioId = "inicio", rotuloInicio = "Início", iconeInicio, children,
 }: {
   setor: Setor;
   nome: string;
@@ -96,13 +96,16 @@ export default function CascaDeArea({
   temConfig?: boolean;
   /** A tela que o "Início" do topo abre (Operações: o início das expedições). */
   inicioId?: string;
+  /** Nome do 1º item (03/12: no Operacional o 1º item é "Expedições", o quadro por fase). */
+  rotuloInicio?: string;
+  iconeInicio?: ReactNode;
   children: ReactNode;
 }) {
   const { currentUser } = useQsAuth();
   // Redesign (out/2026): a casca virou o AppShell comum dos 4 setores. A API
   // continua a mesma pra Financeiro e Operações não mudarem nada.
   const grupos2: ShellGroup[] = [
-    { items: [{ id: inicioId, label: "Início", icon: ICONE_DO_ITEM.inicio }] },
+    { items: [{ id: inicioId, label: rotuloInicio, icon: iconeInicio ?? ICONE_DO_ITEM.inicio }] },
     ...grupos.map((g) => ({
       label: g.rotulo,
       items: g.itens.map((i) => ({ id: i.id, label: i.rotulo, icon: i.icone ?? ICONE_DO_ITEM[i.id] ?? g.icone, count: i.badge, late: i.alerta, selo: i.selo })),

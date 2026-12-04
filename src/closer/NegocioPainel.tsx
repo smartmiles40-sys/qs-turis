@@ -22,6 +22,10 @@
 //   (venda_familia_salvar → espelhar no Bitrix). O Subir venda vira: Salvar ·
 //   Reservar vaga (conta no Dashboard) · Consolidar venda.
 // O Bitrix é automático (cron a cada 10 min); a tela só fala dele se falhar.
+// 04/12 (Bruno: "olham pro card da venda e não sabem o que fazer"): a aba Fechamento
+// mostra SÓ "Como subir a venda" — 1. Pix de entrada → 2. Contrato → 3. Consolidar —
+// e o bloco do contrato. Quem vai, itens, link de pagamento e cadastro ficam recolhidos
+// em "Mais detalhes da venda". O Subir venda abre guiado na etapa clicada.
 // -----------------------------------------------------------------------------
 import { useCallback, useEffect, useState } from "react";
 import { supabase } from "@/lib/supabase";
@@ -39,7 +43,7 @@ import InfoDaVenda from "./InfoDaVenda";
 import SubirVenda from "@/venda/SubirVenda";
 import { ListaPropostasAnexadas } from "@/venda/PropostasAnexadas";
 import FamiliaDaVenda from "@/venda/FamiliaDaVenda";
-import { consolidarVenda, vendaAtivaDoCartao } from "@/venda/api";
+import { consolidarVenda, temPixDeEntrada, vendaAtivaDoCartao } from "@/venda/api";
 import { cancelarVendaUnico, mensagemCancelamento } from "@/cancelamento/api";
 import { PROPOSTAS_NO_QS } from "@/propostas/disponivel";
 import { SeloEmBreve } from "@/propostas/EmBreve";
@@ -96,6 +100,9 @@ export default function NegocioPainel({ id, onVoltar, links }: { id: string; onV
   // 0207: venda por itens + pré-venda
   const [itensVenda, setItensVenda] = useState<ItemVenda[]>([]);
   const [registrarAberto, setRegistrarAberto] = useState(false);
+  // 04/12: em que etapa o Subir venda abre (undefined = a tela decide pelo estado da venda).
+  const [etapaVenda, setEtapaVenda] = useState<"entrada" | "consolidar" | undefined>(undefined);
+  const [temEntrada, setTemEntrada] = useState(false);
   // 0295: recarrega a lista de propostas anexadas depois de subir a venda
   const [versaoAnexos, setVersaoAnexos] = useState(0);
   // 12/11: muda quando a família (quem vai) muda — o bloco do contrato relê quem recebe.
@@ -141,7 +148,9 @@ export default function NegocioPainel({ id, onVoltar, links }: { id: string; onV
       ]);
       setExtras(await carregarExtras(lead, neg.meeting_id, id).catch(() => null));
       setItensVenda(await listarItensDaVenda(id).catch(() => []));
-      setVendaAtiva(await vendaAtivaDoCartao(id).catch(() => null));
+      const va = await vendaAtivaDoCartao(id).catch(() => null);
+      setVendaAtiva(va);
+      setTemEntrada(va ? await temPixDeEntrada(va.id).catch(() => false) : false);
       setPropostas((p.data ?? []) as PropostaLinha[]);
       setMsgs((m.data ?? []) as Mensagem[]);
       setEventos(ev);
@@ -213,7 +222,7 @@ export default function NegocioPainel({ id, onVoltar, links }: { id: string; onV
   function mudarEtapa(et: Etapa) {
     if (!n) return;
     if (et === n.etapa) return;
-    if (et === "aguardando_emissao" && !consolidada) { setRegistrarAberto(true); return; }
+    if (et === "aguardando_emissao" && !consolidada) { abrirVenda("consolidar"); return; }
     // 30/11: cancelar venda = um processo só (botão "Cancelar venda", src/cancelamento) — o seletor aponta pra ele.
     if (et === "venda_cancelada" && vendaQueVale) {
       setAviso({ tom: "aviso", t: 'Pra cancelar a venda use o botão "Cancelar venda" (no bloco "A venda"): ele libera a vaga, tira da comissão e avisa Financeiro, Relacionamento e Bitrix — e o cartão vai sozinho pra "Venda cancelada".' });
@@ -248,9 +257,10 @@ export default function NegocioPainel({ id, onVoltar, links }: { id: string; onV
   }
   const irPara = (alvo: string) => document.getElementById(alvo)?.scrollIntoView({ behavior: "smooth", block: "start" });
   const mostraPagamento = !!(vendaRegistrada || (!encerrado && itensVenda.length > 0) || n.status_pagamento || n.status_contrato);
+  function abrirVenda(e?: "entrada" | "consolidar") { setEtapaVenda(e); setRegistrarAberto(true); }
   const passos = passosDoFechamento({
-    n, temItens: itensVenda.length > 0, vendaEstado: vendaAtiva?.estado ?? null,
-    abrirVenda: () => setRegistrarAberto(true), irPara,
+    n, vendaEstado: vendaAtiva?.estado ?? null, temEntrada,
+    abrirEntrada: () => abrirVenda("entrada"), abrirConsolidar: () => abrirVenda("consolidar"), irPara,
   });
   const propostaEnviadaEm = extras?.proposta_anexada_em
     ?? propostas.map((p) => p.enviada_em).filter((x): x is string => !!x).sort()[0] ?? null;
@@ -318,6 +328,36 @@ export default function NegocioPainel({ id, onVoltar, links }: { id: string; onV
         <div className="space-y-5 min-w-0">
           {!encerrado && <PassoAPasso passos={passos} />}
 
+          {/* Contrato à parte da venda (29/10): sempre no cartão, antes ou depois de consolidar; sem ZapSign, modo manual. */}
+          {(!encerrado || n.status_contrato) && (
+            <div id="bloco-contrato" className="scroll-mt-4">
+              <ContratoBloco negocio={n} versaoFamilia={versaoFamilia + versaoAnexos} onMudou={() => void carregar()}
+                onQuemVaiMudou={() => setVersaoQuemVai((v) => v + 1)} />
+            </div>
+          )}
+
+          {/* ── Venda fechada / encerrado ── */}
+          {(consolidada || encerrado) && (
+            <Bloco titulo={consolidada ? "Venda fechada" : NOME_ETAPA[n.etapa]}
+              acao={encerrado ? undefined
+                // 30/11: venda que veio do Subir venda corrige SÓ por lá.
+                : vendaAtiva ? <Botao variante="secundario" onClick={() => abrirVenda()}>Corrigir a venda</Botao>
+                : <Botao variante="secundario" onClick={() => setFichaAberta(true)}>Corrigir fechamento</Botao>}>
+              {consolidada && n.viagem_id ? (
+                <FichaFechamentoResumo key={n.consolidada_em ?? ""} viagemId={n.viagem_id} />
+              ) : (
+                <Nada t={`${n.motivo_perda ? `Motivo: ${n.motivo_perda}. ` : ""}Mova de volta pra uma etapa aberta se o cliente voltou.`} />
+              )}
+            </Bloco>
+          )}
+
+          {/* 04/12: o que não é o passo da vez fica recolhido (abre num clique). */}
+          <details className="rel-card p-0 group">
+            <summary className="cursor-pointer select-none px-4 py-3 text-[13.5px] font-semibold flex items-center gap-2" style={{ color: "var(--ink2)" }}>
+              <span aria-hidden className="transition-transform group-open:rotate-90">›</span>
+              Mais detalhes da venda <span className="font-normal" style={{ color: "var(--ink3)" }}>— quem vai, itens, link de pagamento, cadastro{podeCancelarVenda ? ", cancelar" : ""}</span>
+            </summary>
+            <div className="space-y-5 p-4 pt-1">
           {/* ── 12/11: QUEM VAI = a base comum do cartão (0351 → dados de todos à vista) ── */}
           {/* 30/11: regra única — entra/sai gente também depois de consolidada (aqui e no Subir venda), sempre reconsolidando. */}
           <FamiliaDaVenda negocioId={n.id} leadId={n.lead_id} versao={versaoAnexos + versaoQuemVai} nomeTitular={nome} podeEditar={!encerrado}
@@ -327,7 +367,7 @@ export default function NegocioPainel({ id, onVoltar, links }: { id: string; onV
           {/* ── A venda (0207): itens por tipo ── */}
           {!encerrado && (
             <Bloco titulo={vendaRegistrada ? "A venda" : "O que vendeu"}
-              acao={<Botao variante={vendaRegistrada ? "secundario" : "primario"} disabled={ocupado} onClick={() => setRegistrarAberto(true)}>
+              acao={<Botao variante={vendaRegistrada ? "secundario" : "primario"} disabled={ocupado} onClick={() => abrirVenda()}>
                 {vendaRegistrada ? "Editar itens" : itensVenda.length ? "Continuar registro" : "Registrar venda"}
               </Botao>}>
               {itensVenda.length ? (
@@ -346,7 +386,7 @@ export default function NegocioPainel({ id, onVoltar, links }: { id: string; onV
               ) : (
                 <p className="text-[13px] mb-1" style={{ color: "var(--ink2)" }}>
                   Registre o que o cliente comprou (aéreo, pacote, expedição, seguro…), quem vai e como paga. Dá pra salvar em
-                  negociação; "Reservar vaga" já conta no Dashboard e "Consolidar venda" fecha tudo.
+                  negociação; lançar o Pix de entrada já reserva a vaga (e conta no Dashboard) e "Consolidar venda" fecha tudo.
                 </p>
               )}
               {preVenda ? (
@@ -362,7 +402,7 @@ export default function NegocioPainel({ id, onVoltar, links }: { id: string; onV
                 </p>
               ) : !consolidada && itensVenda.length ? (
                 <p className="text-[12.5px]" style={{ color: "var(--ink2)" }}>
-                  Em negociação: ainda não conta como venda. Clique em "Continuar registro" e use "Reservar vaga" ou "Consolidar venda".
+                  Em negociação: ainda não conta como venda. Lance o Pix de entrada (passo 1) — a vaga reserva sozinha — ou consolide direto.
                 </p>
               ) : null}
               {/* 0367: cancelar a venda de verdade (vaga volta, sai da comissão, Financeiro/Rel/Bitrix avisados). */}
@@ -377,40 +417,19 @@ export default function NegocioPainel({ id, onVoltar, links }: { id: string; onV
             </Bloco>
           )}
 
-          {/* ── Venda fechada / encerrado ── */}
-          {(consolidada || encerrado) && (
-            <Bloco titulo={consolidada ? "Venda fechada" : NOME_ETAPA[n.etapa]}
-              acao={encerrado ? undefined
-                // 30/11: venda que veio do Subir venda corrige SÓ por lá.
-                : vendaAtiva ? <Botao variante="secundario" onClick={() => setRegistrarAberto(true)}>Corrigir a venda</Botao>
-                : <Botao variante="secundario" onClick={() => setFichaAberta(true)}>Corrigir fechamento</Botao>}>
-              {consolidada && n.viagem_id ? (
-                <FichaFechamentoResumo key={n.consolidada_em ?? ""} viagemId={n.viagem_id} />
-              ) : (
-                <Nada t={`${n.motivo_perda ? `Motivo: ${n.motivo_perda}. ` : ""}Mova de volta pra uma etapa aberta se o cliente voltou.`} />
-              )}
-            </Bloco>
-          )}
-
           {/* 30/11: o pagamento (Solicitar pagamento / link) também em negociação, quando já há itens na venda. */}
           {mostraPagamento && (
             <div id="bloco-pagamento" className="scroll-mt-4">
               <PagamentoBloco negocio={n} onMudou={() => void carregar()} onAbrirSolicitacao={links.onAbrirSolicitacao} />
             </div>
           )}
-          {/* Contrato à parte da venda (29/10): sempre no cartão, antes ou depois de consolidar; sem ZapSign, modo manual. */}
-          {(!encerrado || n.status_contrato) && (
-            <div id="bloco-contrato" className="scroll-mt-4">
-              <ContratoBloco negocio={n} versaoFamilia={versaoFamilia + versaoAnexos} onMudou={() => void carregar()}
-                onQuemVaiMudou={() => setVersaoQuemVai((v) => v + 1)} />
-            </div>
-          )}
-
           {/* 0213: cadastro único (nome, DN, CPF, passaporte, endereço) — vale pra contrato, Ops, Fin e Rel. */}
           <Bloco titulo="Cadastro do cliente · titular">
             <p className="text-[12.5px] mb-2" style={{ color: "var(--ink3)" }}>Preenche uma vez e vale para contrato, Operacional, Financeiro e Relacionamento.</p>
             <CadastroDoLead leadId={n.lead_id} modo="cartao" />
           </Bloco>
+            </div>
+          </details>
         </div>
 
         {/* ── Direita ── */}
@@ -533,13 +552,13 @@ export default function NegocioPainel({ id, onVoltar, links }: { id: string; onV
       )}
 
       {registrarAberto && (
-        <SubirVenda origem="closer" negocio={n} aberto={registrarAberto} onFechar={() => setRegistrarAberto(false)}
+        <SubirVenda origem="closer" negocio={n} aberto={registrarAberto} etapa={etapaVenda} onFechar={() => setRegistrarAberto(false)}
           onSalvo={(r) => { setRegistrarAberto(false); setAviso({ tom: r.tom, t: r.mensagem }); setVersaoAnexos((v) => v + 1); void carregar(); }} />
       )}
 
       {fichaAberta && (
         <FichaFechamento negocio={n} aberto={fichaAberta} onFechar={() => setFichaAberta(false)}
-          onCorrigirVenda={encerrado ? undefined : () => { setFichaAberta(false); setRegistrarAberto(true); }}
+          onCorrigirVenda={encerrado ? undefined : () => { setFichaAberta(false); abrirVenda(); }}
           onConsolidado={(msg) => { setFichaAberta(false); setAviso({ tom: msg.includes("Bitrix atualizado") ? "ok" : "aviso", t: msg }); void carregar(); }} />
       )}
 

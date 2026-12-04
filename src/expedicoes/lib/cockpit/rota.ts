@@ -23,7 +23,9 @@ export const ABAS_COCKPIT: readonly { id: AbaCockpit; rotulo: string }[] = [
   { id: "checklist", rotulo: "Checklist" },
   { id: "financeiro", rotulo: "Financeiro" },
   { id: "arquivos", rotulo: "Arquivos" },
-  { id: "portal", rotulo: "ExpedAmigo" },
+  // 03/12 (Bruno): "ExpedAmigo" virou "App do viajante" — o id "portal" fica, pra todo link
+  // antigo (?aba=portal&secao=app-voos, Resolver da régua 0441) seguir caindo aqui.
+  { id: "portal", rotulo: "App do viajante" },
 ];
 
 /** Seções que dá pra abrir direto (?secao=…). */
@@ -51,6 +53,8 @@ export const REDIRECT_ABA: Readonly<Record<string, { aba: AbaCockpit; secao?: Se
   arquivos: { aba: "arquivos" },
   portal: { aba: "portal" },
   expedamigo: { aba: "portal" },
+  app: { aba: "portal" },
+  "app-viajante": { aba: "portal" },
 };
 
 const SECOES = new Set<string>(["rooming", "roteiro", "divisoes", "checklist", "drive", "links", "docs-lider", "documentos",

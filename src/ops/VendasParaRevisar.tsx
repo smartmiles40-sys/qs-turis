@@ -27,6 +27,7 @@ import { ROTULO_FORMA, type FormaLinha } from "@/venda/vendaFinal";
 import { FORMAS_PAGAMENTO, brl, dataBr, dataHoraBr, type FormaPagamento } from "@/closer/lib";
 import type { ResultadoPreVenda } from "@/closer/vendaItens";
 import AbrirVenda from "@/venda/AbrirVenda";
+import ContextoDoComercial from "@/clientes/ContextoDoComercial";
 import { ROTULO_ESTADO, ROTULO_ORIGEM, TOM_ESTADO } from "@/venda/apiExtra";
 
 interface Viajante {
@@ -195,6 +196,9 @@ function CartaoVenda({ v, onMarcar, onAbrirExpedicao, onAbrirVenda }: {
       </div>
 
       {v.pessoas && v.pessoas.length > 0 && <QuemVai pessoas={v.pessoas} espelho={!!v.espelho_ligado} />}
+
+      {/* 03/12 (0460, "o processo é um só"): o que o SDR e o closer anotaram, pra conferir sem perguntar de novo */}
+      {v.cliente?.id && <ContextoDoComercial clienteId={v.cliente.id} recolhido />}
 
       <div className="space-y-2">
         {v.itens.map((i) => (

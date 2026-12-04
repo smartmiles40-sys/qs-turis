@@ -18,6 +18,7 @@ import MinhasPendencias from "../agenda/MinhasPendencias";
 import { FaixaBloqueioDesfecho } from "../agenda/BloqueioDesfecho";
 import { useBloqueioDesfecho } from "@/lib/qs/bloqueioDesfecho";
 import MinhasReunioes from "./MinhasReunioes";
+import PedidosAprovacao from "../agenda/PedidosAprovacao";
 
 // ── Helpers ──────────────────────────────────────────────────────────────────
 
@@ -555,6 +556,9 @@ export default function MeetingsPage({ onOpenLead, aba: abaPedida, onAba, extras
 
       {/* Agenda trancada do closer sem desfecho (21/09): vale em toda aba. */}
       <FaixaBloqueioDesfecho pendentes={atrasadasDoCloser} />
+
+      {/* Fora do horário / fim de semana esperando o gestor (0493, 04/12). */}
+      <PedidosAprovacao />
 
       {aba === "dia" && (
         <AgendaDia onOpenLead={onOpenLead} dataInicial={diaReunioes} semBotaoAgendar />
