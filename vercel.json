@@ -116,6 +116,10 @@
       "schedule": "*/3 * * * *"
     },
     {
+      "path": "/api/meta-sal",
+      "schedule": "6-59/10 * * * *"
+    },
+    {
       "path": "/api/rel-grupos?cron=1",
       "schedule": "*/5 * * * *"
     },
