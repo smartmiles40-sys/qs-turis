@@ -63,7 +63,7 @@ export async function bx(metodo, params = {}, timeoutMs = 8_000) {
 
 let cacheUsuarios = null;   // { porEmail: Map, em: number }
 
-async function usuariosDoBitrix() {
+export async function usuariosDoBitrix() {
   if (cacheUsuarios && Date.now() - cacheUsuarios.em < 10 * 60_000) return cacheUsuarios.porEmail;
   const porEmail = new Map();
   try {

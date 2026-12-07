@@ -1,0 +1,386 @@
+// src/kanban/KanbanApp.tsx
+// -----------------------------------------------------------------------------
+// KANBAN IGUAL AO BITRIX (Bruno, 07/12/2026): "ter o modelo de kanban do Bitrix,
+// as mesmas informações e um formato muito parecido, pra migração ser simples".
+//
+// Tela cheia, aberta pelo item "Kanban" do menu de cada área (ou #kanban/<funil>).
+// Mesma estrutura do /crm/deal/kanban do Bitrix:
+//   topo:     "Negócios", seletor de funil, busca, filtros, "+ Criar"
+//   quadro:   colunas lado a lado (faixa colorida + contador + soma em R$),
+//             20 cartões por coluna com "carregar mais", arrastar entre colunas
+//   embaixo:  ao arrastar, zonas de Ganho/Perdido
+//   ficha:    painel grande com campos + linha do tempo (Ficha.tsx)
+//   admin:    "Configurar Kanban" (Configurar.tsx)
+//
+// O quadro LÊ do banco e ESCREVE pela API (o servidor grava no Bitrix também).
+// Mover é otimista: o cartão muda na hora e volta se o Bitrix recusar.
+// -----------------------------------------------------------------------------
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Btn, EmptyState } from "@/components/ui";
+import { paramsDoHash } from "@/lib/hashQuery";
+import Ficha from "./Ficha";
+import Configurar from "./Configurar";
+import { CartaoKb, Coluna, NegocioRapido, Zonas, type EstadoColuna } from "./Quadro";
+import {
+  KanbanSemTabelas, carregarColuna, criarNegocio, ehDemo, extrasDosLeads, listarCampos, listarEtapas, listarFunis,
+  listarUsuarios, moverCartao, type NovoNegocio,
+} from "./api";
+import { camposDoFunil, corDaEtapa, separarEtapas, tituloDoCartao } from "./logica";
+import { origemValida, setorDaOrigem, voltarDoKanban, type OrigemKanban } from "./entrada";
+import type { ExtrasDoLead, FiltrosQuadro, KbCampo, KbCartao, KbEtapa, KbFunil, UsuarioQs } from "./tipos";
+import "./kanban.css";
+
+export interface UsuarioKanban { id: string; name: string; role: string; setores?: string[] | null }
+
+/** Lê o endereço: #kanban/<funil>?de=<área>&cartao=<id>. */
+function lerRota() {
+  const caminho = window.location.hash.replace(/^#\/?/, "").split("?")[0].split("/");
+  const p = paramsDoHash();
+  return {
+    funilId: caminho[0] === "kanban" && caminho[1] ? decodeURIComponent(caminho[1]) : null,
+    origem: origemValida(p.get("de")),
+    cartao: p.get("cartao"),
+  };
+}
+/** Grava funil e ficha aberta no endereço sem navegar (dá pra mandar o link pra alguém). */
+function gravarRota(funilId: string | null, origem: OrigemKanban | null, cartao: string | null) {
+  const q = new URLSearchParams();
+  if (origem) q.set("de", origem);
+  if (cartao) q.set("cartao", cartao);
+  const qs = q.toString();
+  const h = `#kanban${funilId ? `/${encodeURIComponent(funilId)}` : ""}${qs ? `?${qs}` : ""}`;
+  if (h !== window.location.hash) history.replaceState(history.state, "", window.location.pathname + window.location.search + h);
+}
+
+const FILTROS_INICIAIS: FiltrosQuadro = { busca: "", responsavelId: null, situacao: "abertos", criadoDias: null };
+
+export default function KanbanApp({ usuario }: { usuario: UsuarioKanban }) {
+  const rota0 = useMemo(lerRota, []);
+  const [origem] = useState<OrigemKanban | null>(rota0.origem);
+  const ehAdmin = usuario.role === "admin";
+  // Link do lead no QS: o closer abre na área dele, os outros no Comercial.
+  const hashDoLead = useCallback((id: string) => `#${usuario.role === "closer" ? "closer" : "comercial"}/lead/${id}`, [usuario.role]);
+
+  const [funis, setFunis] = useState<KbFunil[] | null>(null);
+  const [erroGeral, setErroGeral] = useState<"sem-tabelas" | string | null>(null);
+  const [funilId, setFunilId] = useState<string | null>(null);
+  const [vista, setVista] = useState<"quadro" | "config">("quadro");
+  const [etapas, setEtapas] = useState<KbEtapa[]>([]);
+  const [campos, setCampos] = useState<KbCampo[]>([]);
+  const [usuarios, setUsuarios] = useState<UsuarioQs[]>([]);
+  const [filtros, setFiltros] = useState<FiltrosQuadro>(FILTROS_INICIAIS);
+  const [buscaDigitada, setBuscaDigitada] = useState("");
+  const [colunas, setColunas] = useState<Record<string, EstadoColuna>>({});
+  const [extras, setExtras] = useState<Map<string, ExtrasDoLead>>(new Map());
+  const [salvando, setSalvando] = useState<Set<string>>(new Set());
+  const [arrastando, setArrastando] = useState<KbCartao | null>(null);
+  const [alvo, setAlvo] = useState<string | null>(null);
+  const [ficha, setFicha] = useState<{ id: string; focar?: boolean } | null>(rota0.cartao ? { id: rota0.cartao } : null);
+  const [novoNa, setNovoNa] = useState<string | "topo" | null>(null);
+  const [aviso, setAviso] = useState<{ tom: "erro" | "ok"; texto: string } | null>(null);
+  const [versao, setVersao] = useState(0); // sobe pra recarregar o quadro
+  const [agora, setAgora] = useState(() => new Date());
+  const geracao = useRef(0); // ignora resposta atrasada de um filtro/funil antigo
+  const pedidosExtras = useRef(new Set<string>());
+
+  // relógio do "19 minutos atrás" / tempo no rodapé: anda a cada minuto
+  useEffect(() => { const t = setInterval(() => setAgora(new Date()), 60_000); return () => clearInterval(t); }, []);
+  // aviso some sozinho
+  useEffect(() => { if (!aviso) return; const t = setTimeout(() => setAviso(null), 7000); return () => clearTimeout(t); }, [aviso]);
+  // busca com folga de 350 ms (não consulta a cada tecla)
+  useEffect(() => {
+    const t = setTimeout(() => setFiltros((f) => (f.busca === buscaDigitada ? f : { ...f, busca: buscaDigitada })), 350);
+    return () => clearTimeout(t);
+  }, [buscaDigitada]);
+
+  // ── Funis (e o funil inicial: o da rota, senão o 1º do setor de quem abriu) ─
+  const carregarFunis = useCallback(async () => {
+    setErroGeral(null);
+    try {
+      const f = await listarFunis();
+      setFunis(f);
+      setFunilId((atual) => {
+        if (atual && f.some((x) => x.id === atual)) return atual;
+        const daRota = lerRota().funilId;
+        if (daRota && f.some((x) => x.id === daRota)) return daRota;
+        const setor = setorDaOrigem(origem);
+        return (setor && f.find((x) => x.setores?.includes(setor))?.id) || f[0]?.id || null;
+      });
+    } catch (e) {
+      setFunis([]);
+      setErroGeral(e instanceof KanbanSemTabelas ? "sem-tabelas" : e instanceof Error ? e.message : "Não consegui abrir o Kanban.");
+    }
+  }, [origem]);
+  useEffect(() => { void carregarFunis(); void listarUsuarios().then(setUsuarios); }, [carregarFunis]);
+
+  // Outro #kanban/<funil> colado no endereço com a tela aberta: troca de funil.
+  useEffect(() => {
+    const on = () => { const r = lerRota(); if (r.funilId) setFunilId(r.funilId); };
+    window.addEventListener("hashchange", on);
+    return () => window.removeEventListener("hashchange", on);
+  }, []);
+
+  useEffect(() => { gravarRota(funilId, origem, ficha?.id ?? null); }, [funilId, origem, ficha]);
+
+  // ── Colunas e campos do funil ──────────────────────────────────────────────
+  useEffect(() => {
+    if (!funilId) return;
+    let vivo = true;
+    setEtapas([]); setColunas({});
+    Promise.all([listarEtapas(funilId), listarCampos(funilId)])
+      .then(([e, c]) => { if (vivo) { setEtapas(e); setCampos(camposDoFunil(c, funilId)); } })
+      .catch((e) => { if (vivo) setErroGeral(e instanceof KanbanSemTabelas ? "sem-tabelas" : e instanceof Error ? e.message : "Erro ao ler o funil."); });
+    return () => { vivo = false; };
+  }, [funilId, versao]);
+
+  const separadas = useMemo(() => separarEtapas(etapas), [etapas]);
+  const visiveis = useMemo(
+    () => (filtros.situacao === "abertos" ? separadas.abertas : [...separadas.abertas, ...separadas.ganho, ...separadas.perdido]),
+    [separadas, filtros.situacao],
+  );
+  const finais = useMemo(() => [...separadas.ganho, ...separadas.perdido], [separadas]);
+  const corPorEtapa = useMemo(() => new Map(etapas.map((e) => [e.id, corDaEtapa(e)])), [etapas]);
+  const nomes = useMemo(() => new Map(usuarios.map((u) => [u.id, u.name])), [usuarios]);
+  const camposNoCartao = useMemo(() => campos.filter((c) => c.no_cartao), [campos]);
+  const precisaExtras = camposNoCartao.some((c) => c.chave === "proxima_tarefa" || c.chave === "temperatura");
+
+  // ── Cartões: 1ª página de cada coluna visível ──────────────────────────────
+  useEffect(() => {
+    if (!funilId || !visiveis.length) return;
+    const g = ++geracao.current;
+    setColunas(Object.fromEntries(visiveis.map((e) => [e.id, { cartoes: [], total: null, carregando: true, erro: null }])));
+    for (const e of visiveis) {
+      carregarColuna(funilId, e.id, filtros, 0)
+        .then((p) => { if (g === geracao.current) setColunas((c) => ({ ...c, [e.id]: { cartoes: p.cartoes, total: p.total, carregando: false, erro: null } })); })
+        .catch((er) => {
+          if (g !== geracao.current) return;
+          if (er instanceof KanbanSemTabelas) setErroGeral("sem-tabelas");
+          setColunas((c) => ({ ...c, [e.id]: { cartoes: [], total: 0, carregando: false, erro: er instanceof Error ? er.message : "Erro ao carregar." } }));
+        });
+    }
+  }, [funilId, visiveis, filtros]);
+
+  // Próxima tarefa e temperatura dos leads dos cartões que apareceram (só se algum desses campos vai no cartão).
+  useEffect(() => {
+    if (!precisaExtras) return;
+    const ids = Object.values(colunas).flatMap((c) => c.cartoes.map((x) => x.lead_id)).filter((x): x is string => !!x && !pedidosExtras.current.has(x));
+    if (!ids.length) return;
+    ids.forEach((id) => pedidosExtras.current.add(id));
+    extrasDosLeads(ids).then((m) => setExtras((a) => new Map([...a, ...m]))).catch(() => undefined);
+  }, [colunas, precisaExtras]);
+
+  async function carregarMais(etapaId: string) {
+    const col = colunas[etapaId];
+    if (!funilId || !col || col.carregando) return;
+    const g = geracao.current;
+    setColunas((c) => ({ ...c, [etapaId]: { ...c[etapaId], carregando: true } }));
+    try {
+      const p = await carregarColuna(funilId, etapaId, filtros, col.cartoes.length);
+      if (g !== geracao.current) return;
+      setColunas((c) => {
+        const ja = new Set(c[etapaId].cartoes.map((x) => x.id));
+        return { ...c, [etapaId]: { cartoes: [...c[etapaId].cartoes, ...p.cartoes.filter((x) => !ja.has(x.id))], total: p.total, carregando: false, erro: null } };
+      });
+    } catch (e) {
+      setColunas((c) => ({ ...c, [etapaId]: { ...c[etapaId], carregando: false, erro: e instanceof Error ? e.message : "Erro ao carregar." } }));
+    }
+  }
+
+  // ── Mover (otimista) ───────────────────────────────────────────────────────
+  /** Tira o cartão de uma coluna e põe em outra (só mexe na tela). */
+  function trocarNaTela(cartao: KbCartao, de: string, para: string | null, indiceVolta?: number) {
+    setColunas((prev) => {
+      const n = { ...prev };
+      if (n[de]) {
+        const sem = n[de].cartoes.filter((c) => c.id !== cartao.id);
+        n[de] = { ...n[de], cartoes: sem, total: n[de].total != null && sem.length < n[de].cartoes.length ? n[de].total! - 1 : n[de].total };
+      }
+      if (para && n[para]) {
+        const sem = n[para].cartoes.filter((c) => c.id !== cartao.id);
+        const i = indiceVolta != null ? Math.min(indiceVolta, sem.length) : 0;
+        const veio = sem.length === n[para].cartoes.length;
+        n[para] = { ...n[para], cartoes: [...sem.slice(0, i), cartao, ...sem.slice(i)], total: n[para].total != null && veio ? n[para].total! + 1 : n[para].total };
+      }
+      return n;
+    });
+  }
+
+  const mover = useCallback(async (cartao: KbCartao, para: string): Promise<KbCartao> => {
+    const de = cartao.etapa_id;
+    if (de === para) return cartao;
+    const indice = colunas[de]?.cartoes.findIndex((c) => c.id === cartao.id) ?? -1;
+    const provisorio: KbCartao = { ...cartao, etapa_id: para, etapa_desde: new Date().toISOString(), modificado_em_bitrix: new Date().toISOString() };
+    trocarNaTela(provisorio, de, para);
+    setSalvando((s) => new Set(s).add(cartao.id));
+    try {
+      const r = await moverCartao(cartao.id, para);
+      const novo = r.cartao ?? provisorio;
+      // pode ter ido pra outro funil: aí sai do quadro
+      if (novo.funil_id !== funilId) trocarNaTela(novo, para, null);
+      else trocarNaTela(novo, para, para, 0);
+      return novo;
+    } catch (e) {
+      // o Bitrix recusou: o cartão volta pro lugar e a pessoa vê o porquê
+      trocarNaTela(cartao, para, de, indice < 0 ? 0 : indice);
+      setAviso({ tom: "erro", texto: `Não moveu “${tituloDoCartao(cartao)}”: ${e instanceof Error ? e.message : "erro desconhecido"}` });
+      throw e;
+    } finally {
+      setSalvando((s) => { const n = new Set(s); n.delete(cartao.id); return n; });
+    }
+  }, [colunas, funilId]);
+
+  function soltarEm(etapaId: string) {
+    const c = arrastando;
+    setArrastando(null); setAlvo(null);
+    if (c && c.etapa_id !== etapaId) mover(c, etapaId).catch(() => undefined);
+  }
+
+  /** A ficha mudou um campo: atualiza o cartão no quadro. */
+  const atualizarNaTela = useCallback((novo: KbCartao) => {
+    setColunas((prev) => {
+      const col = prev[novo.etapa_id];
+      if (!col) return prev;
+      return { ...prev, [novo.etapa_id]: { ...col, cartoes: col.cartoes.map((c) => (c.id === novo.id ? novo : c)) } };
+    });
+  }, []);
+
+  async function criar(n: NovoNegocio) {
+    const r = await criarNegocio(n);
+    setNovoNa(null);
+    setAviso({ tom: "ok", texto: "Negócio criado (no Bitrix também)." });
+    if (r.cartao && colunas[r.cartao.etapa_id]) trocarNaTela(r.cartao, "", r.cartao.etapa_id, 0);
+    else setVersao((v) => v + 1);
+  }
+
+  const fecharFicha = useCallback(() => setFicha(null), []);
+  const funil = funis?.find((f) => f.id === funilId) ?? null;
+
+  // ── Tela ───────────────────────────────────────────────────────────────────
+  const topo = (
+    <header className="kb-topo">
+      <Btn variant="ghost" onClick={() => voltarDoKanban(origem)} title="Voltar pra área">← Voltar</Btn>
+      <h1>Negócios</h1>
+      {funis && funis.length > 0 && (
+        <select className="kb-sel kb-sel--funil" value={funilId ?? ""} aria-label="Funil"
+          onChange={(e) => { setFunilId(e.target.value); setVista("quadro"); }}>
+          {funis.map((f) => <option key={f.id} value={f.id}>{f.nome}</option>)}
+        </select>
+      )}
+      {vista === "quadro" && funil && (
+        <label className="qs-search kb-busca" style={{ height: 34 }}>
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden><circle cx="11" cy="11" r="7" /><path d="m20 20-3.5-3.5" /></svg>
+          <input placeholder="Buscar: nome, título, #negócio, telefone" value={buscaDigitada} onChange={(e) => setBuscaDigitada(e.target.value)} aria-label="Buscar negócio" />
+        </label>
+      )}
+      <span className="kb-topo__esp" />
+      {ehDemo() && <span className="kb-tag">DEMONSTRAÇÃO — dados falsos</span>}
+      {vista === "quadro" && funil && <Btn onClick={() => setVersao((v) => v + 1)} title="Recarregar o quadro">Atualizar</Btn>}
+      {ehAdmin && <Btn onClick={() => setVista(vista === "config" ? "quadro" : "config")}>{vista === "config" ? "Ver quadro" : "Configurar Kanban"}</Btn>}
+      {vista === "quadro" && funil && separadas.abertas.length > 0 && <Btn variant="primary" onClick={() => setNovoNa("topo")}>+ Criar</Btn>}
+    </header>
+  );
+
+  if (vista === "config" && ehAdmin) {
+    return (
+      <div className="kb-app">
+        {topo}
+        <Configurar funis={funis ?? []} funilInicial={funilId} onVoltar={() => setVista("quadro")}
+          onMudou={() => { setVersao((v) => v + 1); void carregarFunis(); }} />
+      </div>
+    );
+  }
+
+  let corpo;
+  if (funis === null) {
+    corpo = <div className="kb-vazio"><span style={{ color: "var(--muted)" }}>Carregando o Kanban…</span></div>;
+  } else if (erroGeral === "sem-tabelas" || (!erroGeral && funis.length === 0)) {
+    corpo = (
+      <div className="kb-vazio">
+        <EmptyState title="Kanban ainda não sincronizado"
+          description={ehAdmin
+            ? "Os funis do Bitrix ainda não chegaram no QS. Confira se a migration 0498 foi aplicada no banco e use “Configurar Kanban → Sincronizar agora”. A primeira importação pode levar alguns minutos."
+            : "Os funis do Bitrix ainda não chegaram no QS (ou nenhum funil foi liberado pro seu setor). Fale com o administrador."}
+          action={ehAdmin ? <Btn variant="primary" onClick={() => setVista("config")}>Configurar Kanban</Btn> : undefined} />
+      </div>
+    );
+  } else if (erroGeral) {
+    corpo = (
+      <div className="kb-vazio">
+        <EmptyState title="Não consegui abrir o Kanban" description={erroGeral}
+          action={<Btn onClick={() => { void carregarFunis(); setVersao((v) => v + 1); }}>Tentar de novo</Btn>} />
+      </div>
+    );
+  } else if (funil && etapas.length === 0) {
+    corpo = <div className="kb-vazio"><span style={{ color: "var(--muted)" }}>Carregando as colunas… (se não aparecer nada, este funil ainda não foi sincronizado com o Bitrix)</span></div>;
+  } else {
+    corpo = (
+      <>
+        <div className="kb-filtros">
+          <select className="kb-sel" value={filtros.responsavelId ?? ""} aria-label="Responsável"
+            onChange={(e) => setFiltros((f) => ({ ...f, responsavelId: e.target.value || null }))}>
+            <option value="">Todos os responsáveis</option>
+            <option value={usuario.id}>Só os meus</option>
+            {usuarios.filter((u) => u.id !== usuario.id).map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}
+          </select>
+          <div className="kb-seg" role="group" aria-label="Situação">
+            <button type="button" aria-pressed={filtros.situacao === "abertos"} onClick={() => setFiltros((f) => ({ ...f, situacao: "abertos" }))}>Em andamento</button>
+            <button type="button" aria-pressed={filtros.situacao === "todos"} onClick={() => setFiltros((f) => ({ ...f, situacao: "todos" }))}>Todos (com ganhos e perdidos)</button>
+          </div>
+          <select className="kb-sel" value={filtros.criadoDias ?? ""} aria-label="Criado em"
+            onChange={(e) => setFiltros((f) => ({ ...f, criadoDias: e.target.value ? Number(e.target.value) : null }))}>
+            <option value="">Criado: qualquer data</option>
+            <option value="1">Criado hoje / 24 h</option>
+            <option value="7">Criado nos últimos 7 dias</option>
+            <option value="30">Criado nos últimos 30 dias</option>
+            <option value="90">Criado nos últimos 90 dias</option>
+          </select>
+          {(filtros.responsavelId || filtros.criadoDias || buscaDigitada) && (
+            <Btn size="sm" variant="ghost" onClick={() => { setFiltros({ ...FILTROS_INICIAIS, situacao: filtros.situacao }); setBuscaDigitada(""); }}>Limpar filtros</Btn>
+          )}
+        </div>
+        <div className="kb-quadro" onDragEnd={() => { setArrastando(null); setAlvo(null); }}>
+          {visiveis.map((e) => (
+            <Coluna key={e.id} etapa={e} estado={colunas[e.id]} alvo={!!arrastando && alvo === e.id && arrastando.etapa_id !== e.id}
+              arrastandoAlgo={!!arrastando} onEntrar={() => setAlvo(e.id)} onSoltar={() => soltarEm(e.id)}
+              onMais={() => void carregarMais(e.id)} onNovo={() => setNovoNa(novoNa === e.id ? null : e.id)}
+              novoAberto={novoNa === e.id && funilId ? (
+                <NegocioRapido compacto funilId={funilId} etapaId={e.id} responsavelId={usuario.id} onCriar={criar} onCancelar={() => setNovoNa(null)} />
+              ) : null}>
+              {(colunas[e.id]?.cartoes ?? []).map((c) => (
+                <CartaoKb key={c.id} cartao={c} cor={corPorEtapa.get(c.etapa_id) ?? "#94a3b8"} campos={camposNoCartao}
+                  extras={c.lead_id ? extras.get(c.lead_id) ?? null : null} nomes={nomes} salvando={salvando.has(c.id)}
+                  arrastando={arrastando?.id === c.id} agora={agora} hashDoLead={hashDoLead}
+                  onAbrir={() => setFicha({ id: c.id })} onAtividade={() => setFicha({ id: c.id, focar: true })}
+                  onArrastar={() => setArrastando(c)} onSoltarArrasto={() => { setArrastando(null); setAlvo(null); }} />
+              ))}
+            </Coluna>
+          ))}
+          {/* espaço pra última coluna não ficar colada na borda */}
+          <div style={{ flex: "0 0 8px" }} />
+        </div>
+        {arrastando && <Zonas etapas={finais} alvo={alvo} onEntrar={setAlvo} onSoltar={soltarEm} />}
+      </>
+    );
+  }
+
+  return (
+    <div className="kb-app">
+      {topo}
+      {corpo}
+      {novoNa === "topo" && funilId && separadas.abertas.length > 0 && (
+        <NegocioRapido funilId={funilId} etapaId={separadas.abertas[0].id} etapas={separadas.abertas} responsavelId={usuario.id}
+          onCriar={criar} onCancelar={() => setNovoNa(null)} />
+      )}
+      {ficha && (
+        <Ficha key={ficha.id} cartaoId={ficha.id} usuarios={usuarios} focarComentario={ficha.focar} onFechar={fecharFicha}
+          onMover={mover} onAtualizado={atualizarNaTela} hashDoLead={hashDoLead} />
+      )}
+      {aviso && (
+        <div className={`kb-aviso kb-aviso--${aviso.tom}`} role={aviso.tom === "erro" ? "alert" : "status"}>
+          <span>{aviso.texto}</span>
+          <button type="button" onClick={() => setAviso(null)} aria-label="Fechar aviso">×</button>
+        </div>
+      )}
+    </div>
+  );
+}

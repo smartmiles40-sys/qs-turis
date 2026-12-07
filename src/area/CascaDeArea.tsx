@@ -18,6 +18,7 @@ import AppShell, { type ComercialDividido, type ShellGroup } from "@/components/
 import { useQsAuth } from "@/contexts/QsAuthContext";
 import { abrirAreaCloser, podeAbrirAreaCloser } from "@/closer/lib";
 import { Icon } from "@/components/ui/icons";
+import { ICONE_KANBAN, ITEM_KANBAN, abrirKanban, type OrigemKanban } from "@/kanban/entrada";
 
 export interface ItemDoMenu { id: string; rotulo: string; badge?: number; alerta?: boolean; /** Selo "Em breve" etc. */ selo?: string; /** Ícone próprio (Marketing, 0240); sem = pelo id ou o do grupo. */ icone?: ReactNode }
 export interface GrupoDoMenu { id: string; rotulo: string; icone: ReactNode; itens: ItemDoMenu[] }
@@ -110,11 +111,16 @@ export default function CascaDeArea({
       label: g.rotulo,
       items: g.itens.map((i) => ({ id: i.id, label: i.rotulo, icon: i.icone ?? ICONE_DO_ITEM[i.id] ?? g.icone, count: i.badge, late: i.alerta, selo: i.selo })),
     })),
+    // Kanban igual ao Bitrix (07/12/2026): abre em tela cheia no 1º funil do setor.
+    { label: "Negócios", items: [{ id: ITEM_KANBAN, label: "Kanban", icon: ICONE_KANBAN }] },
   ];
+  // Closer usa esta casca com setor "comercial": a volta do Kanban é pro #closer.
+  const origemKanban: OrigemKanban = setor === "comercial" ? "closer" : setor === "financeiro" ? "fin" : setor === "operacional" ? "ops" : setor === "marketing" ? "mkt" : "rel";
+  const irOuKanban = (tela: string) => (tela === ITEM_KANBAN ? abrirKanban(origemKanban) : onIr(tela));
   return (
     <>
       <style>{css}</style>
-      <AppShell setor={setor} groups={grupos2} active={ativo} onNavigate={onIr} notifications={<SinoDeAvisos />}
+      <AppShell setor={setor} groups={grupos2} active={ativo} onNavigate={irOuKanban} notifications={<SinoDeAvisos />}
         comercial={comercialDividido(currentUser, setor === "comercial" ? "closer" : "sdr")}
         onBeforeSwitch={limparHashDaArea} onSettings={temConfig ? () => onIr("config") : undefined} settingsActive={ativo === "config"}>
         {/* qs-area-conteudo (04/11): gancho pro CSS de cada área no celular; sem estilo próprio. */}

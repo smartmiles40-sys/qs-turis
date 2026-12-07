@@ -36,6 +36,7 @@ import { filtroDoMenu, useMenuPorPapel } from "./equipe/menuPorPapel";
 import { Segmented } from "@/components/ui";
 import { hashSemQuery } from "@/lib/hashQuery";
 import { contarDivergenciasAbertas } from "@/clientes/useContagemDivergencias";
+import { ICONE_KANBAN, ITEM_KANBAN, abrirKanban } from "@/kanban/entrada";
 
 // Telas carregadas sob demanda (22/10, desempenho): o Rel abre só com o menu e
 // o Início; cada tela baixa o seu pedaço na primeira vez que é aberta (o
@@ -372,7 +373,8 @@ export default function RelApp() {
     // Clientes: possíveis duplicados + divergências ficha × expedição (vermelho se alguma passou de 7 dias)
     clientes: { count: ((cont?.duplicados ?? 0) + (cont?.divergencias ?? 0)) || undefined, late: !!cont?.divergenciasAntigas },
   };
-  const grupos = montarMenuRel(acesso, filtro, contagens);
+  // Kanban igual ao Bitrix (07/12/2026): item a mais no fim do menu; abre em tela cheia.
+  const grupos = [...montarMenuRel(acesso, filtro, contagens), { label: "Negócios", items: [{ id: ITEM_KANBAN, label: "Kanban", icon: ICONE_KANBAN }] }];
   const noMenu = new Set(itensDoMenu(acesso, filtro).map((i) => i.id));
 
   // A tela de detalhe acende o item da lista dela.
@@ -381,7 +383,7 @@ export default function RelApp() {
     : rota.tela === "exp-inscricoes" || rota.tela === "exp-avisos" ? "exp-expedicoes" : rota.tela === "viagem" || rota.tela === "exp-pacotes" ? "viagens" : rota.tela === "prazo" ? "kpis" : rota.tela === "whatsapp" ? "config" : rota.tela;
   // Disparos/Automações/Pesquisas/Recompra abertos acendem "Campanhas" (se não estão soltos no menu).
   const ativoNoMenu = DENTRO_DE_CAMPANHAS.includes(ativo) && !noMenu.has(ativo) && noMenu.has("campanhas") ? "campanhas" : ativo;
-  const navegar = (id: string) => ir({ tela: id === OUTROS_ID ? "mais" : id } as Rota);
+  const navegar = (id: string) => (id === ITEM_KANBAN ? abrirKanban("rel") : ir({ tela: id === OUTROS_ID ? "mais" : id } as Rota));
   const deFora = itensDeFora(acesso, filtro);
 
   // Abas do Atendimento: Em viagem e Conversas moram na mesma tela; Grupos e Chamados são rotas.

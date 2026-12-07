@@ -1,0 +1,190 @@
+/* src/kanban/kanban.css — Kanban igual ao Bitrix (07/12/2026).
+   Estrutura do Bitrix (colunas com faixa colorida, cartões, zonas de ganho/perdido,
+   ficha com campos à esquerda e linha do tempo à direita), com os tokens do QS
+   (src/styles/tokens.css) — por isso funciona no modo noturno sem nada a mais.
+   A ÚNICA cor solta é a das etapas, que vem do Bitrix. Prefixo kb- pra não colidir. */
+
+.kb-app { min-height: 100vh; height: 100vh; display: flex; flex-direction: column; background: var(--bg); color: var(--text); font-family: var(--font-sans); }
+
+/* ── Topo ─────────────────────────────────────────────────────────────── */
+.kb-topo { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 12px 16px; border-bottom: 1px solid var(--border); background: var(--surface); }
+.kb-topo h1 { font-size: 20px; font-weight: 700; margin: 0 4px 0 0; }
+.kb-topo__esp { flex: 1; }
+.kb-filtros { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 8px 16px; border-bottom: 1px solid var(--border); background: var(--surface); }
+.kb-sel, .kb-in, .kb-ta {
+  height: 34px; padding: 0 10px; border-radius: var(--radius-md); border: 1px solid var(--border-strong);
+  background: var(--surface); color: var(--text); font: 13px var(--font-sans); min-width: 0;
+}
+.kb-ta { height: auto; min-height: 72px; padding: 8px 10px; resize: vertical; width: 100%; line-height: 1.4; }
+.kb-sel:focus, .kb-in:focus, .kb-ta:focus { outline: 2px solid var(--primary); outline-offset: -1px; }
+.kb-sel--funil { font-weight: 600; font-size: 14px; max-width: 320px; }
+.kb-busca { width: 240px; }
+.kb-seg { display: inline-flex; border: 1px solid var(--border-strong); border-radius: var(--radius-md); overflow: hidden; }
+.kb-seg button { height: 32px; padding: 0 12px; font: 500 12px var(--font-sans); background: var(--surface); color: var(--muted); border: 0; cursor: pointer; }
+.kb-seg button[aria-pressed="true"] { background: var(--surface-2); color: var(--text); font-weight: 600; }
+
+/* ── Quadro ───────────────────────────────────────────────────────────── */
+.kb-quadro { flex: 1; min-height: 0; overflow-x: auto; overflow-y: hidden; display: flex; gap: 10px; padding: 12px 16px 16px; align-items: stretch; }
+.kb-col { flex: 0 0 272px; width: 272px; display: flex; flex-direction: column; min-height: 0; border-radius: 12px; transition: background-color .12s; }
+.kb-col--alvo { background: var(--surface-2); outline: 2px dashed var(--border-strong); outline-offset: 2px; }
+/* Faixa colorida em forma de seta, como o cabeçalho do Bitrix */
+.kb-faixa {
+  display: flex; align-items: center; gap: 6px; height: 34px; padding: 0 18px 0 12px; font: 600 13px var(--font-sans);
+  clip-path: polygon(0 0, calc(100% - 12px) 0, 100% 50%, calc(100% - 12px) 100%, 0 100%); border-radius: 6px 0 0 6px;
+}
+.kb-faixa__nome { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.kb-faixa__n { font-variant-numeric: tabular-nums; opacity: .9; }
+.kb-col__soma { padding: 6px 4px 4px; font: 600 14px var(--font-sans); color: var(--text); font-variant-numeric: tabular-nums; }
+.kb-col__soma small { color: var(--muted); font-weight: 500; font-size: 11px; margin-left: 4px; }
+.kb-col__novo {
+  margin: 2px 0 8px; height: 30px; border: 1px dashed var(--border-strong); border-radius: var(--radius-md); background: transparent;
+  color: var(--muted); font: 500 12px var(--font-sans); cursor: pointer;
+}
+.kb-col__novo:hover { color: var(--text); background: var(--surface); }
+.kb-col__lista { flex: 1; min-height: 60px; overflow-y: auto; display: flex; flex-direction: column; gap: 8px; padding: 0 2px 8px; }
+.kb-col__vazia { padding: 18px 8px; text-align: center; font-size: 12px; color: var(--muted); }
+.kb-col__mais { height: 30px; border: 0; background: transparent; color: var(--primary); font: 600 12px var(--font-sans); cursor: pointer; }
+
+/* ── Cartão ───────────────────────────────────────────────────────────── */
+.kb-cartao {
+  display: flex; flex-direction: column; gap: 6px; text-align: left; padding: 10px 12px; border-radius: 10px; cursor: grab;
+  background: var(--surface); border: 1px solid var(--border); border-left-width: 3px; color: var(--text); font: 13px var(--font-sans);
+}
+.kb-cartao:hover { border-color: var(--border-strong); }
+.kb-cartao:focus-visible { outline: 2px solid var(--primary); outline-offset: 1px; }
+.kb-cartao--arrastando { opacity: .4; }
+.kb-cartao--salvando { opacity: .7; }
+.kb-cartao__t { font-weight: 600; line-height: 1.3; color: var(--text); word-break: break-word; }
+.kb-cartao__id { color: var(--muted); font-weight: 500; font-size: 11px; margin-left: 4px; }
+.kb-cartao__valor { font-weight: 700; font-variant-numeric: tabular-nums; }
+.kb-cartao__contato { color: var(--primary); background: none; border: 0; padding: 0; font: 500 13px var(--font-sans); text-align: left; cursor: pointer; }
+.kb-cartao__contato:hover { text-decoration: underline; }
+.kb-cartao__quando { font-size: 11px; color: var(--muted); }
+.kb-cartao__campo { display: flex; flex-direction: column; gap: 1px; }
+.kb-cartao__campo span:first-child { font-size: 11px; color: var(--muted); }
+.kb-cartao__campo span:last-child { font-size: 12px; word-break: break-word; }
+.kb-cartao__icones { display: flex; gap: 4px; }
+.kb-ic {
+  display: inline-flex; align-items: center; justify-content: center; width: 26px; height: 26px; border-radius: 50%;
+  border: 1px solid var(--border); background: var(--surface); color: var(--muted); cursor: pointer; text-decoration: none;
+}
+.kb-ic:hover { color: var(--text); background: var(--surface-2); }
+.kb-ic[aria-disabled="true"] { opacity: .35; pointer-events: none; }
+.kb-cartao__pe { display: flex; align-items: center; gap: 8px; border-top: 1px solid var(--border); padding-top: 6px; margin-top: 2px; }
+.kb-cartao__ativ { background: none; border: 0; padding: 0; color: var(--muted); font: 500 12px var(--font-sans); cursor: pointer; }
+.kb-cartao__ativ:hover { color: var(--text); }
+.kb-cartao__tempo { margin-left: auto; font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.kb-cartao__erro { font-size: 11px; color: var(--danger); background: var(--danger-bg); border-radius: 6px; padding: 4px 6px; }
+
+/* ── Zonas de ganho/perdido (aparecem embaixo ao arrastar) ───────────── */
+.kb-zonas { position: fixed; left: 0; right: 0; bottom: 0; display: flex; gap: 12px; padding: 12px 16px; z-index: 40;
+  background: var(--surface); border-top: 1px solid var(--border); box-shadow: 0 -6px 24px rgba(0,0,0,.12); }
+.kb-zona { flex: 1; height: 64px; display: flex; align-items: center; justify-content: center; border-radius: 12px; font: 700 15px var(--font-sans);
+  border: 2px dashed currentColor; transition: transform .1s, background-color .1s; }
+.kb-zona--ganho { color: var(--ok); background: var(--ok-bg); }
+.kb-zona--perdido { color: var(--danger); background: var(--danger-bg); }
+.kb-zona--alvo { transform: scale(1.02); border-style: solid; }
+
+/* ── Avisos (toast) ──────────────────────────────────────────────────── */
+.kb-aviso { position: fixed; top: 16px; left: 50%; transform: translateX(-50%); z-index: 80; max-width: min(560px, 92vw);
+  padding: 10px 14px; border-radius: 10px; font: 500 13px var(--font-sans); box-shadow: 0 8px 28px rgba(0,0,0,.18); display: flex; gap: 10px; align-items: center; }
+.kb-aviso--erro { background: var(--danger-bg); color: var(--danger); border: 1px solid var(--danger); }
+.kb-aviso--ok { background: var(--ok-bg); color: var(--ok); border: 1px solid var(--ok); }
+.kb-aviso button { background: none; border: 0; color: inherit; cursor: pointer; font-size: 16px; }
+
+/* ── Modal / mini-form ───────────────────────────────────────────────── */
+.kb-fundo { position: fixed; inset: 0; background: rgba(15, 23, 42, .45); z-index: 50; display: flex; }
+.kb-modal { margin: auto; width: min(440px, 94vw); background: var(--surface); border-radius: 16px; border: 1px solid var(--border); padding: 18px; box-shadow: 0 20px 60px rgba(0,0,0,.25); }
+.kb-modal h2 { margin: 0 0 12px; font-size: 16px; font-weight: 700; }
+.kb-form { display: flex; flex-direction: column; gap: 10px; }
+.kb-form label { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--muted); font-weight: 500; }
+.kb-form label .kb-in, .kb-form label .kb-sel { width: 100%; }
+.kb-form__acoes { display: flex; justify-content: flex-end; gap: 8px; margin-top: 4px; }
+.kb-mini { background: var(--surface); border: 1px solid var(--border-strong); border-radius: 10px; padding: 10px; margin-bottom: 8px; }
+.kb-mini .kb-form { gap: 6px; }
+.kb-mini .kb-in { height: 30px; }
+.kb-erro-txt { color: var(--danger); font-size: 12px; }
+
+/* ── Ficha ────────────────────────────────────────────────────────────── */
+.kb-ficha { margin-left: auto; width: min(1180px, 96vw); height: 100%; background: var(--bg); display: flex; flex-direction: column;
+  box-shadow: -12px 0 40px rgba(0,0,0,.25); animation: kb-entra .18s ease-out; }
+@keyframes kb-entra { from { transform: translateX(40px); opacity: .6; } to { transform: none; opacity: 1; } }
+.kb-ficha__topo { padding: 14px 20px 10px; background: var(--surface); border-bottom: 1px solid var(--border); display: flex; flex-direction: column; gap: 10px; }
+.kb-ficha__linha1 { display: flex; align-items: flex-start; gap: 12px; }
+.kb-ficha__titulo { font-size: 20px; font-weight: 700; margin: 0; line-height: 1.25; word-break: break-word; }
+.kb-ficha__sub { display: flex; gap: 12px; flex-wrap: wrap; font-size: 12px; color: var(--muted); align-items: center; }
+.kb-ficha__sub a { color: var(--primary); text-decoration: none; font-weight: 600; }
+.kb-ficha__sub a:hover { text-decoration: underline; }
+.kb-ficha__corpo { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(320px, 1fr) minmax(360px, 1.15fr); gap: 16px; padding: 16px 20px; overflow: hidden; }
+.kb-ficha__esq, .kb-ficha__dir { overflow-y: auto; min-height: 0; display: flex; flex-direction: column; gap: 12px; padding-right: 4px; }
+@media (max-width: 900px) {
+  .kb-ficha__corpo { grid-template-columns: 1fr; overflow-y: auto; }
+  .kb-ficha__esq, .kb-ficha__dir { overflow: visible; }
+}
+
+/* Barra de etapas em setas (igual ao Bitrix: clicar move) */
+.kb-etapas { display: flex; gap: 2px; overflow-x: auto; padding-bottom: 2px; }
+.kb-etapa {
+  flex: 1 0 auto; min-width: 84px; max-width: 200px; height: 30px; padding: 0 16px 0 14px; border: 0; cursor: pointer;
+  font: 600 12px var(--font-sans); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; background: var(--surface-2); color: var(--muted);
+  clip-path: polygon(0 0, calc(100% - 10px) 0, 100% 50%, calc(100% - 10px) 100%, 0 100%, 10px 50%);
+}
+.kb-etapa:first-child { clip-path: polygon(0 0, calc(100% - 10px) 0, 100% 50%, calc(100% - 10px) 100%, 0 100%); border-radius: 6px 0 0 6px; }
+.kb-etapa:hover { filter: brightness(.95); }
+.kb-etapa:disabled { cursor: progress; }
+.kb-etapa--fim { min-width: 110px; }
+
+/* Grupo de campos à esquerda */
+.kb-grupo { background: var(--surface); border: 1px solid var(--border); border-radius: 14px; padding: 12px 14px; }
+.kb-grupo h3 { margin: 0 0 8px; font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
+.kb-campo { display: grid; grid-template-columns: 38% 1fr; gap: 8px; padding: 7px 0; border-top: 1px solid var(--border); align-items: start; }
+.kb-campo:first-of-type { border-top: 0; }
+.kb-campo__r { font-size: 12px; color: var(--muted); padding-top: 3px; }
+.kb-campo__r b { color: var(--danger); font-weight: 700; }
+.kb-campo__v { font-size: 13px; min-height: 22px; word-break: break-word; white-space: pre-wrap; }
+.kb-campo__v--edit { cursor: text; border-radius: 6px; padding: 2px 4px; margin: -2px -4px; }
+.kb-campo__v--edit:hover { background: var(--surface-2); }
+.kb-campo__v a { color: var(--primary); }
+.kb-campo__vazio { color: var(--subtle); }
+.kb-campo__ed { display: flex; flex-direction: column; gap: 6px; }
+.kb-campo__ed .kb-in, .kb-campo__ed .kb-sel { width: 100%; }
+.kb-campo__ed-acoes { display: flex; gap: 6px; }
+.kb-checks { display: flex; flex-direction: column; gap: 4px; max-height: 180px; overflow-y: auto; }
+.kb-checks label { display: flex; gap: 6px; align-items: center; font-size: 13px; color: var(--text); }
+
+/* Linha do tempo à direita */
+.kb-coment { background: var(--surface); border: 1px solid var(--border); border-radius: 14px; padding: 12px; display: flex; flex-direction: column; gap: 8px; }
+.kb-coment__acoes { display: flex; justify-content: flex-end; gap: 8px; align-items: center; }
+.kb-dia { display: flex; flex-direction: column; gap: 8px; }
+.kb-dia__r { align-self: center; font: 600 11px var(--font-sans); color: var(--muted); background: var(--surface-2); border-radius: 999px; padding: 3px 10px; }
+.kb-ev { display: grid; grid-template-columns: 30px 1fr; gap: 10px; }
+.kb-ev__ic { width: 30px; height: 30px; border-radius: 50%; display: flex; align-items: center; justify-content: center; background: var(--surface-2); color: var(--muted); }
+.kb-ev__caixa { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 8px 12px; min-width: 0; }
+.kb-ev__cab { display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; font-size: 12px; color: var(--muted); }
+.kb-ev__cab strong { color: var(--text); font-size: 13px; }
+.kb-ev__txt { font-size: 13px; margin-top: 4px; white-space: pre-wrap; word-break: break-word; }
+.kb-selo { font: 600 10px var(--font-sans); padding: 1px 6px; border-radius: 6px; text-transform: uppercase; letter-spacing: .03em; }
+.kb-selo--qs { background: var(--info-bg); color: var(--info); }
+.kb-selo--bitrix { background: var(--surface-2); color: var(--muted); }
+
+/* ── Configuração ─────────────────────────────────────────────────────── */
+.kb-cfg { flex: 1; overflow-y: auto; padding: 16px; }
+.kb-cfg__wrap { max-width: 1100px; margin: 0 auto; display: flex; flex-direction: column; gap: 16px; }
+.kb-cfg__sec { background: var(--surface); border: 1px solid var(--border); border-radius: 16px; padding: 16px; }
+.kb-cfg__sec h2 { margin: 0 0 4px; font-size: 15px; font-weight: 700; }
+.kb-cfg__sec p.kb-dica { margin: 0 0 12px; font-size: 12px; color: var(--muted); }
+.kb-setores { display: flex; gap: 14px; flex-wrap: wrap; align-items: center; }
+.kb-setores label { display: flex; gap: 6px; align-items: center; font-size: 13px; }
+.kb-tab { width: 100%; border-collapse: collapse; font-size: 13px; }
+.kb-tab th { text-align: left; font-size: 11px; color: var(--muted); font-weight: 600; text-transform: uppercase; letter-spacing: .03em; padding: 6px 8px; border-bottom: 1px solid var(--border); }
+.kb-tab td { padding: 6px 8px; border-bottom: 1px solid var(--border); vertical-align: middle; }
+.kb-tab tr.kb-tab--off td { opacity: .5; }
+.kb-tab__ord { display: flex; gap: 2px; }
+.kb-tab__ord button { width: 24px; height: 24px; border: 1px solid var(--border); background: var(--surface); color: var(--muted); border-radius: 6px; cursor: pointer; }
+.kb-tab__ord button:disabled { opacity: .3; cursor: default; }
+.kb-tag { display: inline-block; font: 600 10px var(--font-sans); padding: 2px 6px; border-radius: 6px; background: var(--surface-2); color: var(--muted); }
+.kb-grade { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 10px; }
+.kb-status { display: grid; grid-template-columns: max-content 1fr; gap: 4px 12px; font-size: 13px; }
+.kb-status dt { color: var(--muted); }
+.kb-status dd { margin: 0; word-break: break-word; }
+.kb-vazio { flex: 1; display: flex; align-items: center; justify-content: center; padding: 24px; }

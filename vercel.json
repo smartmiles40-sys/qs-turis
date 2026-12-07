@@ -59,11 +59,18 @@
     "api/ia-ajustes.js": {
       "maxDuration": 120
     },
+    "api/kanban.js": {
+      "maxDuration": 60
+    },
     "api/*.js": {
       "maxDuration": 60
     }
   },
   "crons": [
+    {
+      "path": "/api/kanban?acao=cron",
+      "schedule": "*/2 * * * *"
+    },
     {
       "path": "/api/wa-bitrix-digest",
       "schedule": "0 9 * * *"

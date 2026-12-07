@@ -1,5 +1,6 @@
 // src/components/sdr/SdrLayout.tsx — QS (Qualificação System)
 import { comercialDividido } from "@/area/CascaDeArea";
+import { ICONE_KANBAN, ITEM_KANBAN, abrirKanban } from "@/kanban/entrada";
 import { useState, useRef, useEffect, Component, Suspense, type ReactNode } from "react";
 import { useQsAuth, canAccessNav, telaInicial, ORDEM_EXECUCAO, coordena } from "@/contexts/QsAuthContext";
 import AppShell, { type ShellGroup, type ShellItem } from "@/components/ui/AppShell";
@@ -460,6 +461,8 @@ export default function SdrLayout() {
     // As rotas #comercial/disparos e #comercial/solicitacoes seguem abrindo.
     { label: "Gestão", items: [item("leads", "Leads"), item("cobertura", "Minha carteira"), item("cotacoes", "Cotações"), ...(ehSdr ? [] : [item("cadencias", "Cadências"), ...(reunioesNaExecucao ? [] : [item("reunioes", "Reuniões")])]), item("ia-atendimento", "IA de Atendimento")].filter(Boolean) as ShellItem[] },
     { label: "Com outros setores", items: [item("propostas", "Propostas")].filter(Boolean) as ShellItem[] },
+    // Kanban igual ao Bitrix (07/12/2026): tela cheia, abre no 1º funil do Comercial.
+    { label: "Negócios", items: [{ id: ITEM_KANBAN, label: "Kanban", icon: ICONE_KANBAN }] },
     { label: "Análise", items: [
       ...(desempenhoAbas.length ? [{ id: desempenhoAbas[0], label: "Desempenho", icon: Icon.grafico }] : []),
       item("comissoes", "Minhas comissões"),
@@ -475,7 +478,7 @@ export default function SdrLayout() {
       setor="comercial"
       groups={grupos}
       active={ativoNoMenu}
-      onNavigate={(id) => navigate(id as SdrNav)}
+      onNavigate={(id) => (id === ITEM_KANBAN ? abrirKanban(userRole === "closer" ? "closer" : "sdr") : navigate(id as SdrNav))}
       notifications={
         <span className="qs-notif-up">
           <NotificationsPanel onGoToTasks={() => setActiveNav("painel")} onOpenLead={openLeadDetail} />

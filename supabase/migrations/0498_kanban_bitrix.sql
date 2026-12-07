@@ -217,7 +217,7 @@ on conflict do nothing;
 -- kb_eventos (colunas, comentários, campos — QS e Bitrix) + tudo que o QS já
 -- grava do lead ligado (lead_id). Security invoker: cada parte respeita a RLS
 -- da tabela de origem — quem não vê o lead não vê as mensagens dele.
--- (Corpo definido em 0498b pela frente de sincronização, que confere as colunas
+-- (Corpo completo na 0499, que confere as colunas
 --  de cada tabela de origem; aqui fica só a assinatura estável usada pelo front.)
 create or replace function public.kb_linha_do_tempo(p_cartao uuid, p_limite integer default 300)
 returns table (quando timestamptz, tipo text, titulo text, texto text, quem text, origem text, dados jsonb)

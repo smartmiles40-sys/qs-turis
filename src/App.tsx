@@ -29,6 +29,10 @@ import { ehHashDoCloser, podeAbrirAreaCloser } from "@/closer/lib";
 // Endereço #gestao, aberto pelo seletor de setor. Ver src/gestao.
 const GestaoApp = lazy(() => import("@/gestao/GestaoApp"));
 import { ehHashDaGestao, podeAbrirGestao } from "@/gestao/acesso";
+// Kanban igual ao Bitrix (07/12/2026): tela cheia por cima de qualquer área,
+// aberta pelo item "Kanban" do menu ou por #kanban/<funil>. Ver src/kanban.
+const KanbanApp = lazy(() => import("@/kanban/KanbanApp"));
+import { ehHashDoKanban } from "@/kanban/entrada";
 import type { Setor } from "@/components/sdr/types";
 import { rotaDoPortal } from "@/portal/rota";
 
@@ -125,8 +129,9 @@ function AppContent() {
   // Gestão abre a Área do Closer pelo endereço #closer (o closer cai nela sempre).
   const [hashCloser, setHashCloser] = useState(ehHashDoCloser);
   const [hashGestao, setHashGestao] = useState(ehHashDaGestao);
+  const [hashKanban, setHashKanban] = useState(ehHashDoKanban);
   useEffect(() => {
-    const on = () => { setHashCloser(ehHashDoCloser()); setHashGestao(ehHashDaGestao()); };
+    const on = () => { setHashCloser(ehHashDoCloser()); setHashGestao(ehHashDaGestao()); setHashKanban(ehHashDoKanban()); };
     window.addEventListener("hashchange", on);
     return () => window.removeEventListener("hashchange", on);
   }, []);
@@ -207,6 +212,14 @@ function AppContent() {
   return <AvisosProvider>{areaLogada()}</AvisosProvider>;
 
   function areaLogada() {
+    // Kanban: vale pra todos os setores (o banco filtra os funis de cada um).
+    if (hashKanban && currentUser) {
+      return (
+        <Suspense fallback={<div className="min-h-screen" style={{ background: "var(--bg)" }} />}>
+          <KanbanApp usuario={currentUser} />
+        </Suspense>
+      );
+    }
     if (hashGestao && podeAbrirGestao(currentUser)) {
       return (
         <Suspense fallback={<div className="min-h-screen" style={{ background: "var(--bg)" }} />}>
@@ -250,6 +263,17 @@ const DevUiPage = import.meta.env.DEV ? lazy(() => import("@/components/ui/DevUi
 export default function App() {
   if (DevUiPage && window.location.pathname === "/dev/ui") {
     return <ThemeProvider><Suspense fallback={null}><DevUiPage /></Suspense></ThemeProvider>;
+  }
+  // Kanban em DEMONSTRAÇÃO (só `vite dev`, ?kanbanDemo=1): dados falsos, sem login
+  // e sem banco — pra ver a tela antes das tabelas kb_* existirem. Some do build.
+  if (import.meta.env.DEV && new URLSearchParams(window.location.search).get("kanbanDemo") === "1") {
+    return (
+      <ThemeProvider>
+        <Suspense fallback={null}>
+          <KanbanApp usuario={{ id: "u4", name: "Admin (demonstração)", role: "admin", setores: null }} />
+        </Suspense>
+      </ThemeProvider>
+    );
   }
   const publica = paginaPublica();
   if (publica) return <ErrorBoundary>{publica}</ErrorBoundary>;
