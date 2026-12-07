@@ -20,7 +20,7 @@ function campo(p: Partial<KbCampo>): KbCampo {
 function cartao(p: Partial<KbCartao> = {}): KbCartao {
   return {
     id: "c1", bitrix_deal_id: 123, funil_id: "bx-25", etapa_id: "C25:NEW", titulo: "", valor: 1500, moeda: "BRL",
-    responsavel_bitrix_id: null, responsavel_id: "u1", contato_bitrix_id: null, contato_nome: "Ana", telefone: "11999", email: null,
+    responsavel_bitrix_id: null, responsavel_id: "u1", responsavel_nome: null, contato_bitrix_id: null, contato_nome: "Ana", telefone: "11999", email: null,
     fonte: "Instagram", lead_id: null, fechado: false, criado_em_bitrix: "2026-12-05T13:00:00Z", etapa_desde: "2026-12-01T12:00:00Z",
     modificado_em_bitrix: null, campos_bitrix: { UF_CRM_1: "101" }, campos_qs: { qs_obs: "oi" }, bitrix_erro: null,
     sincronizado_em: "", criado_em: "2026-12-05T13:00:00Z", ...p,

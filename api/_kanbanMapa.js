@@ -147,6 +147,8 @@ export function cartaoDoNegocio(deal, ctx = {}) {
     moeda: String(deal.CURRENCY_ID || 'BRL'),
     responsavel_bitrix_id: resp,
     responsavel_id: resp ? (ctx.usuarios?.get(String(resp)) || null) : null,
+    // nome como está no Bitrix: aparece no cartão mesmo pra quem não tem usuário no QS (0500)
+    responsavel_nome: resp ? (ctx.nomes?.get(String(resp)) || null) : null,
     contato_bitrix_id: contatoId,
     contato_nome: c.nome,
     telefone: c.telefone,

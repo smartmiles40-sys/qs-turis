@@ -97,7 +97,7 @@ export function CartaoKb({ cartao, cor, campos, extras, nomes, salvando, arrasta
   onSoltarArrasto: () => void;
   hashDoLead: (leadId: string) => string;
 }) {
-  const resp = cartao.responsavel_id ? nomes.get(cartao.responsavel_id) : null;
+  const resp = (cartao.responsavel_id ? nomes.get(cartao.responsavel_id) : null) ?? cartao.responsavel_nome ?? null;
   const linhas = campos.filter((c) => !JA_NO_CARTAO.has(c.chave))
     .map((c) => ({ c, t: formatarCampo(c, valorDoCampo(cartao, c, extras, agora), { usuarios: nomes, moeda: cartao.moeda }) }))
     .filter((x) => x.t);

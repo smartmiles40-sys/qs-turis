@@ -76,7 +76,7 @@ for (const e of etapas) {
       id: `k${n}`, bitrix_deal_id: deal, funil_id: e.funil_id, etapa_id: e.id,
       titulo: n % 4 === 0 ? `Lua de mel ${NOMES[n % NOMES.length].split(" ")[0]}` : "",
       valor: n % 3 === 0 ? 0 : 8000 + (n * 1371) % 42000, moeda: "BRL",
-      responsavel_bitrix_id: 10 + (n % 4), responsavel_id: usuarios[n % 4].id, contato_bitrix_id: 5000 + n,
+      responsavel_bitrix_id: 10 + (n % 4), responsavel_id: usuarios[n % 4].id, responsavel_nome: null, contato_bitrix_id: 5000 + n,
       contato_nome: NOMES[n % NOMES.length], telefone: `+55 11 9${String(80000000 + n * 1234).slice(0, 8)}`,
       email: n % 2 ? `cliente${n}@exemplo.com` : null, fonte: FONTES[n % FONTES.length],
       lead_id: n % 2 ? `lead-${n}` : null, fechado: e.semantica !== "aberta",

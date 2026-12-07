@@ -197,7 +197,7 @@ export function valorDoCampo(cartao: KbCartao, campo: Pick<KbCampo, "chave" | "o
   switch (campo.chave) {
     case "titulo": return cartao.titulo;
     case "valor": return cartao.valor;
-    case "responsavel": return cartao.responsavel_id;
+    case "responsavel": return cartao.responsavel_id ?? cartao.responsavel_nome ?? null;
     case "contato": return cartao.contato_nome;
     case "telefone": return cartao.telefone;
     case "email": return cartao.email;

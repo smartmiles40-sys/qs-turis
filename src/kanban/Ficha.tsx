@@ -179,11 +179,15 @@ export default function Ficha({ cartaoId, usuarios, focarComentario, onFechar, o
                 <div className="kb-ficha__sub">
                   <span className="qs-num" style={{ fontWeight: 700, color: "var(--text)", fontSize: 15 }}>{formatarDinheiro(cartao.valor, cartao.moeda)}</span>
                   {cartao.bitrix_deal_id && <span>Negócio #{cartao.bitrix_deal_id}</span>}
-                  {cartao.responsavel_id && nomes.get(cartao.responsavel_id) && (
-                    <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
-                      <Avatar name={nomes.get(cartao.responsavel_id)!} size={20} />{nomes.get(cartao.responsavel_id)}
-                    </span>
-                  )}
+                  {(() => {
+                    // usuário do QS; se não houver, o nome que está no Bitrix (0500)
+                    const respNome = (cartao.responsavel_id ? nomes.get(cartao.responsavel_id) : null) ?? cartao.responsavel_nome;
+                    return respNome ? (
+                      <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
+                        <Avatar name={respNome} size={20} />{respNome}
+                      </span>
+                    ) : null;
+                  })()}
                   {cartao.bitrix_deal_id && <a href={linkDoBitrix(cartao.bitrix_deal_id)} target="_blank" rel="noopener noreferrer">Abrir no Bitrix ↗</a>}
                   {cartao.lead_id && <a href={`/${hashDoLead(cartao.lead_id)}`} target="_blank" rel="noopener noreferrer">Abrir lead no QS ↗</a>}
                 </div>

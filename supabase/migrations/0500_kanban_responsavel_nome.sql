@@ -1,0 +1,11 @@
+-- 0500 — Kanban: nome do responsável como está no Bitrix (07/12/2026)
+-- -----------------------------------------------------------------------------
+-- No 1º sync só ~16% dos cartões ganharam responsável: o webhook do Bitrix não
+-- tem escopo "user", então o mapa de pessoas só tinha os 5 de
+-- qs_settings.bitrix_usuarios. Agora o Kanban tem um mapa próprio
+-- (kb_sync_estado 'usuarios_bitrix' = {id: {nome, email, ativo}}, lido pela
+-- sessão do Bruno no Bitrix — não versionado, tem e-mails) e grava aqui o nome,
+-- pra aparecer no cartão mesmo de quem não tem usuário no QS.
+-- Aditivo: só uma coluna nova numa tabela do próprio Kanban.
+-- -----------------------------------------------------------------------------
+alter table public.kb_cartoes add column if not exists responsavel_nome text;

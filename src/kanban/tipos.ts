@@ -47,6 +47,8 @@ export interface KbCartao {
   moeda: string;
   responsavel_bitrix_id: number | null;
   responsavel_id: string | null;
+  /** Nome do responsável como está no Bitrix (0500) — vale quando não há usuário no QS. */
+  responsavel_nome: string | null;
   contato_bitrix_id: number | null;
   contato_nome: string | null;
   telefone: string | null;

@@ -106,9 +106,19 @@ export async function carregarContexto() {
     const porEmail = await usuariosDoBitrix();
     const qsUsers = await rest('qs_users?select=id,name,email');
     const porEmailQs = new Map((qsUsers || []).map((u) => [String(u.email || '').toLowerCase().trim(), u]));
+    // Mapa próprio do Kanban (0500): TODOS os usuários do Bitrix com nome e e-mail,
+    // lido pela sessão do Bruno (o webhook não tem escopo "user"). Dá nome a quem não
+    // tem usuário no QS (gente que saiu, parceiros) e casa por e-mail quem tem.
+    // Fica em kb_sync_estado — não mexe no qs_settings.bitrix_usuarios dos outros fluxos.
+    const proprio = (await lerEstado('usuarios_bitrix').catch(() => null))?.mapa || {};
+    for (const [bxId, p] of Object.entries(proprio)) {
+      if (p?.nome) nomes.set(String(bxId), p.nome);
+      const u = p?.email ? porEmailQs.get(String(p.email).toLowerCase().trim()) : null;
+      if (u) usuarios.set(String(bxId), u.id);
+    }
     for (const [email, bxId] of porEmail) {
       const u = porEmailQs.get(email);
-      if (u) { usuarios.set(String(bxId), u.id); nomes.set(String(bxId), u.name); }
+      if (u) { usuarios.set(String(bxId), u.id); if (!nomes.has(String(bxId))) nomes.set(String(bxId), u.name); }
     }
   } catch (e) {
     console.warn('[kanban] mapa de usuários:', e?.message);
