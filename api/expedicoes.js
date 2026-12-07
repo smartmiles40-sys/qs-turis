@@ -40,6 +40,10 @@
 //                                   um LINK MÁGICO por pessoa sem senha (06/11; antes senha provisória).
 //                                   Com EXP_ESPELHO_LIGADO=1 responde 423 (modo validação).
 //   GET  ?acao=amigo-status       → { espelho, portal } pras telas desligarem o botão.
+//   POST ?acao=amigo-previa       → PRÉVIA INTERNA do ExpedAmigo (07/12): a viagem de UM passageiro
+//                                   montada igual ao portal (api/_portalCarga.js + _portal.js), pra
+//                                   tela da expedição no QS. Token da sessão + exp_tem_acesso. Só lê:
+//                                   não grava nada, nem log de acesso. O portal público segue FORA do QS.
 //
 // ROTAS DESATIVADAS (porte do antigo da4d0ba, 05/11 — decisão do operacional): onboarding-diario,
 // passageiro-sync, expedicao-sync e importar-compras respondem 403. Pra reativar: false + deploy.
@@ -66,6 +70,7 @@ import { rodarPortalSync } from './_expPortalSync.js';
 import { sincronizarBitrixUma, sincronizarTodas } from './_expBitrixSync.js';
 import { gerarLinkAmigo, liberarTodosAmigo, linkDoPassageiro, statusAmigo, espelhoLigado } from './_expAcesso.js';
 import { comSentry } from './_sentry.js';
+import { carregarViagensAmigo } from './_portalCarga.js';
 
 const PORTAL_PADRAO = 'https://sistema-expedicoes.vercel.app';
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -126,6 +131,56 @@ async function usuarioPodeEditar(req) {
     });
     return r.ok && (await r.json()) === true;
   } catch { return false; }
+}
+
+/** Mesma pergunta com quem só VÊ as Expedições (a prévia do ExpedAmigo é leitura). */
+async function usuarioTemAcesso(req) {
+  const token = String(req.headers.authorization || '').replace(/^Bearer\s+/i, '').trim();
+  if (!token) return false;
+  const base = String(process.env.SUPABASE_URL || '').replace(/\/$/, '');
+  const chave = process.env.SUPABASE_ANON_KEY || process.env.SUPABASE_SERVICE_ROLE_KEY;
+  try {
+    const r = await fetch(`${base}/rest/v1/rpc/exp_tem_acesso`, {
+      method: 'POST',
+      headers: { apikey: chave, Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+      body: '{}',
+    });
+    return r.ok && (await r.json()) === true;
+  } catch { return false; }
+}
+
+// ── Prévia interna do ExpedAmigo (07/12) ────────────────────────────────────
+// A viagem como o viajante vê no portal, montada com o MESMO código do /amigo.
+// Sempre mostra a viagem (mesmo sem "liberado_expedamigo"): a tela avisa se ele ainda não vê.
+const SEL_EXP_AMIGO = 'id,codigo,nome,destino,data_embarque,data_retorno,status,tipo,hospedagem_voucher_arquivo_id,viagem_grupo,grupo_rotulo';
+
+async function previaAmigo(req, res) {
+  let body = req.body;
+  if (typeof body === 'string') { try { body = JSON.parse(body); } catch { body = {}; } }
+  const paxId = String(body?.passageiro_id || '');
+  if (!UUID.test(paxId)) return res.status(400).json({ ok: false, error: 'Passageiro inválido.' });
+  const row = (await rest(`passageiros?select=*&id=eq.${paxId}&limit=1`))?.[0];
+  if (!row?.expedicao_id) return res.status(404).json({ ok: false, error: 'Passageiro não encontrado.' });
+  const exp = (await rest(`expedicoes?select=${SEL_EXP_AMIGO}&id=eq.${row.expedicao_id}&limit=1`))?.[0];
+  if (!exp) return res.status(404).json({ ok: false, error: 'Expedição não encontrada.' });
+  const cpf = soDig(row.cpf);
+  const [expedicoes, cred] = await Promise.all([
+    carregarViagensAmigo({ unidades: [{ exp, row }], exps: [exp], hoje: hojeBrasilia(), segundos: 3600 }),
+    cpf.length === 11 ? rest(`acesso_senhas?select=senha_hash&cpf=eq.${cpf}&limit=1`).then((r) => r?.[0] || null).catch(() => null) : null,
+  ]);
+  const nome = String(row.nome_completo || 'Viajante');
+  res.setHeader('Cache-Control', 'no-store');
+  return res.status(200).json({
+    ok: true,
+    dados: { nome, primeiro_nome: nome.split(' ')[0], expedicoes },
+    situacao: {
+      liberado: row.liberado_expedamigo === true,
+      status_reserva: row.status_reserva ?? null,
+      expedicao_cancelada: exp.status === 'Cancelada',
+      tem_cpf: cpf.length === 11,
+      tem_senha: !!cred?.senha_hash,
+    },
+  });
 }
 
 // ── Status pela data (cron) ─────────────────────────────────────────────────
@@ -518,6 +573,11 @@ async function handler(req, res) {
     }
 
     if (acao === 'amigo-liberar-todos') return await liberarTodosAmigo(req, res);
+
+    if (acao === 'amigo-previa') {
+      if (!(await usuarioTemAcesso(req))) return res.status(403).json({ ok: false, error: 'Sem acesso às Expedições.' });
+      return await previaAmigo(req, res);
+    }
 
     const fn = WEBHOOKS[acao];
     if (!fn) return res.status(404).json({ ok: false, error: 'Ação desconhecida' });

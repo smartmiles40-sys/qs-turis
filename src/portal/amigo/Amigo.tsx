@@ -10,7 +10,7 @@ import { toast, Button, Input, Label, Logo, useTheme, ThemeToggle, cn } from "..
 import { formatDate, daysUntil } from "@/expedicoes/lib/utils";
 import {
   entrarExpedAmigo, definirSenha, registrarAcessoExpedamigo, gerarTokenInscricao,
-  type AmigoDados, type AmigoExpedicao, type AmigoRoteiroDia,
+  type AmigoDados, type AmigoExpedicao, type AmigoRoteiroDia, type EventoAmigo,
 } from "../api";
 import { heroDoDestino, diaImgFallback, HERO_SLIDESHOW } from "./fotos";
 
@@ -234,6 +234,46 @@ export default function Amigo() {
   }
 
   // ---------- Área do viajante ----------
+  return (
+    <AreaDoViajante
+      dados={dados}
+      selecionadaId={selecionadaId}
+      onSelecionar={setSelecionadaId}
+      onSair={sair}
+      aoEvento={(evento, expId) => void registrarAcessoExpedamigo(cpf, senha, evento, expId)}
+      irParaInscricao={async (expId) => {
+        try {
+          const r = await gerarTokenInscricao(cpf, senha, expId);
+          window.location.href = r.ok ? `/inscricao?t=${encodeURIComponent(r.token)}` : "/inscricao";
+        } catch {
+          window.location.href = "/inscricao";
+        }
+      }}
+    />
+  );
+}
+
+/** O que muda entre o portal de verdade e a PRÉVIA interna do QS (07/12): log, inscrição e sair. */
+export type AcoesArea = {
+  /** Log de acesso (só o portal de verdade). Ausente = não registra nada. */
+  aoEvento?: (evento: EventoAmigo, expedicaoId: string) => void;
+  /** Leva ao formulário de inscrição já preenchido. */
+  irParaInscricao: (expedicaoId: string) => Promise<void>;
+  /** Ausente = sem o botão "Sair" (prévia). */
+  onSair?: () => void;
+};
+
+/**
+ * A área logada do viajante (home com as viagens + viagem aberta). Exportada pra
+ * PRÉVIA INTERNA do QS (src/expedicoes/expedamigo/PreviaExpedAmigo.tsx), que desenha
+ * exatamente esta tela com os dados montados pelo mesmo código do /amigo.
+ */
+export function AreaDoViajante({ dados, selecionadaId, onSelecionar, aoEvento, irParaInscricao, onSair }: AcoesArea & {
+  dados: AmigoDados;
+  selecionadaId: string | null;
+  onSelecionar: (id: string | null) => void;
+}) {
+  const { theme } = useTheme();
   const selecionada = selecionadaId ? dados.expedicoes.find((e) => e.id === selecionadaId) ?? null : null;
   const secoes = selecionada ? secoesDaExp(selecionada) : [];
 
@@ -242,20 +282,22 @@ export default function Amigo() {
       {/* Cabeçalho flutuante translúcido — fica por cima do hero */}
       <header className="fixed inset-x-0 top-0 z-40 border-b border-[var(--portal-border)] bg-[var(--portal-bg)]/80 backdrop-blur-md">
         <div className="mx-auto flex max-w-4xl items-center justify-between px-4 py-2.5 text-[var(--portal-fg)]">
-          <button type="button" onClick={() => setSelecionadaId(null)} className="flex items-center gap-2" aria-label="Minhas viagens">
+          <button type="button" onClick={() => onSelecionar(null)} className="flex items-center gap-2" aria-label="Minhas viagens">
             {selecionada && <ArrowLeft className="h-4 w-4 text-[var(--portal-fg-soft)]" />}
             <Logo tone={theme === "dark" ? "dark" : "light"} className="h-5 w-auto" />
           </button>
           <div className="flex items-center gap-3">
             {!selecionada && <span className="hidden text-[12px] text-[var(--portal-fg-soft)] sm:inline">Olá, {dados.primeiro_nome} 👋</span>}
             <ThemeToggle className="h-8 w-8" />
-            <button
-              type="button"
-              onClick={sair}
-              className="rounded-full bg-[var(--portal-panel)] px-3 py-1.5 text-[12px] font-medium hover:opacity-80"
-            >
-              Sair
-            </button>
+            {onSair && (
+              <button
+                type="button"
+                onClick={onSair}
+                className="rounded-full bg-[var(--portal-panel)] px-3 py-1.5 text-[12px] font-medium hover:opacity-80"
+              >
+                Sair
+              </button>
+            )}
           </div>
         </div>
         {selecionada && secoes.length > 1 && (
@@ -277,7 +319,7 @@ export default function Amigo() {
 
       {selecionada ? (
         <main>
-          <ViagemExperiencia exp={selecionada} nome={dados.nome} cpf={cpf} senha={senha} />
+          <ViagemExperiencia exp={selecionada} nome={dados.nome} aoEvento={aoEvento} irParaInscricao={irParaInscricao} />
           <footer className="bg-brand-gradient px-4 py-12 text-center text-white">
             <p className="font-display text-2xl font-semibold">Nós cuidamos de tudo. Você só embarca.</p>
             <p className="mx-auto mt-2 max-w-md text-[13px] text-white/70">
@@ -288,14 +330,14 @@ export default function Amigo() {
       ) : (
         <HomeExpedicoes
           dados={dados}
-          onAbrir={(id) => { setSelecionadaId(id); void registrarAcessoExpedamigo(cpf, senha, "viagem_aberta", id); }}
+          onAbrir={(id) => { onSelecionar(id); aoEvento?.("viagem_aberta", id); }}
         />
       )}
     </div>
   );
 }
 
-function ViagemExperiencia({ exp, nome, cpf, senha }: { exp: AmigoExpedicao; nome: string; cpf: string; senha: string }) {
+function ViagemExperiencia({ exp, nome, aoEvento, irParaInscricao: abrirInscricao }: { exp: AmigoExpedicao; nome: string } & Pick<AcoesArea, "aoEvento" | "irParaInscricao">) {
   const [gerandoPdf, setGerandoPdf] = React.useState(false);
   const [gerandoLink, setGerandoLink] = React.useState(false);
 
@@ -303,12 +345,7 @@ function ViagemExperiencia({ exp, nome, cpf, senha }: { exp: AmigoExpedicao; nom
   // portal autentica) e abre /inscricao?t=... — sem a pessoa redigitar nada.
   async function irParaInscricao() {
     setGerandoLink(true);
-    try {
-      const r = await gerarTokenInscricao(cpf, senha, exp.id);
-      window.location.href = r.ok ? `/inscricao?t=${encodeURIComponent(r.token)}` : "/inscricao";
-    } catch {
-      window.location.href = "/inscricao";
-    }
+    try { await abrirInscricao(exp.id); } finally { setGerandoLink(false); }
   }
   const dias = daysUntil(exp.data_embarque);
   // Foto de capa do header: a imagem icônica do destino (Machu Picchu, no Peru);
@@ -317,14 +354,14 @@ function ViagemExperiencia({ exp, nome, cpf, senha }: { exp: AmigoExpedicao; nom
   const cidades = [...new Set(exp.roteiro.map((d) => d.cidade).filter(Boolean))].slice(0, 6) as string[];
   const ano = (exp.data_embarque ?? "").slice(0, 4);
   // Log de acesso ao baixar QUALQUER voucher/ingresso/seguro (best-effort).
-  const logVoucher = () => void registrarAcessoExpedamigo(cpf, senha, "download_voucher", exp.id);
+  const logVoucher = () => aoEvento?.("download_voucher", exp.id);
 
   async function baixarPdf() {
     setGerandoPdf(true);
     try {
       const { gerarPdfViagem } = await import("./pdfViagem");
       const blob = await gerarPdfViagem(exp, nome);
-      void registrarAcessoExpedamigo(cpf, senha, "download_pdf", exp.id);
+      aoEvento?.("download_pdf", exp.id);
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
       a.href = url;

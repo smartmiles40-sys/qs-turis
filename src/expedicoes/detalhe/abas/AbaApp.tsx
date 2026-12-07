@@ -16,8 +16,11 @@
 // escolhido no "ver como". A prévia recarrega sozinha quando algo muda.
 // Regras puras: lib/appViajante/secoes.ts. Leituras: lib/appViajante/dados.ts (0484).
 // O app NÃO mostra valores (decisão 01/12) — a prévia vem do mesmo contrato.
+// 07/12: a coluna do meio tem duas prévias — "ExpedAmigo" (padrão: a tela de VERDADE do
+// portal que o viajante usa hoje, desenhada dentro do QS — expedamigo/PreviaExpedAmigo.tsx)
+// e "App novo" (a moldura de celular de antes). "Ampliar" abre o ExpedAmigo em tela grande.
 // -----------------------------------------------------------------------------
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Btn } from "@/components/ui";
 import AtualizacoesViajante, { type LeituraEventos } from "@/viagem-eventos/AtualizacoesViajante";
 import type { PropsAba } from "../ExpedicaoDetalhe";
@@ -35,6 +38,12 @@ import {
 import PreviaCelular, { type EstadoPrevia } from "../../appViajante/PreviaCelular";
 import AbaPortal from "./AbaPortal";
 import "../../appViajante/appViajante.css";
+
+// 07/12 (Bruno): a prévia do ExpedAmigo (o portal que o viajante usa hoje) DENTRO do QS,
+// sem abrir outro site. Carrega sob demanda (traz as telas do portal junto).
+const PreviaExpedAmigo = lazy(() => import("../../expedamigo/PreviaExpedAmigo"));
+type ModoPrevia = "expedamigo" | "app";
+const CHAVE_MODO = "qs-exp-previa-modo";
 
 const TITULO_ETAPA: Record<EtapaEditor, string> = {
   acesso: "Acesso ao app", roteiro: "Roteiro dia a dia", voos: "Voos do grupo", hospedagem: "Voucher da hospedagem e extensões",
@@ -55,6 +64,11 @@ export default function AbaApp({ exp, cockpit }: PropsAba) {
   const [abrirPublicar, setAbrirPublicar] = useState(0);
   const [copiando, setCopiando] = useState(false);
   const refAtualizacoes = useRef<HTMLDivElement>(null);
+  const [modoPrevia, setModoPrevia] = useState<ModoPrevia>(() => {
+    try { return localStorage.getItem(CHAVE_MODO) === "app" ? "app" : "expedamigo"; } catch { return "expedamigo"; }
+  });
+  const trocarModo = (m: ModoPrevia) => { setModoPrevia(m); try { localStorage.setItem(CHAVE_MODO, m); } catch { /* modo privado */ } };
+  const [previaGrande, setPreviaGrande] = useState(false);
 
   const pax = useMemo(() => paxDoApp(cockpit?.resumo?.rooming.passageiros ?? []), [cockpit?.resumo]);
   useEffect(() => { if (!verComo && pax.length) setVerComo(pax[0].id); }, [pax, verComo]);
@@ -171,7 +185,7 @@ export default function AbaApp({ exp, cockpit }: PropsAba) {
         )}
       </section>
 
-      <div className="av-grade">
+      <div className={`av-grade${modoPrevia === "expedamigo" ? " av-grade--amigo" : ""}`}>
         <aside className="av-pax" aria-label="Ver como">
           <h3>Ver como</h3>
           <p className="av-nota">Escolha um passageiro pra ver o quarto, o voo próprio e o checklist dele.</p>
@@ -192,7 +206,17 @@ export default function AbaApp({ exp, cockpit }: PropsAba) {
           </ul>
         </aside>
 
-        <PreviaCelular estado={previa} foco={foco} />
+        <div className="av-meio">
+          <div className="pv-ea__modo" role="group" aria-label="Qual prévia">
+            <button type="button" aria-pressed={modoPrevia === "expedamigo"} onClick={() => trocarModo("expedamigo")} title="O portal que o viajante usa hoje (sistema-expedicoes)">ExpedAmigo</button>
+            <button type="button" aria-pressed={modoPrevia === "app"} onClick={() => trocarModo("app")} title="O app novo do viajante (em construção)">App novo</button>
+          </div>
+          {modoPrevia === "app" ? <PreviaCelular estado={previa} foco={foco} /> : verComo ? (
+            <Suspense fallback={<p className="av-nota">Carregando a prévia do ExpedAmigo…</p>}>
+              <PreviaExpedAmigo key={verComo} passageiroId={verComo} altura={690} onAbrirGrande={() => setPreviaGrande(true)} />
+            </Suspense>
+          ) : <p className="av-nota">{pax.length || !cockpit?.resumo ? "Carregando…" : "Nenhum passageiro confirmado ou pré-reservado pra “ver como”."}</p>}
+        </div>
 
         <section className="av-secoes" aria-label="Seções do app">
           <h3>Seções do app{paxSel ? <span className="av-nota"> · vendo como {nomeSel}</span> : null}</h3>
@@ -232,6 +256,15 @@ export default function AbaApp({ exp, cockpit }: PropsAba) {
       <Gaveta aberta={gaveta !== null} titulo={gaveta ? TITULO_ETAPA[gaveta] : ""} largura={760} onFechar={fecharGaveta}
         subtitulo="O que você salvar aqui aparece no app — a prévia atualiza sozinha.">
         {gaveta && <AbaPortal exp={exp} sub={[]} onMudou={() => undefined} cockpit={cockpit} etapaFixa={gaveta} onMudouConteudo={() => void carregarPreviaAtual()} />}
+      </Gaveta>
+
+      <Gaveta aberta={previaGrande && !!verComo} titulo={`ExpedAmigo como ${nomeSel} vê`} largura={1320} onFechar={() => setPreviaGrande(false)}
+        subtitulo="A mesma tela do portal, com os dados de agora. Só leitura.">
+        {previaGrande && verComo && (
+          <Suspense fallback={<p className="av-nota">Carregando…</p>}>
+            <PreviaExpedAmigo key={`g-${verComo}`} passageiroId={verComo} dispositivo="computador" altura={Math.max(520, Math.round(window.innerHeight * 0.72))} />
+          </Suspense>
+        )}
       </Gaveta>
 
       {copiando && (

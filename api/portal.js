@@ -35,8 +35,8 @@ import { comSentry } from './_sentry.js';
 import { espelhoLigado } from './_expAcesso.js';
 import { criarLimitador, ipDoPedido } from './_appViajante.js';
 import * as P from './_portal.js';
+import { emLotes, storage, assinarIds as assinarIdsCarga, carregarViagensAmigo, BUCKET } from './_portalCarga.js';
 
-const BUCKET = 'arquivos-expedicoes';
 const SEMANA_S = 7 * 86400;
 
 // Token de 1º acesso: MESMO segredo do api/expedicoes.js (que gera os links hoje).
@@ -51,56 +51,14 @@ class Erro extends Error {
 const falhar = (status, msg) => { throw new Erro(status, msg); };
 const enc = encodeURIComponent;
 
-// ── Banco ───────────────────────────────────────────────────────────────────
-/** Lista paginada (PostgREST corta em 1000 sem avisar). */
-async function todas(path, { ordem = 'id', lote = 1000 } = {}) {
-  const out = [];
-  for (let off = 0; off < 100_000; off += lote) {
-    const sep = path.includes('?') ? '&' : '?';
-    const r = (await rest(`${path}${sep}order=${ordem}&limit=${lote}&offset=${off}`)) || [];
-    out.push(...r);
-    if (r.length < lote) break;
-  }
-  return out;
-}
-/** Filtro "in" em pedaços (URL não pode crescer sem fim). */
-async function emLotes(ids, montar, tam = 120) {
-  const lista = [...new Set(ids.filter(Boolean))];
-  const pedacos = [];
-  for (let i = 0; i < lista.length; i += tam) pedacos.push(lista.slice(i, i + tam).map((x) => `"${x}"`).join(','));
-  const partes = await Promise.all(pedacos.map((p) => todas(montar(`in.(${p})`))));
-  return partes.flat();
-}
+// ── Banco (todas / emLotes em _portalCarga.js) ──────────────────────────────
 const inCpf = (cpf) => `in.(${enc(`"${cpf}","${P.fmtCpf(cpf)}"`)})`;
 
 // ── Storage ─────────────────────────────────────────────────────────────────
-function storage() {
-  const url = String(process.env.SUPABASE_URL || '').replace(/\/$/, '');
-  const key = process.env.SUPABASE_SERVICE_ROLE_KEY;
-  return { url, headers: { apikey: key, Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' } };
-}
 const caminhoUrl = (p) => String(p).split('/').map(encodeURIComponent).join('/');
 
-/** URLs assinadas em lote: Map arquivo_id → URL. */
-async function assinarIds(ids, segundos = SEMANA_S) {
-  const url = new Map();
-  const arqs = await emLotes([...ids], (f) => `arquivos?select=id,storage_path&id=${f}`);
-  const idPorPath = new Map(arqs.filter((a) => a.storage_path).map((a) => [a.storage_path, a.id]));
-  const paths = [...idPorPath.keys()];
-  const st = storage();
-  const lotes = [];
-  for (let i = 0; i < paths.length; i += 200) lotes.push(paths.slice(i, i + 200));
-  const respostas = await Promise.all(lotes.map((lote) => fetch(`${st.url}/storage/v1/object/sign/${BUCKET}`, {
-      method: 'POST', headers: st.headers, body: JSON.stringify({ expiresIn: segundos, paths: lote }),
-    }).then((x) => (x.ok ? x.json() : [])).catch(() => [])));
-  for (const r of respostas) {
-    for (const it of Array.isArray(r) ? r : []) {
-      const id = idPorPath.get(it?.path);
-      if (id && it.signedURL) url.set(id, `${st.url}/storage/v1${it.signedURL}`);
-    }
-  }
-  return url;
-}
+/** URLs assinadas em lote: Map arquivo_id → URL (padrão 7 dias, igual ao antigo). */
+const assinarIds = (ids, segundos = SEMANA_S) => assinarIdsCarga(ids, segundos);
 
 async function assinarUm(path, segundos, nomeDownload) {
   const st = storage();
@@ -206,23 +164,7 @@ async function entrarAmigo(req, body) {
   const unidades = P.unidadesAmigo({ minhasRows, exps, ehMaster, hoje });
   if (!unidades.length) falhar(404, 'Você ainda não tem uma viagem futura por aqui. Fale com a agência.');
 
-  const expIdsArr = unidades.map((u) => u.exp.id);
-  const expIds = new Set(expIdsArr);
-  const rowIds = unidades.map((u) => u.row?.id).filter(Boolean);
-  const porExp = (tabela, sel = '*') => emLotes(expIdsArr, (f) => `${tabela}?select=${sel}&expedicao_id=${f}`);
-  const porRow = (tabela, sel = '*', extra = '') => (rowIds.length ? emLotes(rowIds, (f) => `${tabela}?select=${sel}&passageiro_id=${f}${extra}`) : []);
-
-  const [links, quartos, roteiro, voos, passeios, infos, avisos, fotos, opcionais, extensoes, alocacoes, compras, contratacoes, arquivosPax] = await Promise.all([
-    porExp('links_expedicao'), porExp('quartos'), porExp('roteiro_dias'), porExp('expedicao_voos'), porExp('expedicao_passeios'),
-    porExp('expedicao_info'), porExp('expedicao_avisos'), porExp('roteiro_dia_fotos'), porExp('passeios_opcionais'), porExp('extensoes'),
-    porRow('passageiro_quarto', 'passageiro_id,quarto_id'),
-    porRow('passeio_opcional_compras', 'passageiro_id,passeio_opcional_id'),
-    porRow('passageiro_extensao', 'passageiro_id,extensao_id'),
-    porRow('arquivos', 'id,nome,passageiro_id,descricao,categoria', `&categoria=in.(${enc('"Bilhetes","Seguros","Vouchers","Cartão de embarque"')})`),
-  ]);
-  const c = { links, quartos, alocacoes, roteiro, voos, passeios, infos, avisos, fotos, opcionais, compras, extensoes, contratacoes };
-  const url = await assinarIds(P.idsArquivosAmigo({ expIds, exps, c, arquivosPax }));
-  const expedicoes = P.montarViagensAmigo({ unidades, c, arquivosPax, url, hoje });
+  const expedicoes = await carregarViagensAmigo({ unidades, exps, hoje, segundos: SEMANA_S });
 
   const ordenadas = [...minhasRows].sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)));
   const nome = ehMaster ? ms[cpf].nome : (ordenadas[0]?.nome_completo ?? 'Viajante');
