@@ -1,5 +1,5 @@
 // 07/12: o contrato pertence ao CARTÃO do closer (como sempre) ou à VENDA de Ops/Rel
-// (sem cartão, 0500). Os filtros do servidor: o caminho do closer tem que dar EXATAMENTE
+// (sem cartão, 0502). Os filtros do servidor: o caminho do closer tem que dar EXATAMENTE
 // a mesma consulta de antes; a venda sem cartão só enxerga os contratos dela.
 import { test } from "node:test";
 import assert from "node:assert/strict";

@@ -30,7 +30,7 @@ export interface VendaDoPainel {
   pessoas: PessoaDoPainel[];
   itens: ItemVenda[];
   temEntrada: boolean;
-  /** Status do contrato que vale (mesma regra do cartão). null = não enviado (ou banco sem a 0500). */
+  /** Status do contrato que vale (mesma regra do cartão). null = não enviado (ou banco sem a 0502). */
   statusContrato: StatusContrato | null;
 }
 
@@ -60,7 +60,7 @@ export async function carregarVendaDoPainel(vendaId: string): Promise<VendaDoPai
     return { id: p.id, nome: cl?.nome ?? null, comprador: !!p.comprador, vinculo: p.vinculo, menor: p.menor, valor: p.valor != null ? Number(p.valor) : null };
   });
   const negocioId = (v.negocio_id as string | null) ?? null;
-  // O contrato que vale: os envios da venda (ou do cartão ligado). Banco sem a 0500 → null (o bloco avisa).
+  // O contrato que vale: os envios da venda (ou do cartão ligado). Banco sem a 0502 → null (o bloco avisa).
   let statusContrato: StatusContrato | null = null;
   try {
     const envios = await enviosDoCartao({ vendaId, negocioId });

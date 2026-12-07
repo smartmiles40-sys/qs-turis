@@ -1,4 +1,4 @@
--- supabase/migrations/0500_contrato_da_venda.sql
+-- supabase/migrations/0502_contrato_da_venda.sql
 -- -----------------------------------------------------------------------------
 -- CONTRATO DA VENDA (Bruno, 07/12/2026): "Subir vendas tem que ser igual ao do
 -- comercial. O mesmo processo que for feito por um seja para todos." — Operacional
@@ -29,7 +29,7 @@
 --      Venda com cartão: mesmo efeito do contrato_manual (contratos do cartão).
 --
 -- O servidor (api/closer.js) já entende `vendaId` em todas as ações de contrato;
--- sem esta migration a tela mostra "falta aplicar a 0500" (o closer não muda nada).
+-- sem esta migration a tela mostra "falta aplicar a 0502" (o closer não muda nada).
 --
 -- Volta:
 --   drop function if exists contrato_manual_venda(uuid, text, text, uuid);
@@ -47,7 +47,7 @@ alter table qs_contratos alter column negocio_id drop not null;
 alter table qs_contratos drop constraint if exists qs_contratos_dono_check;
 alter table qs_contratos add constraint qs_contratos_dono_check check (negocio_id is not null or venda_id is not null);
 comment on column qs_contratos.venda_id is
-  '0500: venda dona do contrato quando NÃO há cartão do closer (venda subida por Operacional/Relacionamento). Com cartão vale negocio_id.';
+  '0502: venda dona do contrato quando NÃO há cartão do closer (venda subida por Operacional/Relacionamento). Com cartão vale negocio_id.';
 create index if not exists qs_contratos_venda on qs_contratos (venda_id, criado_em desc) where venda_id is not null;
 
 -- ── 2) Um "gerando" por (venda, pessoa) sem cartão ──────────────────────────
@@ -61,9 +61,9 @@ create policy qs_contratos_ler on qs_contratos for select to authenticated
   using (
     -- 0180: closer dono do cartão ou gestão do Comercial.
     exists (select 1 from qs_closer_negocios n where n.id = negocio_id and (n.closer_id = (select auth.uid()) or (select qs_is_manager())))
-    -- 0500: contrato da venda (sem cartão) — quem lê as vendas de Ops/Rel.
+    -- 0502: contrato da venda (sem cartão) — quem lê as vendas de Ops/Rel.
     or (venda_id is not null and ((select rel_tem_acesso()) or (select ops_tem_acesso()) or (select fin_tem_acesso()) or (select qs_is_manager())))
-    -- 0500: cartão ligado a uma venda que Rel/Ops subiram — o painel da venda deles mostra os mesmos contratos.
+    -- 0502: cartão ligado a uma venda que Rel/Ops subiram — o painel da venda deles mostra os mesmos contratos.
     or (negocio_id is not null and ((select rel_tem_acesso()) or (select ops_tem_acesso()))
         and exists (select 1 from qs_vendas v where v.negocio_id = qs_contratos.negocio_id and v.origem in ('rel','ops')))
   );
@@ -148,7 +148,7 @@ begin
     cancelado_em   = case when p_status = 'cancelado' then now() else cancelado_em end
    where id = c.id;
 
-  -- 0500: contrato da VENDA (sem cartão do closer): só a situação de cada pessoa da venda.
+  -- 0502: contrato da VENDA (sem cartão do closer): só a situação de cada pessoa da venda.
   -- Sem histórico de cartão e sem qs_closer_negocios (a venda de Ops/Rel não é do pipeline).
   if c.negocio_id is null then
     if c.venda_id is not null then perform _contrato_pessoas_sincronizar_venda(c.venda_id); end if;

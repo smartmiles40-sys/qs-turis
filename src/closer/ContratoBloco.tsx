@@ -36,7 +36,7 @@
 //   • 07/12 (Bruno: "o mesmo processo que for feito por um seja para todos"): o MESMO bloco
 //     serve à venda subida por Operacional/Relacionamento (prop `venda`, sem cartão do
 //     closer) — mesmos botões, contrato por pessoa e modo manual. O contrato fica ligado
-//     à venda (qs_contratos.venda_id, 0500). "Adicionar quem vai junto" abre a venda.
+//     à venda (qs_contratos.venda_id, 0502). "Adicionar quem vai junto" abre a venda.
 // -----------------------------------------------------------------------------
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Aviso, Botao, Campo, Entrada, Etiqueta, Modal } from "@/rel/ui";

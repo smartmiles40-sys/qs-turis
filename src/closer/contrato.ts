@@ -267,14 +267,14 @@ export interface EnvioContrato {
   venda_pessoa_id?: string | null;
 }
 export async function enviosDoCartao(dono: DonoContrato): Promise<EnvioContrato[]> {
-  // 07/12: venda sem cartão → os envios da venda (qs_contratos.venda_id, 0500). Com cartão → os do cartão.
+  // 07/12: venda sem cartão → os envios da venda (qs_contratos.venda_id, 0502). Com cartão → os do cartão.
   const d = typeof dono === "string" ? { negocioId: dono } : dono;
   let q = supabase.from("qs_contratos")
     .select("id, tipo, modo, status, erro, campos, link_assinatura, drive_pdf_url, pdf_assinado_url, zapsign_token, visualizacoes, criado_em, enviado_em, visualizado_em, assinado_em, recusado_em, venda_pessoa_id, enviado_por_user:qs_users!qs_contratos_enviado_por_fkey(name)");
   q = d.negocioId ? q.eq("negocio_id", d.negocioId) : q.eq("venda_id", d.vendaId ?? "").is("negocio_id", null);
   const { data, error } = await q.order("criado_em", { ascending: false }).limit(d.negocioId ? 10 : 50);
   if (error) {
-    if (!d.negocioId && /venda_id/.test(error.message)) throw new Error("O contrato da venda ainda não está ligado no banco (falta aplicar a 0500).");
+    if (!d.negocioId && /venda_id/.test(error.message)) throw new Error("O contrato da venda ainda não está ligado no banco (falta aplicar a 0502).");
     throw new Error(error.message);
   }
   return (data ?? []) as unknown as EnvioContrato[];
@@ -284,7 +284,7 @@ export async function enviosDoCartao(dono: DonoContrato): Promise<EnvioContrato[
  *  0352: com `vendaPessoaId`, o contrato DAQUELA pessoa (sem = o do cartão, como sempre). */
 export async function contratoManual(dono: DonoContrato, acao: "enviado" | "assinado" | "cancelar", link?: string, vendaPessoaId?: string | null) {
   const d = corpoDoDono(dono);
-  // 07/12 (0500): venda de Ops/Rel → contrato_manual_venda (mesma regra, permissão de Ops/Rel).
+  // 07/12 (0502): venda de Ops/Rel → contrato_manual_venda (mesma regra, permissão de Ops/Rel).
   const { error } = "vendaId" in d
     ? await supabase.rpc("contrato_manual_venda", {
       p_venda: d.vendaId, p_acao: acao, p_link: link ?? null, p_venda_pessoa: vendaPessoaId ?? null,
@@ -294,7 +294,7 @@ export async function contratoManual(dono: DonoContrato, acao: "enviado" | "assi
     });
   if (error) {
     if ("vendaId" in d && /contrato_manual_venda|schema cache|Could not find the function/i.test(error.message)) {
-      throw new Error("O contrato da venda ainda não está ligado no banco (falta aplicar a 0500).");
+      throw new Error("O contrato da venda ainda não está ligado no banco (falta aplicar a 0502).");
     }
     throw new Error(erroAmigavel(error));
   }

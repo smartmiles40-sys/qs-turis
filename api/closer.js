@@ -86,7 +86,7 @@
 //   07/12 (Bruno: "o mesmo processo que for feito por um seja para todos"): TODAS as ações
 //   de contrato aceitam `vendaId` no lugar de `negocioId` — a venda subida por Operacional/
 //   Relacionamento (qs_vendas). Sem cartão, o contrato fica na venda (qs_contratos.venda_id,
-//   0500); venda ligada a um cartão usa os contratos do cartão. Quem pode: Rel/Ops/gestão
+//   0502); venda ligada a um cartão usa os contratos do cartão. Quem pode: Rel/Ops/gestão
 //   (podeMexerVenda) — mesma regra do venda_subir sem cartão.
 //   POST ?acao=zapsign-webhook                     → o ZapSign avisa (header X-QS-Secret ou &s=)
 // Envs: ZAPSIGN_API_TOKEN, ZAPSIGN_WEBHOOK_SECRET; opcionais QS_URL_PUBLICA e
@@ -344,7 +344,7 @@ export function cartaoDaVenda(v, leadId = null) {
     status_contrato: null,
   };
 }
-/** O que vai no insert de qs_contratos: o cartão (como sempre) ou a venda (0500). */
+/** O que vai no insert de qs_contratos: o cartão (como sempre) ou a venda (0502). */
 export const colunasDoDono = (n) => (n.id ? { negocio_id: n.id } : { venda_id: n.venda_id });
 /** Pasta no Storage / id externo no ZapSign. */
 export const idDoDono = (n) => n.id || `venda-${n.venda_id}`;
@@ -378,7 +378,7 @@ async function carregarDono(u, body) {
 }
 
 /** Pode mexer num contrato já existente (PDF, atualizar, cancelar)? Cartão → regra do cartão;
- *  venda (0500) → Rel/Ops/gestão. Cartão ligado a uma venda de Rel/Ops → também Rel/Ops. */
+ *  venda (0502) → Rel/Ops/gestão. Cartão ligado a uma venda de Rel/Ops → também Rel/Ops. */
 async function podeMexerNoContrato(u, c) {
   if (c.negocio_id) {
     const n = await carregarNegocio(c.negocio_id);
@@ -554,7 +554,7 @@ async function enviarUm({ u, n, cfg, c, linha = null, previa = null, substituir 
       return { status: 409, body: { error: linha ? `Já tem um contrato de ${linha.nome || 'esta pessoa'} sendo gerado. Espere um pouco.` : `Já tem um contrato sendo gerado pra ${n.id ? 'este cartão' : 'esta venda'}. Espere um pouco.` } };
     }
     if (!n.id && /venda_id|negocio_id/.test(String(e?.message || ''))) {
-      return { status: 409, body: { error: 'O contrato da venda ainda não está ligado no banco (falta aplicar a 0500).' } };
+      return { status: 409, body: { error: 'O contrato da venda ainda não está ligado no banco (falta aplicar a 0502).' } };
     }
     throw e;
   }
@@ -696,7 +696,7 @@ async function conferirNoZapsign(contrato, autorId) {
   if (st.status === 'assinado' && st.arquivo && (!contrato.pdf_assinado_url || st.concluido)) {
     // Cópia assinada no Storage (o link do ZapSign expira em minutos).
     try {
-      // 07/12: contrato da venda (sem cartão, 0500) vai pra pasta "vendas".
+      // 07/12: contrato da venda (sem cartão, 0502) vai pra pasta "vendas".
       extra.pdf_assinado_url = await arquivarAssinado(st.arquivo, `${contrato.negocio_id || 'vendas'}/${contrato.id}-assinado.pdf`);
     } catch (e) {
       console.warn('[closer] PDF assinado não arquivado', contrato.id, e?.message);
