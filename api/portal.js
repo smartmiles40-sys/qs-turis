@@ -607,6 +607,9 @@ const ROTAS = {
 };
 
 export async function handler(req, res) {
+  // 07/12 (Bruno): o portal NÃO mora no QS — só em sistema-expedicoes.vercel.app, que fala
+  // com o QS pela API /api/qs-sync. Religar aqui só com PORTAL_NO_QS=1.
+  if (process.env.PORTAL_NO_QS !== '1') return res.status(410).json({ ok: false, error: 'O portal do viajante fica em sistema-expedicoes.vercel.app.' });
   if (req.query?.a !== undefined && !req.query?.acao) return linkCurto(req, res);
   res.setHeader('Cache-Control', 'no-store');
   res.setHeader('X-Content-Type-Options', 'nosniff');

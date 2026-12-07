@@ -62,6 +62,7 @@ import { createHmac } from 'node:crypto';
 import { rest, insert, segredoConfere } from './_supabaseAdmin.js';
 import { montarChecklistPadrao } from './_expChecklist.js';
 import { rodarEspelho, recuperarOk } from './_expEspelho.js';
+import { rodarPortalSync } from './_expPortalSync.js';
 import { sincronizarBitrixUma, sincronizarTodas } from './_expBitrixSync.js';
 import { gerarLinkAmigo, liberarTodosAmigo, linkDoPassageiro, statusAmigo, espelhoLigado } from './_expAcesso.js';
 import { comSentry } from './_sentry.js';
@@ -463,6 +464,15 @@ async function handler(req, res) {
     if (acao === 'amigo-link') {
       if (req.method !== 'POST') return res.status(405).json({ ok: false, error: 'Método não permitido' });
       return await gerarLinkAmigo(req, res);
+    }
+
+    // ── QS ⇄ portal do viajante SÓ por API (07/12, 0504) — cron a cada 2 min ──
+    if (acao === 'portal-sync') {
+      if (req.method !== 'GET') return res.status(405).json({ ok: false, error: 'Método não permitido' });
+      if (!cronOk(req)) return res.status(401).json({ ok: false, error: 'Não autorizado' });
+      const r = await rodarPortalSync();
+      console.log(`[expedicoes] portal-sync: ${JSON.stringify({ ok: r.ok, ms: r.ms, erros: r.erros })}`);
+      return res.status(r.ok ? 200 : 500).json(r);
     }
 
     // ── Espelho antigo → QS (05/11) — bloco próprio ──

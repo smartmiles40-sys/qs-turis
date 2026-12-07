@@ -206,6 +206,10 @@
     {
       "path": "/api/rel-email-reservas",
       "schedule": "1-59/5 * * * *"
+    },
+    {
+      "path": "/api/expedicoes?acao=portal-sync",
+      "schedule": "*/2 * * * *"
     }
   ],
   "headers": [
@@ -316,14 +320,23 @@
     {
       "source": "/proposta/:token",
       "destination": "/index.html"
-    },
+    }
+  ],
+  "redirects": [
     {
       "source": "/a/:codigo",
-      "destination": "/api/portal?a=:codigo"
+      "destination": "https://sistema-expedicoes.vercel.app/a/:codigo",
+      "permanent": false
     },
     {
-      "source": "/(amigo|amigo/acesso|lider|inscricao|primeiro-acesso)",
-      "destination": "/index.html"
+      "source": "/:p(amigo|lider|inscricao|primeiro-acesso)",
+      "destination": "https://sistema-expedicoes.vercel.app/:p",
+      "permanent": false
+    },
+    {
+      "source": "/:p(amigo|lider|inscricao)/:rest*",
+      "destination": "https://sistema-expedicoes.vercel.app/:p/:rest*",
+      "permanent": false
     }
   ]
 }
