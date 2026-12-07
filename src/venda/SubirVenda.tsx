@@ -45,7 +45,7 @@
 //                          do Pix. Expedição reserva a vaga; o resto salva a venda.
 //   • "Consolidar"      → resumo, o resto do pagamento (o saldo já vem numa linha) e a
 //                          lista do que falta, cada item clicável (leva ao campo certo).
-//   (a etapa 2, o contrato, fica no cartão: ContratoBloco.)
+//   (a etapa 2, o contrato, fica no cartão do closer ou no painel da venda de Ops/Rel: ContratoBloco.)
 // A etapa vem da prop `etapa` ou, sem ela, do estado da venda. "Abrir a venda completa"
 // mostra os 5 passos de antes (correções, voucher, aéreo com IATA…). Mesmas regras do banco.
 // -----------------------------------------------------------------------------
@@ -841,6 +841,8 @@ export default function SubirVenda({ origem, aberto, onFechar, onSalvo, negocio,
     // 02/12: RG e endereço (e o que mais o contrato tiver) vão pra ficha de quem comprou — só o
     // que estiver VAZIO lá. Importa quando o lead não tinha ficha: ela nasce agora, no venda_subir.
     if (ehCloser && r.venda_id) void copiarContratoParaFicha(negocio!.id).catch(() => undefined);
+    // 07/12: venda de Ops/Rel tem contrato próprio (painel da venda) — mesma regra: só completa o vazio da ficha.
+    else if (r.venda_id) void copiarContratoParaFicha({ vendaId: r.venda_id }).catch(() => undefined);
     if (r.venda_id) {
       setVendaId(r.venda_id);
       const ids = [...novosIds, ...propostasJa.filter((a) => !a.venda_id).map((a) => a.id)];
@@ -1245,7 +1247,7 @@ A regra é subir a venda com a maior parte já emitida. Consolidar mesmo assim? 
         {/* ══ 04/12 · ETAPA 1: PIX DE ENTRADA ══ */}
         {modo === "entrada" && (
           <div className="space-y-4">
-            <GuiaEtapas atual={1} comContrato={!!negocioBitrix} />
+            <GuiaEtapas atual={1} />
             {/* Quem comprou: só aparece quando falta (Rel/Ops com cliente novo, ou lead sem nome completo/contato). */}
             {pedirComprador && (
               <DadosDaPessoaNaVenda pessoa={pessoa} onMudar={setPessoa} travada={false} daFicha={daFicha} internacional={false} doContrato={null} />
@@ -1303,7 +1305,7 @@ A regra é subir a venda com a maior parte já emitida. Consolidar mesmo assim? 
         {/* ══ 04/12 · ETAPA 3: CONSOLIDAR ══ */}
         {modo === "consolidar" && (
           <div className="space-y-4">
-            <GuiaEtapas atual={3} comContrato={!!negocioBitrix} />
+            <GuiaEtapas atual={3} />
             <section className="rel-card p-4">
               <TituloGuia n="A">A venda</TituloGuia>
               <ul className="space-y-1 mt-2">
@@ -1623,38 +1625,13 @@ A regra é subir a venda com a maior parte já emitida. Consolidar mesmo assim? 
   );
 }
 
-/** Botão + modal, pra pendurar em qualquer tela (ficha do cliente, viagem, Ops). */
-export function BotaoSubirVenda({ origem, cliente, viagemId, vendaId, rotulo = "Subir venda", variante = "secundario", onSalvo }: {
-  origem: OrigemVenda;
-  cliente?: SubirVendaProps["cliente"];
-  viagemId?: string | null;
-  /** 30/11: abre/corrige uma venda existente (qualquer origem). */
-  vendaId?: string | null;
-  rotulo?: string;
-  variante?: "primario" | "secundario";
-  onSalvo?: (r: ResultadoPreVenda) => void;
-}) {
-  const [aberto, setAberto] = useState(false);
-  const [aviso, setAviso] = useState<ResultadoPreVenda | null>(null);
-  return (
-    <>
-      <Botao variante={variante} onClick={() => { setAviso(null); setAberto(true); }}>💼 {rotulo}</Botao>
-      {aberto && (
-        <SubirVenda origem={origem} aberto={aberto} cliente={cliente} viagemId={viagemId} vendaId={vendaId} onFechar={() => setAberto(false)}
-          onSalvo={(r) => { setAberto(false); setAviso(r); onSalvo?.(r); }} />
-      )}
-      {aviso && !onSalvo && (
-        <div className="fixed bottom-4 right-4 z-50 max-w-sm" role="status" onClick={() => setAviso(null)}>
-          <Aviso tom={aviso.tom}>{aviso.mensagem}</Aviso>
-        </div>
-      )}
-    </>
-  );
-}
+// 07/12: o BotaoSubirVenda (Ops/Rel) mudou pra src/venda/PainelDaVenda.tsx — a venda nova
+// cai no painel da venda (os mesmos 3 passos do closer), não fecha depois do passo 1.
 
-/** 04/12: em que etapa a venda está (1 Pix de entrada · 2 Contrato · 3 Consolidar). Sem cartão do closer, não tem contrato. */
-function GuiaEtapas({ atual, comContrato }: { atual: 1 | 3; comContrato: boolean }) {
-  const etapas = comContrato ? ["Pix de entrada", "Contrato", "Consolidar"] : ["Pix de entrada", "Consolidar"];
+/** 04/12: em que etapa a venda está (1 Pix de entrada · 2 Contrato · 3 Consolidar).
+ *  07/12 (Bruno: "o mesmo processo pra todos"): Ops/Rel também têm o contrato (painel da venda). */
+function GuiaEtapas({ atual }: { atual: 1 | 3 }) {
+  const etapas = ["Pix de entrada", "Contrato", "Consolidar"];
   const idx = atual === 1 ? 0 : etapas.length - 1;
   return (
     <ol className="flex flex-wrap items-center gap-2 text-[12.5px]" aria-label="Etapas da venda">

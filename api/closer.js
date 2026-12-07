@@ -83,6 +83,11 @@
 //        da pessoa de cada contrato vivo completam a ficha (rel_clientes) — só o vazio
 //   POST { acao: 'contrato-atualizar', contratoId }→ relê o documento no ZapSign
 //   POST { acao: 'contrato-cancelar', contratoId, motivo } → apaga no ZapSign + cancela
+//   07/12 (Bruno: "o mesmo processo que for feito por um seja para todos"): TODAS as ações
+//   de contrato aceitam `vendaId` no lugar de `negocioId` — a venda subida por Operacional/
+//   Relacionamento (qs_vendas). Sem cartão, o contrato fica na venda (qs_contratos.venda_id,
+//   0500); venda ligada a um cartão usa os contratos do cartão. Quem pode: Rel/Ops/gestão
+//   (podeMexerVenda) — mesma regra do venda_subir sem cartão.
 //   POST ?acao=zapsign-webhook                     → o ZapSign avisa (header X-QS-Secret ou &s=)
 // Envs: ZAPSIGN_API_TOKEN, ZAPSIGN_WEBHOOK_SECRET; opcionais QS_URL_PUBLICA e
 // ZAPSIGN_API_URL (sandbox).
@@ -98,7 +103,7 @@ import { espelharCancelamento, espelharVendaLigada } from './_closerCancelamento
 import {
   apagarNoZapsign, arquivarAssinado, criarNoZapsign, gerarPdf, gravarNoCadastro, guardarPdf, hashDoCorpo, lerConfig, lerNoZapsign,
   linkDoPdf, montarPrevia, nomesDoArquivo, normalizarCampos, oQueFalta, statusDoDocumento, testarZapsign, urlDoApp,
-  validarCampos, fichasPorIds, hojeBr, montarPreviaDaPessoa,
+  validarCampos, fichasPorIds, hojeBr, montarPreviaDaPessoa, filtroDaVendaDoDono, filtroDosContratosDoDono,
 } from './_contrato.js';
 import {
   ativasDaVenda, decidirEnvio, linhaParaTela, planoDaFamilia, responsavelDaLinha, resumoDosContratos, statusDasLinhas, viajanteDaLinha,
@@ -310,6 +315,82 @@ async function carregarNegocio(id) {
   return (await rest(`qs_closer_negocios?select=id,lead_id,closer_id,etapa,ficha,valor_previsto,viagem_id,status_contrato&id=eq.${id}&limit=1`))?.[0] || null;
 }
 
+/** 07/12: Rel/Ops/gestão mexem no contrato da VENDA — a regra do venda_subir sem cartão
+ *  (rel_tem_acesso() OR ops_tem_acesso() OR qs_is_manager()). */
+export function podeMexerVenda(u) {
+  if (!u || u.is_active === false) return false;
+  if (u.role === 'admin') return true;
+  const s = Array.isArray(u.setores) ? u.setores : [];
+  return s.includes('relacionamento') || s.includes('operacional') || coordenaSetor(u, 'comercial');
+}
+
+/** O lead mais novo do titular (pro Bitrix e pro e-mail/telefone do lead). Cliente da casa pode não ter. */
+async function leadDoCliente(clienteId) {
+  if (!UUID_RE.test(String(clienteId || ''))) return null;
+  return (await rest(`qs_leads?select=id&cliente_id=eq.${clienteId}&order=created_at.desc&limit=1`).catch(() => null))?.[0]?.id || null;
+}
+
+/**
+ * 07/12: o "cartão" que o resto do contrato usa, a partir de uma venda de Ops/Rel SEM cartão.
+ * id nulo = o dono é a venda (filtroDosContratosDoDono / colunasDoDono olham venda_id).
+ */
+export function cartaoDaVenda(v, leadId = null) {
+  return {
+    id: null, venda_id: v.id, lead_id: leadId, closer_id: null,
+    vendedor_id: v.vendedor_id || v.criado_por || null,
+    // Venda cancelada não manda contrato (mesma trava do cartão "perdido").
+    etapa: v.estado === 'cancelada' ? 'perdido' : null,
+    ficha: null, valor_previsto: v.valor_total, viagem_id: v.viagem_id || null, cliente_id: v.cliente_id || null,
+    status_contrato: null,
+  };
+}
+/** O que vai no insert de qs_contratos: o cartão (como sempre) ou a venda (0500). */
+export const colunasDoDono = (n) => (n.id ? { negocio_id: n.id } : { venda_id: n.venda_id });
+/** Pasta no Storage / id externo no ZapSign. */
+export const idDoDono = (n) => n.id || `venda-${n.venda_id}`;
+
+/**
+ * De quem é o contrato: body.vendaId → a venda (Rel/Ops/gestão); senão body.negocioId → o
+ * cartão (closer dono ou gestão, como sempre). → { n } ou { erro: {status, body} }.
+ */
+async function carregarDono(u, body) {
+  const vendaId = String(body?.vendaId || '');
+  if (vendaId) {
+    if (!UUID_RE.test(vendaId)) return { erro: { status: 400, body: { error: 'Venda inválida.' } } };
+    const v = (await rest(`qs_vendas?select=id,origem,estado,negocio_id,cliente_id,viagem_id,valor_total,vendedor_id,criado_por&id=eq.${vendaId}&limit=1`))?.[0];
+    if (!v) return { erro: { status: 404, body: { error: 'Venda não encontrada.' } } };
+    if (v.negocio_id) {
+      // Venda ligada a um cartão: os contratos são os do cartão (todo mundo vê os mesmos).
+      const n = await carregarNegocio(v.negocio_id);
+      if (!n) return { erro: { status: 404, body: { error: 'O cartão ligado a esta venda não foi encontrado.' } } };
+      if (!(podeMexer(u, n) || podeMexerVenda(u))) return { erro: { status: 403, body: { error: 'Sem permissão nesta venda.' } } };
+      return { n: { ...n, venda_id: v.id } };
+    }
+    if (!podeMexerVenda(u)) return { erro: { status: 403, body: { error: 'Só Operacional, Relacionamento e gestão mexem no contrato desta venda.' } } };
+    return { n: cartaoDaVenda(v, await leadDoCliente(v.cliente_id)) };
+  }
+  const id = String(body?.negocioId || '');
+  if (!UUID_RE.test(id)) return { erro: { status: 400, body: { error: 'Cartão inválido.' } } };
+  const n = await carregarNegocio(id);
+  if (!n) return { erro: { status: 404, body: { error: 'Cartão não encontrado.' } } };
+  if (!podeMexer(u, n)) return { erro: { status: 403, body: { error: 'Sem permissão neste cartão.' } } };
+  return { n };
+}
+
+/** Pode mexer num contrato já existente (PDF, atualizar, cancelar)? Cartão → regra do cartão;
+ *  venda (0500) → Rel/Ops/gestão. Cartão ligado a uma venda de Rel/Ops → também Rel/Ops. */
+async function podeMexerNoContrato(u, c) {
+  if (c.negocio_id) {
+    const n = await carregarNegocio(c.negocio_id);
+    if (!n) return false;
+    if (podeMexer(u, n)) return true;
+    if (!podeMexerVenda(u)) return false;
+    const v = (await rest(`qs_vendas?select=id&negocio_id=eq.${n.id}&origem=in.(rel,ops)&limit=1`).catch(() => null))?.[0];
+    return Boolean(v);
+  }
+  return podeMexerVenda(u);
+}
+
 /** O ÚNICO caminho que muda status (só pra frente, idempotente) — 0180. */
 async function registrarStatus(contratoId, status, extra = {}, autorId = null) {
   return rest('rpc/contrato_registrar_status', {
@@ -340,13 +421,14 @@ async function configParaTela(req, u) {
   };
 }
 
-async function contratoAtivo(negocioId, linha = null) {
-  if (!linha) return (await rest(`qs_contratos?select=id,status,modo,zapsign_token&negocio_id=eq.${negocioId}&status=in.(enviado,visualizado,assinado)&order=criado_em.desc&limit=1`).catch(() => null))?.[0] || null;
+async function contratoAtivo(n, linha = null) {
+  const dono = filtroDosContratosDoDono(n);
+  if (!linha) return (await rest(`qs_contratos?select=id,status,modo,zapsign_token&${dono}&status=in.(enviado,visualizado,assinado)&order=criado_em.desc&limit=1`).catch(() => null))?.[0] || null;
   // 0352: um ativo por (cartão, pessoa). O contrato "do cartão" (sem pessoa) conta como o do comprador.
   // Sem .catch: se a leitura falhar, NÃO pode seguir e duplicar o contrato.
   const id = linha.venda_pessoa_id;
   const filtro = linha.comprador ? `or=(venda_pessoa_id.eq.${id},venda_pessoa_id.is.null)` : `venda_pessoa_id=eq.${id}`;
-  return (await rest(`qs_contratos?select=id,status,modo,zapsign_token&negocio_id=eq.${negocioId}&status=in.(enviado,visualizado,assinado)&${filtro}&order=criado_em.desc&limit=1`))?.[0] || null;
+  return (await rest(`qs_contratos?select=id,status,modo,zapsign_token&${dono}&status=in.(enviado,visualizado,assinado)&${filtro}&order=criado_em.desc&limit=1`))?.[0] || null;
 }
 
 // ── 0352: a família do cartão, pessoa por pessoa ────────────────────────────
@@ -355,7 +437,7 @@ const COLS_PLANO = 'id,status,modo,erro,link_assinatura,zapsign_token,drive_pdf_
 
 /** Venda + pessoas + fichas + contratos → o plano (uma linha por pessoa). null = sem venda/sem 0351. */
 async function planoDoCartao(n) {
-  const venda = (await rest(`qs_vendas?select=id,valor_total,cliente_id&negocio_id=eq.${n.id}&limit=1`).catch(() => null))?.[0];
+  const venda = (await rest(`qs_vendas?select=id,valor_total,cliente_id&${filtroDaVendaDoDono(n)}&limit=1`).catch(() => null))?.[0];
   if (!venda) return null;
   let pessoas;
   try {
@@ -371,11 +453,11 @@ async function planoDoCartao(n) {
   const fichas = await fichasPorIds([...ativas.map((p) => p.cliente_id), ...ativas.map((p) => p.responsavel_cliente_id)]);
   let contratos;
   try {
-    contratos = (await rest(`qs_contratos?select=${COLS_PLANO},venda_pessoa_id&negocio_id=eq.${n.id}&order=criado_em.desc&limit=200`)) || [];
+    contratos = (await rest(`qs_contratos?select=${COLS_PLANO},venda_pessoa_id&${filtroDosContratosDoDono(n)}&order=criado_em.desc&limit=200`)) || [];
   } catch (e) {
     if (!/venda_pessoa_id/.test(String(e?.message || ''))) throw e;
     // Banco sem a 0352: tudo é contrato do cartão (= do comprador).
-    contratos = ((await rest(`qs_contratos?select=${COLS_PLANO}&negocio_id=eq.${n.id}&order=criado_em.desc&limit=200`)) || []).map((k) => ({ ...k, venda_pessoa_id: null }));
+    contratos = ((await rest(`qs_contratos?select=${COLS_PLANO}&${filtroDosContratosDoDono(n)}&order=criado_em.desc&limit=200`)) || []).map((k) => ({ ...k, venda_pessoa_id: null }));
   }
   // 02/12: venda ainda em negociação (nasceu do "Quem vai") costuma estar sem total — vale o valor
   // previsto do cartão (o mesmo que a prévia do contrato único usa por último). Sem isso o
@@ -409,12 +491,10 @@ function previaDoCorpo(body) {
 }
 
 async function enviarContrato(u, body) {
-  const id = String(body.negocioId || '');
-  if (!UUID_RE.test(id)) return { status: 400, body: { error: 'Cartão inválido.' } };
-  const n = await carregarNegocio(id);
-  if (!n) return { status: 404, body: { error: 'Cartão não encontrado.' } };
-  if (!podeMexer(u, n)) return { status: 403, body: { error: 'Sem permissão neste cartão.' } };
-  if (n.etapa === 'perdido') return { status: 409, body: { error: 'O cartão está como perdido.' } };
+  const dono = await carregarDono(u, body);
+  if (dono.erro) return dono.erro;
+  const { n } = dono;
+  if (n.etapa === 'perdido') return { status: 409, body: { error: n.id ? 'O cartão está como perdido.' : 'A venda está cancelada.' } };
 
   const { cfg, falta } = await situacaoDaConfig();
   if (falta.length) return { status: 409, body: { error: 'O envio automático ainda não está configurado.', falta } };
@@ -434,7 +514,7 @@ async function enviarContrato(u, body) {
 
 /** Gera, guarda e manda pro ZapSign UM contrato (do cartão, ou de uma pessoa com `linha`). */
 async function enviarUm({ u, n, cfg, c, linha = null, previa = null, substituir = false, gravarCadastro = true }) {
-  const ativo = await contratoAtivo(n.id, linha);
+  const ativo = await contratoAtivo(n, linha);
   // Por pessoa, contrato ASSINADO não é substituído (cancelar não desfaz assinatura).
   const travaAssinado = Boolean(linha) && ativo?.status === 'assinado';
   if (ativo && (!substituir || travaAssinado)) {
@@ -444,7 +524,7 @@ async function enviarUm({ u, n, cfg, c, linha = null, previa = null, substituir 
 
   // "gerando" esquecido (função que estourou o tempo) vira erro e libera o cartão.
   const tresMin = new Date(Date.now() - 3 * 60_000).toISOString();
-  await rest(`qs_contratos?negocio_id=eq.${n.id}&status=eq.gerando&criado_em=lt.${tresMin}`, {
+  await rest(`qs_contratos?${filtroDosContratosDoDono(n)}&status=eq.gerando&criado_em=lt.${tresMin}`, {
     method: 'PATCH', prefer: 'return=minimal', body: { status: 'erro', erro: 'Tempo esgotado ao gerar.' },
   }).catch(() => null);
 
@@ -455,7 +535,7 @@ async function enviarUm({ u, n, cfg, c, linha = null, previa = null, substituir 
     ? await gravarNoCadastro({ negocio: n, campos: c, previa, userId: u.id, clienteId: linha?.assina?.cliente_id || null })
     : null;
 
-  const lead = (await rest(`qs_leads?select=bitrix_id&id=eq.${n.lead_id}&limit=1`))?.[0];
+  const lead = n.lead_id ? (await rest(`qs_leads?select=bitrix_id&id=eq.${n.lead_id}&limit=1`))?.[0] : null;
   const dealLead = String(lead?.bitrix_id || '').replace(/\D/g, '') || null;
   // A pessoa com card FILHO no Bitrix recebe o recado no card dela; o comprador, no do lead.
   const dealId = String(linha?.bitrix_deal_id || '').replace(/\D/g, '') || dealLead;
@@ -467,28 +547,31 @@ async function enviarUm({ u, n, cfg, c, linha = null, previa = null, substituir 
   try {
     reg = (await rest('qs_contratos', {
       method: 'POST', prefer: 'return=representation',
-      body: { negocio_id: n.id, lead_id: n.lead_id, tipo: c.tipo, modo: 'automatico', status: 'gerando', campos: c, bitrix_deal_id: dealId, enviado_por: u.id, ...daPessoa },
+      body: { ...colunasDoDono(n), lead_id: n.lead_id, tipo: c.tipo, modo: 'automatico', status: 'gerando', campos: c, bitrix_deal_id: dealId, enviado_por: u.id, ...daPessoa },
     }))?.[0];
   } catch (e) {
     if (e.status === 409) {
-      return { status: 409, body: { error: linha ? `Já tem um contrato de ${linha.nome || 'esta pessoa'} sendo gerado. Espere um pouco.` : 'Já tem um contrato sendo gerado pra este cartão. Espere um pouco.' } };
+      return { status: 409, body: { error: linha ? `Já tem um contrato de ${linha.nome || 'esta pessoa'} sendo gerado. Espere um pouco.` : `Já tem um contrato sendo gerado pra ${n.id ? 'este cartão' : 'esta venda'}. Espere um pouco.` } };
+    }
+    if (!n.id && /venda_id|negocio_id/.test(String(e?.message || ''))) {
+      return { status: 409, body: { error: 'O contrato da venda ainda não está ligado no banco (falta aplicar a 0500).' } };
     }
     throw e;
   }
 
   // O arquivo leva o nome de quem VIAJA (no menor, quem assina — c.nome — é o responsável).
-  const nomes = nomesDoArquivo(linha?.nome ? { ...c, nome: linha.nome } : c, dealId, n.id);
+  const nomes = nomesDoArquivo(linha?.nome ? { ...c, nome: linha.nome } : c, dealId, idDoDono(n));
   let guardado = null;
   try {
     const pdf = await gerarPdf(c);
     // Cópia do que foi enviado no Storage. Se o Storage falhar, segue: o ZapSign guarda o original.
     try {
-      guardado = await guardarPdf(`${n.id}/${reg.id}.pdf`, pdf);
+      guardado = await guardarPdf(`${idDoDono(n)}/${reg.id}.pdf`, pdf);
       await rest(`qs_contratos?id=eq.${reg.id}`, { method: 'PATCH', prefer: 'return=minimal', body: { drive_pdf_id: guardado, drive_pdf_url: guardado } });
     } catch (e) {
       console.warn('[closer] PDF não guardado no Storage', reg.id, e?.message);
     }
-    const zs = await criarNoZapsign({ c, cfg, nomes, pdf, negocioId: n.id });
+    const zs = await criarNoZapsign({ c, cfg, nomes, pdf, negocioId: idDoDono(n) });
     if (!zs.token) throw new Error('O ZapSign não devolveu o documento.');
     await rest(`qs_contratos?id=eq.${reg.id}`, {
       method: 'PATCH', prefer: 'return=minimal',
@@ -497,7 +580,7 @@ async function enviarUm({ u, n, cfg, c, linha = null, previa = null, substituir 
     await registrarStatus(reg.id, 'enviado', {}, u.id);
   } catch (e) {
     const msg = String(e?.message || 'Falhou.').slice(0, 900);
-    console.error('[closer] contrato', n.id, msg);
+    console.error('[closer] contrato', idDoDono(n), msg);
     await registrarStatus(reg.id, 'erro', { erro: msg }, u.id).catch(() => null);
     return { status: 200, body: { ok: false, erro: msg, cadastro } };
   }
@@ -548,7 +631,7 @@ async function enviarParaFamilia(u, n, cfg, body) {
       else if (r.status === 409 && r.body.statusAtual) resultados.push({ ...r0, resultado: 'pulado', motivo: r.body.error });
       else resultados.push({ ...r0, resultado: 'erro', motivo: r.body.erro || r.body.error || 'Falhou.' });
     } catch (e) {
-      console.error('[closer] contrato família', n.id, l.venda_pessoa_id, e?.message);
+      console.error('[closer] contrato família', idDoDono(n), l.venda_pessoa_id, e?.message);
       resultados.push({ ...r0, resultado: 'erro', motivo: String(e?.message || 'Falhou.').slice(0, 300) });
     }
   }
@@ -565,14 +648,12 @@ async function enviarParaFamilia(u, n, cfg, body) {
  * comum de o lead não ter ficha na hora do contrato (o RG e o endereço ficavam só no contrato).
  */
 async function contratoParaCadastro(u, body) {
-  const id = String(body.negocioId || '');
-  if (!UUID_RE.test(id)) return { status: 400, body: { error: 'Cartão inválido.' } };
-  const n = await carregarNegocio(id);
-  if (!n) return { status: 404, body: { error: 'Cartão não encontrado.' } };
-  if (!podeMexer(u, n)) return { status: 403, body: { error: 'Sem permissão neste cartão.' } };
-  const venda = (await rest(`qs_vendas?select=id,cliente_id&negocio_id=eq.${n.id}&limit=1`).catch(() => null))?.[0];
+  const dono = await carregarDono(u, body);
+  if (dono.erro) return dono.erro;
+  const { n } = dono;
+  const venda = (await rest(`qs_vendas?select=id,cliente_id&${filtroDaVendaDoDono(n)}&limit=1`).catch(() => null))?.[0];
   if (!venda?.cliente_id) return { status: 200, body: { ok: true, cadastros: [] } };
-  const filtro = `negocio_id=eq.${n.id}&status=in.(enviado,visualizado,assinado)&order=criado_em.desc&limit=50`;
+  const filtro = `${filtroDosContratosDoDono(n)}&status=in.(enviado,visualizado,assinado)&order=criado_em.desc&limit=50`;
   let contratos;
   try {
     contratos = (await rest(`qs_contratos?select=id,status,criado_em,campos,venda_pessoa_id,assinante_cliente_id&${filtro}`)) || [];
@@ -615,7 +696,8 @@ async function conferirNoZapsign(contrato, autorId) {
   if (st.status === 'assinado' && st.arquivo && (!contrato.pdf_assinado_url || st.concluido)) {
     // Cópia assinada no Storage (o link do ZapSign expira em minutos).
     try {
-      extra.pdf_assinado_url = await arquivarAssinado(st.arquivo, `${contrato.negocio_id}/${contrato.id}-assinado.pdf`);
+      // 07/12: contrato da venda (sem cartão, 0500) vai pra pasta "vendas".
+      extra.pdf_assinado_url = await arquivarAssinado(st.arquivo, `${contrato.negocio_id || 'vendas'}/${contrato.id}-assinado.pdf`);
     } catch (e) {
       console.warn('[closer] PDF assinado não arquivado', contrato.id, e?.message);
     }
@@ -706,11 +788,9 @@ async function acaoDeContrato(acao, req, u, body) {
   }
 
   if (acao === 'contrato-previa') {
-    const id = String(body.negocioId || '');
-    if (!UUID_RE.test(id)) return { status: 400, body: { error: 'Cartão inválido.' } };
-    const n = await carregarNegocio(id);
-    if (!n) return { status: 404, body: { error: 'Cartão não encontrado.' } };
-    if (!podeMexer(u, n)) return { status: 403, body: { error: 'Sem permissão neste cartão.' } };
+    const dono = await carregarDono(u, body);
+    if (dono.erro) return dono.erro;
+    const { n } = dono;
     const [previa, sit] = await Promise.all([montarPrevia(n), situacaoDaConfig()]);
     const modo = { modo: sit.falta.length ? 'manual' : 'automatico', falta: sit.falta };
     // 0352: a prévia de UMA pessoa (valor dela; menor → dados do responsável + menor como viajante).
@@ -725,11 +805,9 @@ async function acaoDeContrato(acao, req, u, body) {
 
   // 0352: quem recebe contrato na família (uma linha por pessoa) + o resumo.
   if (acao === 'contrato-familia') {
-    const id = String(body.negocioId || '');
-    if (!UUID_RE.test(id)) return { status: 400, body: { error: 'Cartão inválido.' } };
-    const n = await carregarNegocio(id);
-    if (!n) return { status: 404, body: { error: 'Cartão não encontrado.' } };
-    if (!podeMexer(u, n)) return { status: 403, body: { error: 'Sem permissão neste cartão.' } };
+    const dono = await carregarDono(u, body);
+    if (dono.erro) return dono.erro;
+    const { n } = dono;
     const [plano, sit] = await Promise.all([planoDoCartao(n), situacaoDaConfig()]);
     if (!plano?.familia) return { status: 200, body: { familia: false } };
     return {
@@ -753,10 +831,9 @@ async function acaoDeContrato(acao, req, u, body) {
     // Gerado a partir do cartão (no modo manual é ESTE o contrato que vai pro
     // cliente): o que o closer corrigiu volta pro cadastro, se ele pode mexer no cartão.
     let cadastro = null;
-    const negId = String(body.negocioId || '');
-    if (UUID_RE.test(negId)) {
-      const n = await carregarNegocio(negId);
-      if (n && podeMexer(u, n)) {
+    if (UUID_RE.test(String(body.negocioId || '')) || UUID_RE.test(String(body.vendaId || ''))) {
+      const n = (await carregarDono(u, body)).n;
+      if (n) {
         // 0352: PDF de uma pessoa → a correção vai pra ficha de quem ASSINA (o próprio ou o responsável).
         const { linha } = await linhaDoCorpo(n, body);
         cadastro = await gravarNoCadastro({ negocio: n, campos: c, previa: previaDoCorpo(body), userId: u.id, clienteId: linha?.assina?.cliente_id || null });
@@ -770,8 +847,7 @@ async function acaoDeContrato(acao, req, u, body) {
     if (!UUID_RE.test(id)) return { status: 400, body: { error: 'Contrato inválido.' } };
     const c = (await rest(`qs_contratos?select=negocio_id,drive_pdf_url,pdf_assinado_url&id=eq.${id}&limit=1`))?.[0];
     if (!c) return { status: 404, body: { error: 'Contrato não encontrado.' } };
-    const n = await carregarNegocio(c.negocio_id);
-    if (!n || !podeMexer(u, n)) return { status: 403, body: { error: 'Sem permissão neste cartão.' } };
+    if (!(await podeMexerNoContrato(u, c))) return { status: 403, body: { error: 'Sem permissão neste contrato.' } };
     const guardado = body.qual === 'assinado' ? c.pdf_assinado_url : c.drive_pdf_url;
     if (!guardado) return { status: 404, body: { error: 'Este contrato não tem esse PDF guardado.' } };
     return { status: 200, body: { url: await linkDoPdf(guardado) } };
@@ -782,8 +858,7 @@ async function acaoDeContrato(acao, req, u, body) {
     if (!UUID_RE.test(id)) return { status: 400, body: { error: 'Contrato inválido.' } };
     const c = (await rest(`qs_contratos?select=${COLS_CONTRATO}&id=eq.${id}&limit=1`))?.[0];
     if (!c) return { status: 404, body: { error: 'Contrato não encontrado.' } };
-    const n = await carregarNegocio(c.negocio_id);
-    if (!n || !podeMexer(u, n)) return { status: 403, body: { error: 'Sem permissão neste cartão.' } };
+    if (!(await podeMexerNoContrato(u, c))) return { status: 403, body: { error: 'Sem permissão neste contrato.' } };
     if (acao === 'contrato-atualizar') {
       if (!c.zapsign_token) return { status: 409, body: { error: 'Este contrato foi enviado por fora do ZapSign do QS.' } };
       if (!env('ZAPSIGN_API_TOKEN')) return { status: 503, body: { error: 'Falta ZAPSIGN_API_TOKEN na Vercel.' } };
@@ -893,7 +968,8 @@ async function handler(req, res) {
       return res.status(r.status).json(r.body);
     }
     if (acao.startsWith('contrato-') || acao === 'zapsign-testar') {
-      if (!(u.role === 'closer' || ehGestao(u))) return res.status(403).json({ error: 'Só closer e gestão do Comercial.' });
+      // 07/12: Rel/Ops também (contrato da venda deles); cada ação confere o dono (carregarDono).
+      if (!(u.role === 'closer' || ehGestao(u) || podeMexerVenda(u))) return res.status(403).json({ error: 'Só closer, Operacional, Relacionamento e gestão.' });
       const r = await acaoDeContrato(acao, req, u, body);
       if (r) return res.status(r.status).json(r.body);
     }

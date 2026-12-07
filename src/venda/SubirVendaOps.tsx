@@ -11,7 +11,7 @@ import { Aviso, Botao, Campo, Entrada, Etiqueta, Modal } from "@/rel/ui";
 import { dataBr } from "@/closer/lib";
 import type { ResultadoPreVenda } from "@/closer/vendaItens";
 import { ajustarVagas, listarExpedicoesParaVenda, type ExpedicaoVaga } from "./api";
-import { BotaoSubirVenda } from "./SubirVenda";
+import { BotaoSubirVenda } from "./PainelDaVenda";
 import VendasComPendencia from "./VendasComPendencia";
 import { textoNaFila } from "./vendaFinal";
 

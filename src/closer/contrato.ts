@@ -33,6 +33,22 @@ async function api<T>(acao: string, dados: Record<string, unknown> = {}): Promis
   return j as T;
 }
 
+// ── De quem é o contrato ────────────────────────────────────────────────────
+/**
+ * 07/12 (Bruno: "o mesmo processo que for feito por um seja para todos"): o contrato sai
+ * do CARTÃO do closer (como sempre) ou da VENDA subida por Operacional/Relacionamento
+ * (qs_vendas). Passar só o id em texto = o cartão (as chamadas antigas continuam iguais).
+ * Venda ligada a um cartão: `vendaId` manda no servidor (permissão de Ops/Rel) e a lista
+ * de envios lê pelo cartão (`negocioId`), pra todo mundo ver os mesmos contratos.
+ */
+export type DonoContrato = string | { negocioId?: string | null; vendaId?: string | null };
+/** O que vai no corpo do /api/closer: { vendaId } (venda) ou { negocioId } (cartão). */
+export function corpoDoDono(d: DonoContrato): { negocioId: string } | { vendaId: string } {
+  if (typeof d === "string") return { negocioId: d };
+  if (d.vendaId) return { vendaId: d.vendaId };
+  return { negocioId: d.negocioId ?? "" };
+}
+
 // ── Campos do contrato ──────────────────────────────────────────────────────
 export type TipoContrato = "pacote" | "expedicao";
 export interface CamposContrato {
@@ -145,8 +161,8 @@ export interface Previa {
   pessoa?: PessoaContrato;
 }
 /** Sem `vendaPessoaId` = o contrato do cartão (como sempre). Com = o contrato DAQUELA pessoa (0352). */
-export const previaDoContrato = (negocioId: string, vendaPessoaId?: string | null) =>
-  api<Previa>("contrato-previa", { negocioId, ...(vendaPessoaId ? { vendaPessoaId } : {}) });
+export const previaDoContrato = (dono: DonoContrato, vendaPessoaId?: string | null) =>
+  api<Previa>("contrato-previa", { ...corpoDoDono(dono), ...(vendaPessoaId ? { vendaPessoaId } : {}) });
 
 // ── 0352: contrato POR PESSOA (família) ─────────────────────────────────────
 export interface ContratoDaPessoa {
@@ -175,8 +191,8 @@ export interface FamiliaContrato {
   resumo?: { total: number; assinados: number; pendentes: number; recusados: number; texto: string; statusCartao: string | null };
 }
 /** familia=false (venda de 1 pessoa, ou banco sem a 0351/0352) → a tela segue exatamente como antes. */
-export async function familiaDoContrato(negocioId: string): Promise<FamiliaContrato> {
-  try { return await api<FamiliaContrato>("contrato-familia", { negocioId }); }
+export async function familiaDoContrato(dono: DonoContrato): Promise<FamiliaContrato> {
+  try { return await api<FamiliaContrato>("contrato-familia", corpoDoDono(dono)); }
   catch (e) {
     // Servidor antigo (sem a ação) → como antes.
     if ((e as { status?: number }).status === 400) return { familia: false };
@@ -189,8 +205,8 @@ export interface ResultadoPessoa {
   motivo?: string; contratoId?: string | null; link?: string | null;
 }
 /** Um contrato por pessoa marcada (o comprador sempre vai). Idempotente: quem já tem contrato é pulado. */
-export const enviarContratosDaFamilia = (negocioId: string, vendaPessoaIds: string[]) =>
-  api<{ ok: boolean; resultados: ResultadoPessoa[] }>("contrato-enviar", { negocioId, vendaPessoaIds });
+export const enviarContratosDaFamilia = (dono: DonoContrato, vendaPessoaIds: string[]) =>
+  api<{ ok: boolean; resultados: ResultadoPessoa[] }>("contrato-enviar", { ...corpoDoDono(dono), vendaPessoaIds });
 
 /**
  * 02/12 (Bruno): depois de salvar a venda, os dados da pessoa que estão no contrato (CPF, RG,
@@ -198,8 +214,8 @@ export const enviarContratosDaFamilia = (negocioId: string, vendaPessoaIds: stri
  * lá (nunca sobrescreve). Importa quando o lead não tinha ficha na hora do contrato: a ficha
  * nasce no venda_subir e o RG/endereço do contrato se perdiam. Nunca derruba a venda.
  */
-export const copiarContratoParaFicha = (negocioId: string) =>
-  api<{ ok: boolean; cadastros: ResultadoCadastro[] }>("contrato-para-cadastro", { negocioId });
+export const copiarContratoParaFicha = (dono: DonoContrato) =>
+  api<{ ok: boolean; cadastros: ResultadoCadastro[] }>("contrato-para-cadastro", corpoDoDono(dono));
 
 /** O que voltou pro cadastro do cliente (rel_clientes) depois de gerar/enviar. */
 export interface ResultadoCadastro { clienteId: string | null; gravados: string[]; aviso?: string | null }
@@ -208,11 +224,11 @@ type PreviaEnviada = Pick<Previa, "campos" | "origem">;
 const soPrevia = (p?: PreviaEnviada | null) => (p ? { campos: p.campos, origem: p.origem } : null);
 
 export interface ResultadoEnvio { ok: boolean; contratoId?: string; link?: string | null; erro?: string; cadastro?: ResultadoCadastro | null }
-export const enviarContrato = (negocioId: string, campos: CamposContrato, substituir = false, previa?: PreviaEnviada | null, vendaPessoaId?: string | null) =>
-  api<ResultadoEnvio>("contrato-enviar", { negocioId, campos, substituir, previa: soPrevia(previa), ...(vendaPessoaId ? { vendaPessoaId } : {}) });
+export const enviarContrato = (dono: DonoContrato, campos: CamposContrato, substituir = false, previa?: PreviaEnviada | null, vendaPessoaId?: string | null) =>
+  api<ResultadoEnvio>("contrato-enviar", { ...corpoDoDono(dono), campos, substituir, previa: soPrevia(previa), ...(vendaPessoaId ? { vendaPessoaId } : {}) });
 /** O PDF como vai sair, pra abrir numa aba. Com o cartão, o que o closer corrigiu volta pro cadastro (0352: de quem assina). */
-export async function pdfDeTeste(campos: CamposContrato, negocioId?: string, previa?: PreviaEnviada | null, vendaPessoaId?: string | null): Promise<{ blob: Blob; erros: string[]; avisos: string[]; cadastro: ResultadoCadastro | null }> {
-  const r = await api<{ base64: string; erros: string[]; avisos: string[]; cadastro?: ResultadoCadastro | null }>("contrato-pdf-teste", { campos, negocioId, previa: soPrevia(previa), ...(vendaPessoaId ? { vendaPessoaId } : {}) });
+export async function pdfDeTeste(campos: CamposContrato, dono?: DonoContrato, previa?: PreviaEnviada | null, vendaPessoaId?: string | null): Promise<{ blob: Blob; erros: string[]; avisos: string[]; cadastro: ResultadoCadastro | null }> {
+  const r = await api<{ base64: string; erros: string[]; avisos: string[]; cadastro?: ResultadoCadastro | null }>("contrato-pdf-teste", { campos, ...(dono ? corpoDoDono(dono) : {}), previa: soPrevia(previa), ...(vendaPessoaId ? { vendaPessoaId } : {}) });
   const bin = atob(r.base64);
   const bytes = new Uint8Array(bin.length);
   for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
@@ -247,22 +263,41 @@ export interface EnvioContrato {
   campos: Partial<CamposContrato>; link_assinatura: string | null; drive_pdf_url: string | null; pdf_assinado_url: string | null;
   zapsign_token: string | null; visualizacoes: number; criado_em: string; enviado_em: string | null; visualizado_em: string | null;
   assinado_em: string | null; recusado_em: string | null; enviado_por_user: { name: string } | null;
+  /** 0352: de quem é (nulo = o contrato do cartão/da venda). */
+  venda_pessoa_id?: string | null;
 }
-export async function enviosDoCartao(negocioId: string): Promise<EnvioContrato[]> {
-  const { data, error } = await supabase.from("qs_contratos")
-    .select("id, tipo, modo, status, erro, campos, link_assinatura, drive_pdf_url, pdf_assinado_url, zapsign_token, visualizacoes, criado_em, enviado_em, visualizado_em, assinado_em, recusado_em, enviado_por_user:qs_users!qs_contratos_enviado_por_fkey(name)")
-    .eq("negocio_id", negocioId).order("criado_em", { ascending: false }).limit(10);
-  if (error) throw new Error(error.message);
+export async function enviosDoCartao(dono: DonoContrato): Promise<EnvioContrato[]> {
+  // 07/12: venda sem cartão → os envios da venda (qs_contratos.venda_id, 0500). Com cartão → os do cartão.
+  const d = typeof dono === "string" ? { negocioId: dono } : dono;
+  let q = supabase.from("qs_contratos")
+    .select("id, tipo, modo, status, erro, campos, link_assinatura, drive_pdf_url, pdf_assinado_url, zapsign_token, visualizacoes, criado_em, enviado_em, visualizado_em, assinado_em, recusado_em, venda_pessoa_id, enviado_por_user:qs_users!qs_contratos_enviado_por_fkey(name)");
+  q = d.negocioId ? q.eq("negocio_id", d.negocioId) : q.eq("venda_id", d.vendaId ?? "").is("negocio_id", null);
+  const { data, error } = await q.order("criado_em", { ascending: false }).limit(d.negocioId ? 10 : 50);
+  if (error) {
+    if (!d.negocioId && /venda_id/.test(error.message)) throw new Error("O contrato da venda ainda não está ligado no banco (falta aplicar a 0500).");
+    throw new Error(error.message);
+  }
   return (data ?? []) as unknown as EnvioContrato[];
 }
 
 /** Modo manual: 'enviado' (link colado) | 'assinado' (link do PDF, opcional) | 'cancelar' (motivo).
  *  0352: com `vendaPessoaId`, o contrato DAQUELA pessoa (sem = o do cartão, como sempre). */
-export async function contratoManual(negocioId: string, acao: "enviado" | "assinado" | "cancelar", link?: string, vendaPessoaId?: string | null) {
-  const { error } = await supabase.rpc("contrato_manual", {
-    p_negocio: negocioId, p_acao: acao, p_link: link ?? null, ...(vendaPessoaId ? { p_venda_pessoa: vendaPessoaId } : {}),
-  });
-  if (error) throw new Error(erroAmigavel(error));
+export async function contratoManual(dono: DonoContrato, acao: "enviado" | "assinado" | "cancelar", link?: string, vendaPessoaId?: string | null) {
+  const d = corpoDoDono(dono);
+  // 07/12 (0500): venda de Ops/Rel → contrato_manual_venda (mesma regra, permissão de Ops/Rel).
+  const { error } = "vendaId" in d
+    ? await supabase.rpc("contrato_manual_venda", {
+      p_venda: d.vendaId, p_acao: acao, p_link: link ?? null, p_venda_pessoa: vendaPessoaId ?? null,
+    })
+    : await supabase.rpc("contrato_manual", {
+      p_negocio: d.negocioId, p_acao: acao, p_link: link ?? null, ...(vendaPessoaId ? { p_venda_pessoa: vendaPessoaId } : {}),
+    });
+  if (error) {
+    if ("vendaId" in d && /contrato_manual_venda|schema cache|Could not find the function/i.test(error.message)) {
+      throw new Error("O contrato da venda ainda não está ligado no banco (falta aplicar a 0500).");
+    }
+    throw new Error(erroAmigavel(error));
+  }
 }
 
 // ── Configuração (tela da gestão) ───────────────────────────────────────────

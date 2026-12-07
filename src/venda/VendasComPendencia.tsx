@@ -178,14 +178,14 @@ function DetalheDaVenda({ venda, revisao, onFechar, onMudou, podeRevisar, podeCo
   const ultima = agora ?? (hist?.[0] ? { ...hist[0], ia: { usada: hist[0].ia_usada, aviso: hist[0].ia_aviso, texto: hist[0].texto_ia } } : null);
   // A tela de venda troca de lugar com a análise (sem um modal dentro do outro); fechar volta pra cá.
   if (corrigindo) {
-    return <AbrirVenda vendaId={venda.id} origem={origem} onFechar={() => setCorrigindo(false)}
+    return <AbrirVenda vendaId={venda.id} origem={origem} onFechar={() => setCorrigindo(false)} onMudou={() => onMudou()}
       onSalvo={(r) => { setCorrigindo(false); onCorrigido(r); }} />;
   }
   return (
     <Modal aberto titulo={`Análise pós-venda — ${venda.cliente_nome || "venda"}`} onFechar={onFechar} largura={860}
       rodape={<>
         <Botao variante="fantasma" onClick={onFechar}>Fechar</Botao>
-        {podeCorrigir && <Botao onClick={() => setCorrigindo(true)}>Corrigir venda</Botao>}
+        {podeCorrigir && <Botao onClick={() => setCorrigindo(true)} title="Os 3 passos da venda (Pix, contrato, consolidar) e a correção">Abrir a venda</Botao>}
         <Botao variante="primario" onClick={() => void reanalisar("reanalise")} disabled={rodando}>{rodando ? "Analisando…" : "Reanalisar agora"}</Botao>
       </>}>
       <div className="space-y-4">

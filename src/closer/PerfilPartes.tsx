@@ -13,6 +13,7 @@ import { useMemo, useState, type ReactNode } from "react";
 import { supabase } from "@/lib/supabase";
 import { Botao, Entrada } from "@/rel/ui";
 import { NOME_ETAPA, brl, dataBr, dataHoraBr, type Etapa, type EventoNegocio, type Negocio } from "./lib";
+import { passosDaVenda, type Passo } from "@/venda/passosDaVenda";
 
 // ── Dados extras do perfil (lead + reunião + 1ª mensagem) ────────────────────
 export interface ExtrasPerfil {
@@ -92,41 +93,24 @@ export function ResumoRapido({ n, extras }: { n: Negocio; extras: ExtrasPerfil |
 }
 
 // ── Passo a passo do fechamento ──────────────────────────────────────────────
-export interface Passo { titulo: string; texto: string; estado: string; feito: boolean; tom?: "ok" | "aviso" | "neutro"; botao?: { rotulo: string; onClick: () => void; primario?: boolean }; alerta?: string }
+// 07/12 (Bruno: "o mesmo processo que for feito por um seja para todos"): a regra
+// mora em src/venda/passosDaVenda.ts e vale igual pro painel da venda de Ops/Rel.
+export type { Passo };
 
 /**
  * 04/12 (Bruno): "eles olham pro card da venda e não sabem o que fazer". A sequência é UMA:
  *   1. Receber o Pix de entrada (expedição: já reserva a vaga) → 2. Enviar o contrato → 3. Consolidar.
- * Só o passo da vez tem botão principal. 04/12: consolidar também pode vir antes (Bruno: "não tem problema").
+ * Aqui só traduz o CARTÃO do closer pra situação da venda (mesmo resultado de antes).
  */
 export function passosDoFechamento(p: {
   n: Negocio; vendaEstado: string | null; temEntrada: boolean;
   abrirEntrada: () => void; abrirConsolidar: () => void; irPara: (id: string) => void;
 }): Passo[] {
   const { n, vendaEstado, temEntrada, abrirEntrada, abrirConsolidar, irPara } = p;
-  const contratoOk = n.status_contrato === "assinado";
-  const contratoFoi = n.status_contrato === "enviado" || n.status_contrato === "visualizado";
-  const subiu = !!n.consolidada_em || vendaEstado === "consolidada";
-  const entrou = subiu || temEntrada || vendaEstado === "reservada" || !!n.pre_venda_em;
-  return [
-    {
-      titulo: "Receber o Pix de entrada", texto: "O que ele comprou + o valor e o dia do Pix. Na expedição, lançar o Pix já reserva a vaga no Operacional.",
-      estado: subiu ? "Feito" : entrou ? (vendaEstado === "reservada" ? "Vaga reservada" : "Entrada lançada") : "Pendente",
-      feito: entrou, tom: entrou ? "ok" : undefined,
-      botao: subiu ? undefined : { rotulo: entrou ? "Corrigir" : "Lançar o Pix de entrada", onClick: abrirEntrada, primario: !entrou },
-    },
-    {
-      titulo: "Enviar o contrato", texto: "Um clique manda pra todo mundo que vai. O cliente assina pelo celular.",
-      estado: contratoOk ? "Assinado" : n.status_contrato === "visualizado" ? "Cliente abriu" : contratoFoi ? "Enviado" : n.status_contrato === "recusado" ? "Recusado" : "Não enviado",
-      feito: contratoOk || contratoFoi, tom: contratoOk ? "ok" : n.status_contrato === "recusado" ? "aviso" : contratoFoi ? "neutro" : undefined,
-      botao: { rotulo: contratoOk || contratoFoi ? "Ver contrato" : "Enviar contrato", onClick: () => irPara("bloco-contrato"), primario: !(contratoOk || contratoFoi) },
-    },
-    {
-      titulo: "Consolidar a venda", texto: "Como paga o resto e conferir o que falta. Manda pro Relacionamento e pro Financeiro.",
-      estado: subiu ? "Consolidada" : "Pendente", feito: subiu, tom: subiu ? "ok" : undefined,
-      botao: { rotulo: subiu ? "Corrigir a venda" : "Consolidar a venda", onClick: abrirConsolidar, primario: !subiu },
-    },
-  ];
+  return passosDaVenda(
+    { vendaEstado, temEntrada, consolidada: !!n.consolidada_em, preVenda: !!n.pre_venda_em, statusContrato: n.status_contrato },
+    { abrirEntrada, abrirConsolidar, irParaContrato: () => irPara("bloco-contrato") },
+  );
 }
 
 function Bolinha({ n, feito, atual }: { n: ReactNode; feito: boolean; atual?: boolean }) {

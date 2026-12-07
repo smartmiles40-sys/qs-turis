@@ -45,7 +45,7 @@ import FichaFechamentoResumo from "@/closer/FichaFechamentoResumo";
 import ContextoDoComercial from "@/clientes/ContextoDoComercial";
 import { desarquivarViagens } from "../lib/operacao";
 import { podeGerirRelacionamento } from "../equipe/permissao";
-import { BotaoSubirVenda } from "@/venda/SubirVenda";
+import { BotaoSubirVenda } from "@/venda/PainelDaVenda";
 import { SeloDaViagem } from "@/prioridades/SeloPrioridade";
 import VoosDaViagem from "./VoosDaViagem";
 import PassageirosDaViagem from "./PassageirosDaViagem";

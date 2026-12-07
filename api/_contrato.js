@@ -629,7 +629,8 @@ export async function fichasPorIds(ids) {
  * `por`: 'vinculo' | 'contato' (o write-back só sobrescreve quem veio por vínculo).
  */
 export async function acharCliente(negocio, lead, venda) {
-  const ids = [venda?.cliente_id, lead?.cliente_id];
+  // 07/12: venda de Ops/Rel sem cartão traz o titular (qs_vendas.cliente_id) no próprio "dono".
+  const ids = [venda?.cliente_id, negocio?.cliente_id, lead?.cliente_id];
   if (negocio?.viagem_id) {
     const v = (await rest(`rel_viagens?select=cliente_id&id=eq.${negocio.viagem_id}&limit=1`).catch(() => null))?.[0];
     ids.push(v?.cliente_id);
@@ -653,10 +654,21 @@ export async function acharCliente(negocio, lead, venda) {
   return { cliente: c, por: c ? 'contato' : null };
 }
 
+/**
+ * 07/12: o "dono" do contrato é o cartão do closer (como sempre) OU a venda de Ops/Rel.
+ * Venda sem cartão chega como um cartão "de mentira": { id: null, venda_id, lead_id?, cliente_id, … }.
+ * Estes filtros devolvem EXATAMENTE o texto de antes quando o dono é um cartão.
+ */
+export const filtroDaVendaDoDono = (n) => (n.venda_id ? `id=eq.${n.venda_id}` : `negocio_id=eq.${n.id}`);
+export const filtroDosContratosDoDono = (n) => (n.id ? `negocio_id=eq.${n.id}` : `venda_id=eq.${n.venda_id}&negocio_id=is.null`);
+
 /** A venda registrada do cartão: cabeçalho, itens vivos, expedições, roteiro e passageiros. */
 export async function carregarVenda(negocio) {
-  const venda = (await rest(`qs_vendas?select=id,cliente_id,valor_total,pagamento,condicao_especial,condicao_obs,observacoes&negocio_id=eq.${negocio.id}&limit=1`).catch(() => null))?.[0] || null;
-  const filtro = venda ? `or=(venda_id.eq.${venda.id},negocio_id.eq.${negocio.id})` : `negocio_id=eq.${negocio.id}`;
+  const venda = (await rest(`qs_vendas?select=id,cliente_id,valor_total,pagamento,condicao_especial,condicao_obs,observacoes&${filtroDaVendaDoDono(negocio)}&limit=1`).catch(() => null))?.[0] || null;
+  const filtro = !negocio.id
+    ? (venda ? `venda_id=eq.${venda.id}` : null)
+    : venda ? `or=(venda_id.eq.${venda.id},negocio_id.eq.${negocio.id})` : `negocio_id=eq.${negocio.id}`;
+  if (!filtro) return null;
   const itens = ((await rest(`qs_venda_itens?select=id,tipo,nome,data_inicio,data_fim,dados,passageiros,valor,status,ordem&${filtro}&order=ordem.asc`).catch(() => null)) || [])
     .filter((i) => i.status !== 'cancelado');
   if (!venda && !itens.length) return null;
@@ -670,17 +682,20 @@ export async function carregarVenda(negocio) {
 }
 
 export async function montarPrevia(negocio) {
-  const lead = (await rest(`qs_leads?select=id,full_name,first_name,last_name,email,phone,bitrix_id,cliente_id&id=eq.${negocio.lead_id}&limit=1`))?.[0] || {};
+  // 07/12: venda de Ops/Rel pode não ter lead (cliente da casa) — aí só não há Bitrix/lead.
+  const lead = negocio.lead_id
+    ? (await rest(`qs_leads?select=id,full_name,first_name,last_name,email,phone,bitrix_id,cliente_id&id=eq.${negocio.lead_id}&limit=1`))?.[0] || {}
+    : {};
   const dealId = soDigitos(lead.bitrix_id);
   const ficha = negocio.ficha || null;
 
-  const ultimo = (await rest(`qs_contratos?select=campos&negocio_id=eq.${negocio.id}&order=criado_em.desc&limit=1`).catch(() => null))?.[0]?.campos || null;
+  const ultimo = (await rest(`qs_contratos?select=campos&${filtroDosContratosDoDono(negocio)}&order=criado_em.desc&limit=1`).catch(() => null))?.[0]?.campos || null;
   const venda = await carregarVenda(negocio).catch(() => null);
   const { cliente } = await acharCliente(negocio, lead, venda?.venda);
 
   // Proposta aprovada (só quando não há venda registrada nem ficha).
   let proposta = null;
-  if (!ficha && !venda?.itens?.length) {
+  if (!ficha && !venda?.itens?.length && negocio.lead_id) {
     const sols = await rest(`qs_solicitacoes?select=id&lead_id=eq.${negocio.lead_id}`).catch(() => []);
     const ors = [`lead_id.eq.${negocio.lead_id}`];
     if (sols?.length) ors.push(`solicitacao_id.in.(${sols.map((s) => s.id).join(',')})`);
@@ -701,7 +716,9 @@ export async function montarPrevia(negocio) {
   if (dealId && !bxd && !avisoBitrix) avisoBitrix = `Não consegui ler o negócio ${dealId} no Bitrix.`;
 
   let closerNome = '';
-  if (negocio.closer_id) closerNome = (await rest(`qs_users?select=name&id=eq.${negocio.closer_id}&limit=1`).catch(() => null))?.[0]?.name || '';
+  // Venda de Ops/Rel: quem vendeu (qs_vendas.vendedor_id, 0437; senão quem subiu).
+  const vendedorId = negocio.closer_id || negocio.vendedor_id || null;
+  if (vendedorId) closerNome = (await rest(`qs_users?select=name&id=eq.${vendedorId}&limit=1`).catch(() => null))?.[0]?.name || '';
 
   const { campos, origem } = camposDasFontes({ negocio, lead, ultimo, cliente, venda, proposta, bitrix: bxd, closerNome });
   const viajantes = viajantesDaVenda(venda).map((v) => ({ nome: v.nome, valor: v.valor, aereo_incluso: v.aereo_incluso }));
@@ -834,8 +851,8 @@ export async function gravarNoCadastro({ negocio, campos, previa = null, userId 
       cliente = (await lerClientes(`id=eq.${clienteId}&limit=1`).catch(() => []))?.[0] || null;
       por = cliente ? 'vinculo' : null;
     } else {
-      const lead = (await rest(`qs_leads?select=email,phone,cliente_id&id=eq.${negocio.lead_id}&limit=1`).catch(() => null))?.[0] || {};
-      const venda = (await rest(`qs_vendas?select=cliente_id&negocio_id=eq.${negocio.id}&limit=1`).catch(() => null))?.[0] || null;
+      const lead = negocio.lead_id ? (await rest(`qs_leads?select=email,phone,cliente_id&id=eq.${negocio.lead_id}&limit=1`).catch(() => null))?.[0] || {} : {};
+      const venda = (await rest(`qs_vendas?select=cliente_id&${filtroDaVendaDoDono(negocio)}&limit=1`).catch(() => null))?.[0] || null;
       ({ cliente, por } = await acharCliente(negocio, lead, venda));
     }
     if (!cliente) return { clienteId: null, gravados: [], aviso: 'Não achei a ficha do cliente no cadastro — nada foi gravado.' };
@@ -861,7 +878,7 @@ export async function gravarNoCadastro({ negocio, campos, previa = null, userId 
     }
     return { clienteId: cliente.id, gravados: Object.keys(patch).map((k) => (k.startsWith('endereco_') ? 'endereco' : k)).filter((k, i, a) => a.indexOf(k) === i), aviso };
   } catch (e) {
-    console.warn('[contrato] cadastro não atualizado', negocio?.id, e?.message);
+    console.warn('[contrato] cadastro não atualizado', negocio?.id || negocio?.venda_id, e?.message);
     return { clienteId: null, gravados: [], aviso: `Não consegui atualizar o cadastro do cliente (${String(e?.message || 'erro').slice(0, 120)}).` };
   }
 }

@@ -33,17 +33,22 @@
 //     grande vira "Enviar contrato para todos (N)" com o resultado de cada um
 //     (enviado / falta dado X / erro). Quem falta dado fica com o motivo à vista; corrige
 //     e clica de novo — quem já recebeu é pulado (regras em ./contratoFamiliaTela.ts).
+//   • 07/12 (Bruno: "o mesmo processo que for feito por um seja para todos"): o MESMO bloco
+//     serve à venda subida por Operacional/Relacionamento (prop `venda`, sem cartão do
+//     closer) — mesmos botões, contrato por pessoa e modo manual. O contrato fica ligado
+//     à venda (qs_contratos.venda_id, 0500). "Adicionar quem vai junto" abre a venda.
 // -----------------------------------------------------------------------------
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Aviso, Botao, Campo, Entrada, Etiqueta, Modal } from "@/rel/ui";
 import { brl, dataHoraBr, nomeDoLead, useConfigDaArea, type Negocio } from "./lib";
+import { statusDosContratos } from "@/venda/passosDaVenda";
 import { rotuloVinculo } from "@/venda/familiaRegras";
 import EditarQuemVai from "@/venda/EditarQuemVai";
 import { comFaltaDeDado, quemRecebeAgora, resumoDoEnvio, rotuloEnviarTodos } from "./contratoFamiliaTela";
 import {
   NOME_STATUS_CONTRATO, ROTULOS, TOM_STATUS_CONTRATO, atualizarContrato, cancelarContrato, contratoManual, enviarContrato,
   enviarContratosDaFamilia, enviosDoCartao, errosDoContrato, familiaDoContrato, linkDoPdf, pdfDeTeste, previaDoContrato, textoDoCadastro,
-  type CamposContrato, type EnvioContrato, type FamiliaContrato, type PessoaContrato, type Previa, type ResultadoPessoa,
+  type CamposContrato, type DonoContrato, type EnvioContrato, type FamiliaContrato, type PessoaContrato, type Previa, type ResultadoPessoa,
 } from "./contrato";
 
 function LinkCopiavel({ rotulo, url }: { rotulo: string; url: string }) {
@@ -79,11 +84,30 @@ function BotaoPdf({ contratoId, qual, rotulo }: { contratoId: string; qual: "ger
   );
 }
 
-export default function ContratoBloco({ negocio, onMudou, versaoFamilia = 0, onQuemVaiMudou }: {
-  negocio: Negocio; onMudou: () => void; versaoFamilia?: number;
+/** 07/12: a venda de Ops/Rel dona do contrato (sem cartão do closer, ou ligada a um). */
+export interface VendaDoContrato {
+  id: string;
+  /** Cartão do closer ligado à venda (os envios são os do cartão). */
+  negocioId: string | null;
+  titular: string;
+  /** Cancelada: só mostra o que já foi. */
+  encerrada: boolean;
+  consolidada: boolean;
+}
+
+export default function ContratoBloco({ negocio, venda, onMudou, versaoFamilia = 0, onQuemVaiMudou, onAdicionarQuemVai }: {
+  /** O cartão do closer (como sempre). */
+  negocio?: Negocio;
+  /** 07/12: ou a venda subida por Ops/Rel. */
+  venda?: VendaDoContrato;
+  onMudou: () => void; versaoFamilia?: number;
   /** 02/12: alguém entrou em "Quem vai" por aqui — o bloco "Quem vai" do cartão relê. */
   onQuemVaiMudou?: () => void;
+  /** 07/12 (venda): "Adicionar quem vai junto" abre a venda (lá entra a família). */
+  onAdicionarQuemVai?: () => void;
 }) {
+  const dono: DonoContrato = negocio ? negocio.id : { vendaId: venda?.id ?? "", negocioId: venda?.negocioId ?? null };
+  const chaveDono = negocio ? `n:${negocio.id}` : `v:${venda?.id ?? ""}:${venda?.negocioId ?? ""}`;
   const [envios, setEnvios] = useState<EnvioContrato[] | null>(null);
   // 0352: família → contrato por pessoa (familia=false: venda de 1 pessoa, o bloco de sempre).
   const [familia, setFamilia] = useState<FamiliaContrato | null>(null);
@@ -100,22 +124,26 @@ export default function ContratoBloco({ negocio, onMudou, versaoFamilia = 0, onQ
   const carregar = useCallback(async () => {
     // 12/11: erro ao ler a família NÃO vira "venda de 1 pessoa" calado — avisa (senão o closer manda 1 contrato achando que é o certo).
     setFamFalhou(false);
-    const fam = familiaDoContrato(negocio.id).catch((e: Error) => {
+    const fam = familiaDoContrato(dono).catch((e: Error) => {
       setFamFalhou(true);
       setAviso({ tom: "erro", t: `Não deu pra ler quem vai na viagem (${e.message}). Recarregue antes de enviar o contrato.` });
       return { familia: false } as FamiliaContrato;
     });
-    try { setEnvios(await enviosDoCartao(negocio.id)); } catch (e) { setEnvios([]); setAviso({ tom: "erro", t: (e as Error).message }); }
+    try { setEnvios(await enviosDoCartao(dono)); } catch (e) { setEnvios([]); setAviso({ tom: "erro", t: (e as Error).message }); }
     setFamilia(await fam);
-  }, [negocio.id]);
+  }, [chaveDono]); // eslint-disable-line react-hooks/exhaustive-deps
   // versaoFamilia (12/11): pessoa adicionada/removida com o cartão aberto → relê quem recebe contrato.
-  useEffect(() => { void carregar(); }, [carregar, negocio.status_contrato, versaoFamilia]);
+  useEffect(() => { void carregar(); }, [carregar, negocio?.status_contrato, versaoFamilia]);
 
   const lista = envios ?? [];
   const atual = lista.find((e) => !["erro", "cancelado"].includes(e.status)) ?? null;
   const ultimoErro = lista[0]?.status === "erro" ? lista[0] : null;
   const automatico = config?.contrato === true;
-  const perdido = negocio.etapa === "perdido" || negocio.etapa === "venda_cancelada";
+  const perdido = negocio ? negocio.etapa === "perdido" || negocio.etapa === "venda_cancelada" : !!venda?.encerrada;
+  const consolidada = negocio ? !!negocio.consolidada_em : !!venda?.consolidada;
+  const titular = negocio ? nomeDoLead(negocio.lead) : venda?.titular ?? "";
+  // O status que vale (cartão: o gravado no cartão; venda: a mesma regra pelos envios).
+  const statusContrato = negocio ? negocio.status_contrato : statusDosContratos(lista);
 
   async function rodar(f: () => Promise<unknown>, ok?: string) {
     setOcupado(true);
@@ -129,7 +157,7 @@ export default function ContratoBloco({ negocio, onMudou, versaoFamilia = 0, onQ
 
   if (familia.familia) {
     return (
-      <ContratosDaFamilia negocio={negocio} fam={familia} automatico={familia.modo ? familia.modo === "automatico" : automatico} perdido={perdido}
+      <ContratosDaFamilia dono={dono} fam={familia} automatico={familia.modo ? familia.modo === "automatico" : automatico} perdido={perdido}
         onRecarregar={async () => { await carregar(); onMudou(); }} />
     );
   }
@@ -207,17 +235,17 @@ export default function ContratoBloco({ negocio, onMudou, versaoFamilia = 0, onQ
       )}
 
       {/* 02/12: o "um contrato por pessoa" precisa da lista de quem vai — aqui fica o caminho. */}
-      {!perdido && !famFalhou && !negocio.consolidada_em && (
+      {!perdido && !famFalhou && !consolidada && (negocio || onAdicionarQuemVai) && (
         <div className="mt-3 rounded-lg p-3 flex flex-wrap items-center gap-2" style={{ background: "var(--card2)" }}>
           <p className="text-[12.5px] flex-1 min-w-[220px]" style={{ color: "var(--ink2)" }}>
             <b>Vai mais de uma pessoa?</b> Adicione quem vai junto e aqui aparece <b>"Enviar contrato para todos"</b>: cada um recebe
             o contrato dele, com o valor dele (menor de idade: o pai/mãe assina).
           </p>
-          <Botao variante="secundario" disabled={ocupado} onClick={() => setAddQuemVai(true)}>Adicionar quem vai junto</Botao>
+          <Botao variante="secundario" disabled={ocupado} onClick={() => (negocio ? setAddQuemVai(true) : onAdicionarQuemVai?.())}>Adicionar quem vai junto</Botao>
         </div>
       )}
-      {addQuemVai && (
-        <EditarQuemVai negocioId={negocio.id} titular={nomeDoLead(negocio.lead)} pessoas={[]} onFechar={() => setAddQuemVai(false)}
+      {addQuemVai && negocio && (
+        <EditarQuemVai negocioId={negocio.id} titular={titular} pessoas={[]} onFechar={() => setAddQuemVai(false)}
           onSalvo={(r) => { setAddQuemVai(false); setAviso({ tom: r.tom, t: `${r.t} Agora dá pra mandar o contrato de cada um aqui embaixo.` }); void carregar(); onMudou(); onQuemVaiMudou?.(); }} />
       )}
 
@@ -235,7 +263,7 @@ export default function ContratoBloco({ negocio, onMudou, versaoFamilia = 0, onQ
       )}
 
       {previaAberta && (
-        <PreviaContrato negocio={negocio} jaTemAtivo={Boolean(atual)} onFechar={() => setPreviaAberta(false)}
+        <PreviaContrato dono={dono} statusContrato={statusContrato} jaTemAtivo={Boolean(atual)} onFechar={() => setPreviaAberta(false)}
           onEnviado={(msg, tom) => { setPreviaAberta(false); setAviso({ tom, t: msg }); void carregar(); onMudou(); }} />
       )}
 
@@ -249,7 +277,7 @@ export default function ContratoBloco({ negocio, onMudou, versaoFamilia = 0, onQ
               const t = texto.trim();
               setManual(null);
               if (acao === "cancelar" && atual?.zapsign_token) void rodar(() => cancelarContrato(atual.id, t), "Contrato cancelado (e apagado no ZapSign).");
-              else void rodar(() => contratoManual(negocio.id, acao, t || undefined),
+              else void rodar(() => contratoManual(dono, acao, t || undefined),
                 acao === "enviado" ? "Contrato marcado como enviado." : acao === "assinado" ? "Contrato marcado como assinado." : "Contrato cancelado.");
             }}>
             {manual === "enviado" ? "Marcar como enviado" : manual === "assinado" ? "Marcar assinado" : "Cancelar contrato"}
@@ -258,7 +286,7 @@ export default function ContratoBloco({ negocio, onMudou, versaoFamilia = 0, onQ
         <Campo rotulo={manual === "enviado" ? "Link de assinatura que você mandou ao cliente" : manual === "assinado" ? "Link do PDF assinado (opcional)" : "Motivo (opcional)"}>
           <Entrada value={texto} onChange={(e) => setTexto(e.target.value)} placeholder={manual === "cancelar" ? "Ex.: valores mudaram" : "https://"} autoFocus />
         </Campo>
-        {manual === "assinado" && <p className="text-[12px] mt-2" style={{ color: "var(--ink3)" }}>O cartão vai para "Contrato assinado".</p>}
+        {manual === "assinado" && negocio && <p className="text-[12px] mt-2" style={{ color: "var(--ink3)" }}>O cartão vai para "Contrato assinado".</p>}
       </Modal>
     </section>
   );
@@ -271,8 +299,8 @@ const NOME_RESULTADO: Record<ResultadoPessoa["resultado"], string> = {
   enviado: "enviado", pulado: "já tinha", bloqueado: "bloqueado", erro: "falhou", adiado: "ficou pra depois",
 };
 
-function ContratosDaFamilia({ negocio, fam, automatico, perdido, onRecarregar }: {
-  negocio: Negocio; fam: FamiliaContrato; automatico: boolean; perdido: boolean; onRecarregar: () => Promise<void>;
+function ContratosDaFamilia({ dono, fam, automatico, perdido, onRecarregar }: {
+  dono: DonoContrato; fam: FamiliaContrato; automatico: boolean; perdido: boolean; onRecarregar: () => Promise<void>;
 }) {
   const pessoas = useMemo(() => fam.pessoas ?? [], [fam.pessoas]);
   // Todos marcados por padrão (guarda só quem o closer DESMARCOU); o comprador sempre (caixinha travada).
@@ -301,7 +329,7 @@ function ContratosDaFamilia({ negocio, fam, automatico, perdido, onRecarregar }:
     setAviso(null);
     setResultados(null);
     try {
-      const r = await enviarContratosDaFamilia(negocio.id, aEnviar.map((p) => p.venda_pessoa_id));
+      const r = await enviarContratosDaFamilia(dono, aEnviar.map((p) => p.venda_pessoa_id));
       setResultados(r.resultados);
       const resumo = resumoDoEnvio(r.resultados);
       setAviso({ tom: resumo.tom, t: resumo.texto });
@@ -413,7 +441,7 @@ function ContratosDaFamilia({ negocio, fam, automatico, perdido, onRecarregar }:
       )}
 
       {previaDe && (
-        <PreviaContrato negocio={negocio} pessoa={previaDe} jaTemAtivo={Boolean(previaDe.ativo)} onFechar={() => setPreviaDe(null)}
+        <PreviaContrato dono={dono} statusContrato={null} pessoa={previaDe} jaTemAtivo={Boolean(previaDe.ativo)} onFechar={() => setPreviaDe(null)}
           onEnviado={(msg, tom) => { setPreviaDe(null); setAviso({ tom, t: msg }); void onRecarregar(); }} />
       )}
 
@@ -427,7 +455,7 @@ function ContratosDaFamilia({ negocio, fam, automatico, perdido, onRecarregar }:
               const t = texto.trim();
               setManual(null);
               if (m.acao === "cancelar" && m.p.ativo?.zapsign_token) void rodar(() => cancelarContrato(m.p.ativo!.id, t), "Contrato cancelado (e apagado no ZapSign).");
-              else void rodar(() => contratoManual(negocio.id, m.acao, t || undefined, m.p.venda_pessoa_id),
+              else void rodar(() => contratoManual(dono, m.acao, t || undefined, m.p.venda_pessoa_id),
                 m.acao === "enviado" ? "Contrato marcado como enviado." : m.acao === "assinado" ? "Contrato marcado como assinado." : "Contrato cancelado.");
             }}>
             {manual?.acao === "enviado" ? "Marcar como enviado" : manual?.acao === "assinado" ? "Marcar assinado" : "Cancelar contrato"}
@@ -447,8 +475,8 @@ function ContratosDaFamilia({ negocio, fam, automatico, perdido, onRecarregar }:
 // ═════════════════════════════════════════════════════════════════════════════
 // PRÉVIA E ENVIO
 // ═════════════════════════════════════════════════════════════════════════════
-function PreviaContrato({ negocio, jaTemAtivo, onFechar, onEnviado, pessoa = null }: {
-  negocio: Negocio; jaTemAtivo: boolean; onFechar: () => void; onEnviado: (msg: string, tom: "ok" | "aviso" | "erro") => void;
+function PreviaContrato({ dono, statusContrato, jaTemAtivo, onFechar, onEnviado, pessoa = null }: {
+  dono: DonoContrato; statusContrato: string | null; jaTemAtivo: boolean; onFechar: () => void; onEnviado: (msg: string, tom: "ok" | "aviso" | "erro") => void;
   /** 0352: o contrato DESTA pessoa da família (sem = o contrato do cartão). */
   pessoa?: PessoaContrato | null;
 }) {
@@ -465,11 +493,11 @@ function PreviaContrato({ negocio, jaTemAtivo, onFechar, onEnviado, pessoa = nul
 
   useEffect(() => {
     let vivo = true;
-    previaDoContrato(negocio.id, vpId)
+    previaDoContrato(dono, vpId)
       .then((p) => { if (vivo) { setPrevia(p); setC(p.campos); } })
       .catch((e) => { if (vivo) setErroCarga((e as Error).message); });
     return () => { vivo = false; };
-  }, [negocio.id, vpId]);
+  }, [JSON.stringify(dono), vpId]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const erros = useMemo(() => (c ? errosDoContrato(c) : {}), [c]);
   const temErro = Object.keys(erros).length > 0;
@@ -483,10 +511,10 @@ function PreviaContrato({ negocio, jaTemAtivo, onFechar, onEnviado, pessoa = nul
     if (jaTemAtivo && !substituir) { setConfirmarSubstituir(true); return; }
     setEnviando(true);
     try {
-      const r = await enviarContrato(negocio.id, c, substituir, previa, vpId);
+      const r = await enviarContrato(dono, c, substituir, previa, vpId);
       const cad = textoDoCadastro(r.cadastro);
       if (r.ok && pessoa) onEnviado(`Contrato de ${pessoa.nome ?? "viajante"} enviado! ${pessoa.menor ? `O responsável (${c.nome})` : "A pessoa"} recebe o link do ZapSign por e-mail.${cad ? ` ${cad}` : ""}`, "ok");
-      else if (r.ok) onEnviado(`Contrato enviado! O cliente recebe o link do ZapSign por e-mail. O cartão foi para "Contrato enviado".${cad ? ` ${cad}` : ""}`, "ok");
+      else if (r.ok) onEnviado(`Contrato enviado! O cliente recebe o link do ZapSign por e-mail.${typeof dono === "string" ? ' O cartão foi para "Contrato enviado".' : ""}${cad ? ` ${cad}` : ""}`, "ok");
       else setErro([r.erro || "Não deu certo.", cad].filter(Boolean).join(" "));
     } catch (e) {
       const d = (e as Error & { dados?: { precisaConfirmar?: boolean } }).dados;
@@ -504,7 +532,7 @@ function PreviaContrato({ negocio, jaTemAtivo, onFechar, onEnviado, pessoa = nul
     const aba = window.open("about:blank", "_blank");
     setGerandoPdf(true);
     try {
-      const r = await pdfDeTeste(c, negocio.id, previa, vpId);
+      const r = await pdfDeTeste(c, dono, previa, vpId);
       setCadastroMsg(textoDoCadastro(r.cadastro) || null);
       const url = URL.createObjectURL(r.blob);
       if (aba) aba.location.href = url; else window.open(url, "_blank");
@@ -546,7 +574,7 @@ function PreviaContrato({ negocio, jaTemAtivo, onFechar, onEnviado, pessoa = nul
             </Aviso>
           )}
           {previa.avisoBitrix && <Aviso>{previa.avisoBitrix} Os campos do Bitrix ficaram de fora — preencha à mão.</Aviso>}
-          {confirmarSubstituir && <Aviso tom="erro">Este cliente já tem um contrato {negocio.status_contrato === "assinado" ? "ASSINADO" : "aguardando assinatura"}. Enviar de novo cancela o anterior (no ZapSign também).</Aviso>}
+          {confirmarSubstituir && <Aviso tom="erro">Este cliente já tem um contrato {statusContrato === "assinado" ? "ASSINADO" : "aguardando assinatura"}. Enviar de novo cancela o anterior (no ZapSign também).</Aviso>}
           {erro && <Aviso tom="erro">{erro}</Aviso>}
           {cadastroMsg && <Aviso tom="ok">{cadastroMsg}</Aviso>}
           {!pessoa && (previa.viajantes?.length ?? 0) > 1 && (

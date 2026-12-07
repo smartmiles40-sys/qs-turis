@@ -137,7 +137,7 @@ export default function VendasParaRevisar({ onAbrirExpedicao, onMudou }: {
           {lista.map((v) => <CartaoVenda key={v.id} v={v} onMarcar={marcar} onAbrirExpedicao={onAbrirExpedicao} onAbrirVenda={(id) => { setAvisoVenda(null); setAbrindo(id); }} />)}
         </>
       )}
-      {abrindo && <AbrirVenda vendaId={abrindo} origem="ops" onFechar={() => setAbrindo(null)}
+      {abrindo && <AbrirVenda vendaId={abrindo} origem="ops" onFechar={() => setAbrindo(null)} onMudou={() => { void carregar(); onMudou?.(); }}
         onSalvo={(r) => { setAbrindo(null); setAvisoVenda(r); void carregar(); onMudou?.(); }} />}
     </div>
   );

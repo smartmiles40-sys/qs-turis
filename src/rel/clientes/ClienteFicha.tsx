@@ -52,7 +52,7 @@ import ContatoModal from "./ContatoModal";
 import { categoriasDe } from "./KpisClientes";
 import { Aviso, Botao, Etiqueta, Modal } from "../ui";
 import ClienteForm from "./ClienteForm";
-import SubirVenda from "@/venda/SubirVenda";
+import PainelDaVenda from "@/venda/PainelDaVenda";
 import { ListaPropostasAnexadas } from "@/venda/PropostasAnexadas";
 import type { ResultadoPreVenda } from "@/closer/vendaItens";
 import ModeloModal from "../atendimento/ModeloModal";
@@ -823,13 +823,15 @@ export default function ClienteFicha({ id, onAbrir, onVoltar, onAbrirConversa, o
         <NovaOportunidade aberto={oportunidade} onFechar={() => setOportunidade(false)} cliente={{ id: c.id, nome: c.nome }} origem="manual"
           onCriada={() => { setOportunidade(false); setAvisoVenda({ tom: "ok", mensagem: "Oportunidade criada no Pipeline de vendas do Relacionamento." }); }} />
       )}
+      {/* 07/12: venda nova → passo 1 (Pix de entrada) e, salvo, o painel da venda (contrato + consolidar), igual o closer. */}
       {subirVenda && (
-        <SubirVenda origem={ehRel ? "rel" : "ops"} aberto={subirVenda}
+        <PainelDaVenda vendaId={null} origem={ehRel ? "rel" : "ops"}
           cliente={{ id: c.id, nome: c.nome, telefone: c.telefone ?? "", email: c.email ?? "" }}
-          onFechar={() => setSubirVenda(false)} onSalvo={(r) => { setSubirVenda(false); setAvisoVenda(r); setVersaoAnexos((v) => v + 1); }} />
+          onFechar={() => setSubirVenda(false)} onMudou={() => setVersaoAnexos((v) => v + 1)} />
       )}
       {abrindoVenda && (
         <AbrirVenda vendaId={abrindoVenda} origem={ehRel ? "rel" : "ops"} onFechar={() => setAbrindoVenda(null)}
+          onMudou={() => setVersaoAnexos((v) => v + 1)}
           onSalvo={(r) => { setAbrindoVenda(null); setAvisoVenda(r); setVersaoAnexos((v) => v + 1); }} />
       )}
       {/* "Quem viaja junto" (cad_acompanhantes, 0213) — o mesmo cadastro que SDR, Closer e Ops preenchem */}

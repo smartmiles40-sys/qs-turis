@@ -4,7 +4,7 @@
 // proposta e o histórico (o banco escreve as mudanças; a pessoa, as notas).
 // Ganho pede o valor fechado; Perdido pede o motivo (vira "por que perdemos").
 // -----------------------------------------------------------------------------
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useQsAuth } from "@/contexts/QsAuthContext";
 import { listarPropostas, STATUS_PROPOSTA, type PropostaResumo } from "@/propostas/lib";
 import { equipeRelacionamento, paraInputLocal, deInputLocal } from "../lib/pos";
@@ -15,7 +15,7 @@ import {
 import type { TipoItem } from "@/propostas/lib";
 import { Aviso, Botao, Campo, Entrada, Etiqueta, Modal } from "../ui";
 import { podeGerirRelacionamento } from "../equipe/permissao";
-import SubirVenda from "@/venda/SubirVenda";
+import PainelDaVenda from "@/venda/PainelDaVenda";
 import { PROPOSTAS_NO_QS, TEXTO_EM_BREVE } from "@/propostas/disponivel";
 import { SeloEmBreve } from "@/propostas/EmBreve";
 
@@ -92,6 +92,7 @@ export default function OportunidadeModal({ id, onFechar, onMudou, onAbrirClient
   // A venda do Rel usa a mesma tela do Closer e do Ops (src/venda/SubirVenda.tsx);
   // gravada a venda, o cartão segue pro Ganho pra registrar o valor no pipeline.
   const [vendendo, setVendendo] = useState(false);
+  const fechouVenda = useRef(false); // 07/12: a venda reservou/consolidou no painel → pede "Ganho" ao fechar
   // rascunho dos campos editáveis (salvam ao sair do campo)
   const [titulo, setTitulo] = useState("");
   const [valor, setValor] = useState("");
@@ -264,15 +265,19 @@ export default function OportunidadeModal({ id, onFechar, onMudou, onAbrirClient
           </div>
         )}
       </Modal>
-      {op && (
-        <SubirVenda origem="rel" aberto={vendendo} onFechar={() => setVendendo(false)}
+      {/* 07/12: a venda segue os mesmos 3 passos do closer (painel da venda: Pix → contrato → consolidar). */}
+      {op && vendendo && (
+        <PainelDaVenda vendaId={null} origem="rel"
           cliente={{ id: op.cliente_id, nome: op.cliente?.nome ?? "" }} viagemId={op.viagem_id ?? null}
-          onSalvo={(r) => {
+          onMudou={(r) => {
+            // 30/11: só pede "Ganho" quando a venda foi fechada (reservar/consolidar); "Salvar" é negociação.
+            const acao = (r as { acao?: "salvar" | "reservar" | "consolidar" } | undefined)?.acao;
+            if (acao === "reservar" || acao === "consolidar") fechouVenda.current = true;
+          }}
+          onFechar={() => {
             setVendendo(false);
-            // 30/11: só pede "Ganho" quando a venda foi fechada (reservar/consolidar); "Salvar" é negociação e só fecha.
-            const acao = (r as { acao?: "salvar" | "reservar" | "consolidar" }).acao;
-            const fechou = acao === "reservar" || acao === "consolidar";
-            if (fechou) setFechando("ganho"); else onMudou();
+            // Pede o "Ganho" quando o painel fecha (não no meio dos passos).
+            if (fechouVenda.current) { fechouVenda.current = false; setFechando("ganho"); } else onMudou();
           }} />
       )}
       <Fechamento op={fechando ? op : null} etapa={fechando} onFechar={() => setFechando(null)}
