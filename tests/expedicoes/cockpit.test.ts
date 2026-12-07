@@ -19,7 +19,7 @@ test("rota: abas antigas no caminho (barra codificada) viram aba nova + seção"
   const casos: [string, string, string | null][] = [
     ["passageiros", "passageiros", null], ["valores", "financeiro", null], ["rooming", "logistica", "rooming"],
     ["checklist", "checklist", null], ["roteiro-lider", "logistica", "roteiro"], ["grupos", "logistica", "divisoes"],
-    ["documentos", "arquivos", "drive"], ["links", "arquivos", "links"], ["portal", "portal", null],
+    ["documentos", "documentos", null], ["links", "arquivos", "links"], ["portal", "portal", null],
   ];
   for (const [antiga, aba, secao] of casos) {
     const r = resolverRotaCockpit({ caminho: `${ID}/${antiga}`, hash: `#ops/expedicoes/${ID}%2F${antiga}` });

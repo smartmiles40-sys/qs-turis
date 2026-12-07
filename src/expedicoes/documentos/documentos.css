@@ -1,0 +1,83 @@
+/* Documentos da expedição (07/12): cadastro fácil + matriz de controle.
+   Só tokens do tema (--surface, --border, --text, --muted, --ok/--warn/--danger…), então o escuro vem junto. */
+.dc-nota { font-size: 12.5px; color: var(--muted); }
+.dc-ok { font-size: 12.5px; font-weight: 600; color: var(--ok); }
+
+/* Área de soltar */
+.dc-envio { display: flex; flex-direction: column; gap: 12px; }
+.dc-solta { all: unset; box-sizing: border-box; cursor: pointer; width: 100%; border: 2px dashed var(--border-strong, var(--border)); border-radius: 14px;
+  padding: 22px 16px; display: flex; flex-direction: column; align-items: center; gap: 4px; text-align: center; color: var(--muted); font-size: 13px;
+  background: var(--surface); transition: background .15s, border-color .15s; }
+.dc-solta b { color: var(--text); font-size: 14.5px; }
+.dc-solta:hover, .dc-solta--on { border-color: var(--primary); background: color-mix(in srgb, var(--primary) 6%, var(--surface)); }
+.dc-solta:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+.dc-solta--compacto { padding: 14px 12px; }
+.dc-solta__ic { font-size: 22px; line-height: 1; color: var(--primary); }
+.dc-solta__dica { font-size: 12px; margin-top: 4px; }
+
+/* Fila */
+.dc-fila { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.dc-item { display: grid; grid-template-columns: minmax(150px, 1.2fr) minmax(170px, 1fr) minmax(190px, 1.1fr) auto; gap: 8px 10px; align-items: end;
+  border: 1px solid var(--border); border-radius: 12px; padding: 10px 12px; background: var(--surface); }
+.dc-item > .dc-campo:nth-of-type(n+3), .dc-item > .dc-check { grid-column: span 1; }
+.dc-item--ok { background: color-mix(in srgb, var(--ok-bg, #dcfce7) 60%, var(--surface)); }
+.dc-item--erro { border-color: var(--danger); }
+.dc-item__arq { display: flex; flex-direction: column; gap: 2px; min-width: 0; align-self: center; }
+.dc-item__nome { font-size: 13px; font-weight: 600; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dc-item__fim { display: flex; align-items: center; justify-content: flex-end; min-height: 34px; }
+.dc-item__msg { grid-column: 1 / -1; margin: 0; font-size: 12px; color: var(--muted); }
+.dc-item__msg--erro { color: var(--danger); font-weight: 600; }
+.dc-campo { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.dc-campo > span { font-size: 11.5px; font-weight: 600; color: var(--muted); }
+.dc-campo .rel-input { width: 100%; }
+.dc-check { display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--text); min-height: 34px; }
+.dc-x { all: unset; cursor: pointer; font-size: 20px; line-height: 1; padding: 4px 8px; border-radius: 8px; color: var(--muted); }
+.dc-x:hover { background: var(--surface-2); color: var(--danger); }
+.dc-envio__acoes { display: flex; gap: 10px; align-items: center; justify-content: flex-end; flex-wrap: wrap; }
+@media (max-width: 900px) { .dc-item { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } .dc-item__arq { grid-column: 1 / -1; } }
+
+/* Resumo */
+.dc-resumo { display: flex; flex-wrap: wrap; gap: 10px; }
+.dc-kpi { all: unset; box-sizing: border-box; cursor: pointer; min-width: 150px; flex: 1; border: 1px solid var(--border); border-radius: 12px; padding: 12px 14px;
+  display: flex; flex-direction: column; gap: 2px; background: var(--surface); }
+.dc-kpi b { font-size: 22px; color: var(--text); line-height: 1.1; }
+.dc-kpi span { font-size: 12.5px; color: var(--muted); }
+.dc-kpi[aria-pressed="true"] { border-color: var(--primary); box-shadow: 0 0 0 1px var(--primary) inset; }
+.dc-kpi--danger b { color: var(--danger); }
+.dc-kpi--warn b { color: var(--warn); }
+.dc-kpi--ok b { color: var(--ok); }
+
+/* Matriz */
+.dc-mx__bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: space-between; }
+.dc-mx__scroll { overflow: auto; max-height: 70vh; border: 1px solid var(--border); border-radius: 12px; }
+.dc-mx table { border-collapse: separate; border-spacing: 0; font-size: 13px; width: 100%; }
+.dc-mx th, .dc-mx td { border-bottom: 1px solid var(--border); padding: 7px 6px; text-align: center; white-space: nowrap; background: var(--surface); }
+.dc-mx thead th { position: sticky; top: 0; z-index: 2; font-size: 11.5px; font-weight: 700; color: var(--muted); vertical-align: bottom; }
+.dc-mx thead th button { all: unset; cursor: pointer; display: inline-flex; flex-direction: column; align-items: center; gap: 2px; padding: 2px 4px; border-radius: 6px; }
+.dc-mx thead th button:hover, .dc-mx thead th button[aria-pressed="true"] { background: var(--surface-2); color: var(--text); }
+.dc-mx thead th em { font-style: normal; font-size: 11px; color: var(--danger); }
+.dc-mx th:first-child, .dc-mx td:first-child { position: sticky; left: 0; z-index: 1; text-align: left; padding-left: 12px; min-width: 190px; max-width: 260px; }
+.dc-mx thead th:first-child { z-index: 3; }
+.dc-mx td:first-child button { all: unset; cursor: pointer; font-weight: 600; color: var(--text); display: block; overflow: hidden; text-overflow: ellipsis; }
+.dc-mx td:first-child button:hover { text-decoration: underline; }
+.dc-mx td:first-child small { display: block; font-size: 11px; color: var(--muted); font-weight: 400; }
+.dc-cel { all: unset; box-sizing: border-box; cursor: pointer; min-width: 30px; height: 26px; padding: 0 6px; border-radius: 7px; display: inline-flex; align-items: center; justify-content: center; gap: 3px; font-size: 12.5px; font-weight: 700; }
+.dc-cel:focus-visible { outline: 2px solid var(--primary); }
+.dc-cel--ok { color: var(--ok); background: var(--ok-bg); }
+.dc-cel--dispensado { color: var(--muted); background: var(--surface-2); }
+.dc-cel--falta { color: var(--warn); background: var(--warn-bg); }
+.dc-cel--falta.dc-cel--grave, .dc-cel--validade.dc-cel--grave { color: var(--danger); background: var(--danger-bg); }
+.dc-cel--validade { color: var(--warn); background: var(--warn-bg); }
+.dc-cel--na { color: var(--subtle, var(--muted)); font-weight: 400; }
+.dc-cel small { font-size: 10px; font-weight: 600; opacity: .8; }
+.dc-legenda { display: flex; flex-wrap: wrap; gap: 12px; font-size: 12px; color: var(--muted); }
+.dc-legenda span { display: inline-flex; align-items: center; gap: 5px; }
+
+/* Lista de arquivos (gaveta e documentos da expedição) */
+.dc-arqs { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.dc-arqs li { display: flex; align-items: center; gap: 8px; font-size: 13px; padding: 6px 8px; border-radius: 8px; background: var(--surface-2); }
+.dc-arqs li > span:first-child { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); }
+.dc-arqs button { all: unset; cursor: pointer; font-size: 12.5px; font-weight: 600; color: var(--primary); }
+.dc-grupo { display: flex; flex-direction: column; gap: 6px; }
+.dc-grupo h4 { margin: 0; font-size: 12px; font-weight: 700; color: var(--muted); }
+.dc-estado { border-radius: 10px; padding: 10px 12px; font-size: 13px; }

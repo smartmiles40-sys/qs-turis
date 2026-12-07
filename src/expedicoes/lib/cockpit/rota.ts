@@ -13,11 +13,13 @@
 // Lógica PURA (sem alias "@/") pra rodar no node:test.
 // -----------------------------------------------------------------------------
 
-export type AbaCockpit = "geral" | "passageiros" | "logistica" | "checklist" | "financeiro" | "arquivos" | "portal";
+export type AbaCockpit = "geral" | "passageiros" | "documentos" | "logistica" | "checklist" | "financeiro" | "arquivos" | "portal";
 
 export const ABAS_COCKPIT: readonly { id: AbaCockpit; rotulo: string }[] = [
   { id: "geral", rotulo: "Visão geral" },
   { id: "passageiros", rotulo: "Passageiros" },
+  // 07/12 (Bruno): lugar fácil pra cadastrar documentos + controle (passageiros × documentos exigidos).
+  { id: "documentos", rotulo: "Documentos" },
   { id: "logistica", rotulo: "Logística" },
   // 30/10 (Bruno): o checklist virou aba própria, entre Logística e Financeiro (saiu de dentro da Logística).
   { id: "checklist", rotulo: "Checklist" },
@@ -48,7 +50,10 @@ export const REDIRECT_ABA: Readonly<Record<string, { aba: AbaCockpit; secao?: Se
   grupos: { aba: "logistica", secao: "divisoes" },
   divisoes: { aba: "logistica", secao: "divisoes" },
   logistica: { aba: "logistica" },
-  documentos: { aba: "arquivos", secao: "drive" },
+  // 07/12: "documentos" era o Drive do app antigo; agora é a aba Documentos (cadastro + controle),
+  // que tem os arquivos por passageiro e do grupo — o Drive completo segue em Arquivos.
+  documentos: { aba: "documentos" },
+  docs: { aba: "documentos" },
   links: { aba: "arquivos", secao: "links" },
   arquivos: { aba: "arquivos" },
   portal: { aba: "portal" },
