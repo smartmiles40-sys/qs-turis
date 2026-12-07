@@ -312,10 +312,51 @@ export function qs(obj, prefixo = '') {
   return partes.filter(Boolean).join('&');
 }
 
-/** Quem vê o funil: admin vê tudo; os outros pelo setor (mesma regra do kb_ve_funil). */
+/**
+ * Quem vê o funil: admin vê tudo; os outros pelo setor (mesma regra do kb_ve_funil).
+ * Funil descontinuado (0503) some pra quem não é admin.
+ */
 export function veFunil(usuario, funil) {
   if (!usuario || !usuario.is_active) return false;
   if (usuario.role === 'admin') return true;
-  const meus = new Set(usuario.setores || []);
-  return (funil?.setores || []).some((s) => meus.has(s));
+  if (funil?.descontinuado) return false;
+  return temSetor(usuario, funil?.setores);
+}
+
+/**
+ * Setores "efetivos" no Kanban (igual ao kb_meus_setores do banco, 0503): papel
+ * 'marketing' conta SÓ como marketing — o QS sempre põe 'comercial' nesse papel,
+ * mas o Bruno quer que o Marketing veja só o funil de Marketing.
+ */
+export function setoresEfetivos(usuario) {
+  if (usuario?.role === 'marketing') return ['marketing'];
+  return usuario?.setores || [];
+}
+
+/** Um setor efetivo da pessoa está na lista? */
+function temSetor(usuario, lista) {
+  const meus = new Set(setoresEfetivos(usuario));
+  return (lista || []).some((s) => meus.has(s));
+}
+
+/**
+ * Pode criar/renomear/recolorir/reordenar/apagar colunas do funil (0503):
+ * admin, ou um setor da pessoa está em estrutura_setores. Mesma regra do
+ * kb_pode_estruturar do banco. Funil descontinuado ou inativo: ninguém mexe.
+ */
+export function podeEstruturar(usuario, funil) {
+  if (!usuario || !usuario.is_active || !funil) return false;
+  if (funil.ativo === false || funil.descontinuado) return false;
+  if (usuario.role === 'admin') return true;
+  return temSetor(usuario, funil.estrutura_setores);
+}
+
+/**
+ * Pode criar funil novo do grupo (ex.: 'expedicoes'): admin, ou estrutura
+ * algum funil vivo do mesmo grupo. `funisDoGrupo` = linhas de kb_funis do grupo.
+ */
+export function podeCriarFunil(usuario, funisDoGrupo) {
+  if (!usuario || !usuario.is_active) return false;
+  if (usuario.role === 'admin') return true;
+  return (funisDoGrupo || []).some((f) => f.ativo !== false && !f.descontinuado && temSetor(usuario, f.estrutura_setores));
 }

@@ -218,3 +218,26 @@ test("título do cartão: o do Bitrix, senão 'Negociação #id'", () => {
   assert.equal(tituloDoCartao({ titulo: "  ", bitrix_deal_id: 98007 }), "Negociação #98007");
   assert.equal(tituloDoCartao({ titulo: "", bitrix_deal_id: null }), "Negócio sem título");
 });
+
+// ── 0503: funis por setor, descontinuados, novo funil de expedição ──────────
+import { colunasDoTexto, funilInicial, funisDoQuadro, proximoNomeDeFunil } from "../../src/kanban/logica.ts";
+
+test("funil inicial do setor: o exclusivo do setor antes do compartilhado; descontinuado nunca", () => {
+  const f = (id: string, setores: string[], ordem: number, descontinuado = false) => ({ id, setores, ordem, descontinuado });
+  const funis = [
+    f("bx-25", ["comercial"], 1), f("bx-41", ["operacional"], 6), f("bx-15", ["operacional"], 7), f("bx-29", ["operacional"], 8),
+    f("bx-39", ["comercial", "relacionamento", "operacional", "financeiro", "marketing"], 10), f("bx-21", ["marketing"], 11),
+    f("bx-45", ["comercial"], 0, true),
+  ];
+  assert.equal(funilInicial(funis, "operacional")!.id, "bx-41");
+  assert.equal(funilInicial(funis, "marketing")!.id, "bx-21", "não abre no Vendas Realizadas");
+  assert.equal(funilInicial(funis, "financeiro")!.id, "bx-39");
+  assert.equal(funilInicial(funis, "comercial")!.id, "bx-25", "B2B descontinuado não conta");
+  assert.equal(funilInicial(funis, null)!.id, "bx-25");
+  assert.deepEqual(funisDoQuadro(funis).map((x) => x.id).includes("bx-45"), false);
+});
+
+test("novo funil de expedição: nome sugerido e colunas uma por linha", () => {
+  assert.equal(proximoNomeDeFunil(["Expedições Se tu for eu vou", "Expedições 2027", "Expedições 2028"]), "Expedições 2029");
+  assert.deepEqual(colunasDoTexto("Islândia / Fev\r\n\n  Japão   / Abr \nislândia / fev\n"), ["Islândia / Fev", "Japão / Abr"]);
+});

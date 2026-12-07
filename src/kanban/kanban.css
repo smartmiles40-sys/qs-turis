@@ -45,6 +45,28 @@
 .kb-col__vazia { padding: 18px 8px; text-align: center; font-size: 12px; color: var(--muted); }
 .kb-col__mais { height: 30px; border: 0; background: transparent; color: var(--primary); font: 600 12px var(--font-sans); cursor: pointer; }
 
+/* ── Estrutura (0503): menu "⋯" da coluna, coluna fantasma, cores ──── */
+.kb-col__cab { position: relative; display: flex; align-items: center; gap: 4px; }
+.kb-col__cab .kb-faixa { flex: 1; min-width: 0; }
+.kb-colmenu { position: relative; flex: 0 0 auto; }
+.kb-colmenu__bt { width: 28px; height: 28px; border-radius: 8px; border: 1px solid var(--border); background: var(--surface); color: var(--muted); font: 700 14px var(--font-sans); cursor: pointer; line-height: 1; }
+.kb-colmenu__bt:hover, .kb-colmenu__bt[aria-expanded="true"] { color: var(--text); background: var(--surface-2); }
+.kb-colmenu__pop { position: absolute; right: 0; top: 32px; z-index: 30; width: 240px; display: flex; flex-direction: column; gap: 2px; padding: 8px;
+  background: var(--surface); border: 1px solid var(--border-strong); border-radius: 12px; box-shadow: 0 12px 32px rgba(0,0,0,.18); }
+.kb-colmenu__pop > button { text-align: left; height: 32px; padding: 0 10px; border: 0; border-radius: 8px; background: transparent; color: var(--text); font: 500 13px var(--font-sans); cursor: pointer; }
+.kb-colmenu__pop > button:hover:not(:disabled) { background: var(--surface-2); }
+.kb-colmenu__pop > button:disabled { color: var(--subtle); cursor: default; }
+.kb-colmenu__perigo:not(:disabled) { color: var(--danger) !important; }
+.kb-colmenu__dica { margin: 4px 2px 0; font-size: 11px; color: var(--muted); line-height: 1.35; }
+.kb-col--fantasma { align-items: center; justify-content: center; border: 2px dashed var(--border-strong); background: transparent; color: var(--muted);
+  font: 600 13px var(--font-sans); cursor: pointer; max-height: 120px; }
+.kb-col--fantasma:hover { color: var(--text); background: var(--surface); }
+.kb-col--fantasma-aberta { cursor: default; max-height: none; align-items: stretch; justify-content: flex-start; padding: 10px; background: var(--surface); }
+.kb-cores { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.kb-cor { width: 22px; height: 22px; border-radius: 50%; border: 2px solid transparent; cursor: pointer; padding: 0; }
+.kb-cor[aria-checked="true"] { border-color: var(--text); }
+.kb-cor--livre { background: none; border: 1px solid var(--border-strong); }
+
 /* ── Cartão ───────────────────────────────────────────────────────────── */
 .kb-cartao {
   display: flex; flex-direction: column; gap: 6px; text-align: left; padding: 10px 12px; border-radius: 10px; cursor: grab;

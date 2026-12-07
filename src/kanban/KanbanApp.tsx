@@ -21,11 +21,12 @@ import { paramsDoHash } from "@/lib/hashQuery";
 import Ficha from "./Ficha";
 import Configurar from "./Configurar";
 import { CartaoKb, Coluna, NegocioRapido, Zonas, type EstadoColuna } from "./Quadro";
+import { MenuColuna, NovaColuna, NovoFunil } from "./Estrutura";
 import {
-  KanbanSemTabelas, carregarColuna, criarNegocio, ehDemo, extrasDosLeads, listarCampos, listarEtapas, listarFunis,
-  listarUsuarios, moverCartao, type NovoNegocio,
+  KanbanSemTabelas, apagarEtapa, carregarColuna, criarEtapa, criarFunil, criarNegocio, editarEtapa, ehDemo, extrasDosLeads,
+  listarCampos, listarEtapas, listarFunis, listarUsuarios, moverCartao, podeCriarFunil, podeEstruturar, type NovoNegocio,
 } from "./api";
-import { camposDoFunil, corDaEtapa, separarEtapas, tituloDoCartao } from "./logica";
+import { camposDoFunil, corDaEtapa, funilInicial, funisDoQuadro, proximoNomeDeFunil, separarEtapas, tituloDoCartao } from "./logica";
 import { origemValida, setorDaOrigem, voltarDoKanban, type OrigemKanban } from "./entrada";
 import type { ExtrasDoLead, FiltrosQuadro, KbCampo, KbCartao, KbEtapa, KbFunil, UsuarioQs } from "./tipos";
 import "./kanban.css";
@@ -51,6 +52,11 @@ function gravarRota(funilId: string | null, origem: OrigemKanban | null, cartao:
   const h = `#kanban${funilId ? `/${encodeURIComponent(funilId)}` : ""}${qs ? `?${qs}` : ""}`;
   if (h !== window.location.hash) history.replaceState(history.state, "", window.location.pathname + window.location.search + h);
 }
+
+/** Grupo de funis que o Operacional pode criar pelo QS (0503). */
+const GRUPO_EXPEDICOES = "expedicoes";
+/** Valor especial do seletor de funil que abre o modal "Novo funil de expedições". */
+const OPCAO_NOVO_FUNIL = "__novo_funil_expedicoes";
 
 const FILTROS_INICIAIS: FiltrosQuadro = { busca: "", responsavelId: null, situacao: "abertos", criadoDias: null };
 
@@ -80,6 +86,10 @@ export default function KanbanApp({ usuario }: { usuario: UsuarioKanban }) {
   const [aviso, setAviso] = useState<{ tom: "erro" | "ok"; texto: string } | null>(null);
   const [versao, setVersao] = useState(0); // sobe pra recarregar o quadro
   const [agora, setAgora] = useState(() => new Date());
+  // Estrutura (0503): pode mexer nas colunas deste funil? (1 pergunta por funil, guardada)
+  const [podeEstr, setPodeEstr] = useState<Record<string, boolean>>({});
+  const [podeCriarExp, setPodeCriarExp] = useState(false);
+  const [novoFunilAberto, setNovoFunilAberto] = useState(false);
   const geracao = useRef(0); // ignora resposta atrasada de um filtro/funil antigo
   const pedidosExtras = useRef(new Set<string>());
 
@@ -93,25 +103,39 @@ export default function KanbanApp({ usuario }: { usuario: UsuarioKanban }) {
     return () => clearTimeout(t);
   }, [buscaDigitada]);
 
+  // texto (não a lista) pra dependência não mudar a cada render do pai.
+  // Papel marketing conta só como marketing (mesma regra do kb_meus_setores, 0503).
+  const setorDoUsuario = usuario.role === "marketing" ? "marketing" : usuario.setores?.[0] ?? null;
   // ── Funis (e o funil inicial: o da rota, senão o 1º do setor de quem abriu) ─
   const carregarFunis = useCallback(async () => {
     setErroGeral(null);
     try {
       const f = await listarFunis();
       setFunis(f);
+      // O quadro nunca abre funil descontinuado (o admin vê esses só no Configurar).
+      const q = funisDoQuadro(f);
       setFunilId((atual) => {
-        if (atual && f.some((x) => x.id === atual)) return atual;
+        if (atual && q.some((x) => x.id === atual)) return atual;
         const daRota = lerRota().funilId;
-        if (daRota && f.some((x) => x.id === daRota)) return daRota;
-        const setor = setorDaOrigem(origem);
-        return (setor && f.find((x) => x.setores?.includes(setor))?.id) || f[0]?.id || null;
+        if (daRota && q.some((x) => x.id === daRota)) return daRota;
+        // 1º funil do setor de quem abriu (os SÓ do setor antes dos compartilhados)
+        // (se a área de onde veio não tem funil pra pessoa — ex.: Marketing abrindo
+        //  pelo menu do Comercial — usa o setor efetivo dela)
+        const daOrigem = setorDaOrigem(origem);
+        const setor = daOrigem && q.some((x) => x.setores?.includes(daOrigem)) ? daOrigem : setorDoUsuario ?? daOrigem;
+        return funilInicial(q, setor)?.id ?? null;
       });
     } catch (e) {
       setFunis([]);
       setErroGeral(e instanceof KanbanSemTabelas ? "sem-tabelas" : e instanceof Error ? e.message : "Não consegui abrir o Kanban.");
     }
-  }, [origem]);
+  }, [origem, setorDoUsuario]);
   useEffect(() => { void carregarFunis(); void listarUsuarios().then(setUsuarios); }, [carregarFunis]);
+  useEffect(() => { void podeCriarFunil(GRUPO_EXPEDICOES).then(setPodeCriarExp); }, []);
+  useEffect(() => {
+    if (!funilId || funilId in podeEstr) return;
+    void podeEstruturar(funilId).then((v) => setPodeEstr((m) => ({ ...m, [funilId]: v })));
+  }, [funilId, podeEstr]);
 
   // Outro #kanban/<funil> colado no endereço com a tela aberta: troca de funil.
   useEffect(() => {
@@ -252,18 +276,71 @@ export default function KanbanApp({ usuario }: { usuario: UsuarioKanban }) {
     else setVersao((v) => v + 1);
   }
 
+  // ── Estrutura: colunas e funis novos (0503) ────────────────────────────────
+  const estruturar = !!(funilId && podeEstr[funilId]);
+  const filtrosAtivos = !!(filtros.responsavelId || filtros.criadoDias || filtros.busca);
+
+  /** Por que esta coluna não pode ser apagada agora (null = pode). */
+  function motivoNaoApaga(etapaId: string): string | null {
+    const col = colunas[etapaId];
+    if (separadas.abertas.length <= 1) return "O funil precisa de pelo menos uma coluna aberta.";
+    if (filtrosAtivos) return "Limpe os filtros pra conferir se a coluna está vazia.";
+    if (!col || col.carregando || col.total == null) return "Conferindo se a coluna está vazia…";
+    if (col.total > 0) return `Só dá pra apagar coluna vazia: esta tem ${col.total} negócio(s). Mova todos antes.`;
+    return null;
+  }
+
+  async function aposMudarEstrutura(texto: string) {
+    setAviso({ tom: "ok", texto });
+    setVersao((v) => v + 1);
+  }
+
+  async function novaColuna(nome: string, cor: string, depoisDe: string | null) {
+    if (!funilId) return;
+    await criarEtapa(funilId, nome, cor, depoisDe);
+    await aposMudarEstrutura(`Coluna “${nome}” criada (no Bitrix também).`);
+  }
+
+  async function mudarColuna(e: KbEtapa, m: { nome?: string; cor?: string; ordem?: "esquerda" | "direita" }) {
+    await editarEtapa(e.id, m);
+    await aposMudarEstrutura(m.ordem ? `Coluna “${e.nome}” mudou de lugar.` : `Coluna “${m.nome ?? e.nome}” salva (no Bitrix também).`);
+  }
+
+  async function tirarColuna(e: KbEtapa) {
+    await apagarEtapa(e.id);
+    await aposMudarEstrutura(`Coluna “${e.nome}” apagada (no Bitrix também).`);
+  }
+
+  async function novoFunil(nome: string, colunasNovas: string[]) {
+    const r = await criarFunil(nome, GRUPO_EXPEDICOES, colunasNovas);
+    setNovoFunilAberto(false);
+    await carregarFunis();
+    setFunilId(r.funil_id);
+    setVista("quadro");
+    setAviso({ tom: "ok", texto: `Funil “${nome}” criado (no Bitrix também).` });
+  }
+
   const fecharFicha = useCallback(() => setFicha(null), []);
-  const funil = funis?.find((f) => f.id === funilId) ?? null;
+  const funisQuadro = useMemo(() => funisDoQuadro(funis ?? []), [funis]);
+  const funil = funisQuadro.find((f) => f.id === funilId) ?? null;
+  const nomeSugerido = useMemo(
+    () => proximoNomeDeFunil((funis ?? []).filter((f) => f.grupo === GRUPO_EXPEDICOES).map((f) => f.nome)),
+    [funis],
+  );
 
   // ── Tela ───────────────────────────────────────────────────────────────────
   const topo = (
     <header className="kb-topo">
       <Btn variant="ghost" onClick={() => voltarDoKanban(origem)} title="Voltar pra área">← Voltar</Btn>
       <h1>Negócios</h1>
-      {funis && funis.length > 0 && (
+      {funisQuadro.length > 0 && (
         <select className="kb-sel kb-sel--funil" value={funilId ?? ""} aria-label="Funil"
-          onChange={(e) => { setFunilId(e.target.value); setVista("quadro"); }}>
-          {funis.map((f) => <option key={f.id} value={f.id}>{f.nome}</option>)}
+          onChange={(e) => {
+            if (e.target.value === OPCAO_NOVO_FUNIL) { setNovoFunilAberto(true); return; }
+            setFunilId(e.target.value); setVista("quadro");
+          }}>
+          {funisQuadro.map((f) => <option key={f.id} value={f.id}>{f.nome}</option>)}
+          {podeCriarExp && <option value={OPCAO_NOVO_FUNIL}>+ Novo funil de expedições</option>}
         </select>
       )}
       {vista === "quadro" && funil && (
@@ -285,7 +362,14 @@ export default function KanbanApp({ usuario }: { usuario: UsuarioKanban }) {
       <div className="kb-app">
         {topo}
         <Configurar funis={funis ?? []} funilInicial={funilId} onVoltar={() => setVista("quadro")}
-          onMudou={() => { setVersao((v) => v + 1); void carregarFunis(); }} />
+          onMudou={() => {
+            setVersao((v) => v + 1); void carregarFunis();
+            // quem estrutura pode ter mudado: pergunta de novo ao banco
+            setPodeEstr({}); void podeCriarFunil(GRUPO_EXPEDICOES).then(setPodeCriarExp);
+          }} />
+        {novoFunilAberto && (
+          <NovoFunil nomeSugerido={nomeSugerido} onCriar={novoFunil} onCancelar={() => setNovoFunilAberto(false)} />
+        )}
       </div>
     );
   }
@@ -293,7 +377,7 @@ export default function KanbanApp({ usuario }: { usuario: UsuarioKanban }) {
   let corpo;
   if (funis === null) {
     corpo = <div className="kb-vazio"><span style={{ color: "var(--muted)" }}>Carregando o Kanban…</span></div>;
-  } else if (erroGeral === "sem-tabelas" || (!erroGeral && funis.length === 0)) {
+  } else if (erroGeral === "sem-tabelas" || (!erroGeral && funisQuadro.length === 0)) {
     corpo = (
       <div className="kb-vazio">
         <EmptyState title="Kanban ainda não sincronizado"
@@ -343,6 +427,11 @@ export default function KanbanApp({ usuario }: { usuario: UsuarioKanban }) {
             <Coluna key={e.id} etapa={e} estado={colunas[e.id]} alvo={!!arrastando && alvo === e.id && arrastando.etapa_id !== e.id}
               arrastandoAlgo={!!arrastando} onEntrar={() => setAlvo(e.id)} onSoltar={() => soltarEm(e.id)}
               onMais={() => void carregarMais(e.id)} onNovo={() => setNovoNa(novoNa === e.id ? null : e.id)}
+              menu={estruturar ? (
+                <MenuColuna etapa={e} primeira={separadas.abertas[0]?.id === e.id} ultima={separadas.abertas.at(-1)?.id === e.id}
+                  motivoNaoApaga={e.semantica === "aberta" ? motivoNaoApaga(e.id) : null}
+                  onEditar={(m) => mudarColuna(e, m)} onApagar={() => tirarColuna(e)} />
+              ) : null}
               novoAberto={novoNa === e.id && funilId ? (
                 <NegocioRapido compacto funilId={funilId} etapaId={e.id} responsavelId={usuario.id} onCriar={criar} onCancelar={() => setNovoNa(null)} />
               ) : null}>
@@ -355,6 +444,7 @@ export default function KanbanApp({ usuario }: { usuario: UsuarioKanban }) {
               ))}
             </Coluna>
           ))}
+          {estruturar && <NovaColuna key={`nova-${funilId}-${versao}`} abertas={separadas.abertas} onCriar={novaColuna} />}
           {/* espaço pra última coluna não ficar colada na borda */}
           <div style={{ flex: "0 0 8px" }} />
         </div>
@@ -370,6 +460,9 @@ export default function KanbanApp({ usuario }: { usuario: UsuarioKanban }) {
       {novoNa === "topo" && funilId && separadas.abertas.length > 0 && (
         <NegocioRapido funilId={funilId} etapaId={separadas.abertas[0].id} etapas={separadas.abertas} responsavelId={usuario.id}
           onCriar={criar} onCancelar={() => setNovoNa(null)} />
+      )}
+      {novoFunilAberto && (
+        <NovoFunil nomeSugerido={nomeSugerido} onCriar={novoFunil} onCancelar={() => setNovoFunilAberto(false)} />
       )}
       {ficha && (
         <Ficha key={ficha.id} cartaoId={ficha.id} usuarios={usuarios} focarComentario={ficha.focar} onFechar={fecharFicha}

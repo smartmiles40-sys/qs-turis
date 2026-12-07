@@ -225,3 +225,43 @@ export async function atualizarCampo(id: string, patch: Partial<CampoNovo>) {
   const { error } = await supabase.from("kb_campos").update(patch).eq("id", id);
   if (error) falhou(error);
 }
+
+// ── Estrutura dos funis (0503): colunas e funis novos ────────────────────────
+/**
+ * A pessoa pode criar/renomear/mover/apagar colunas deste funil? (rpc do banco,
+ * mesma regra que o servidor confere). Sem a migration 0503: false, sem erro.
+ */
+export async function podeEstruturar(funilId: string): Promise<boolean> {
+  if (import.meta.env.DEV && ehDemo()) return true;
+  const { data, error } = await supabase.rpc("kb_pode_estruturar", { p_funil: funilId });
+  return !error && data === true;
+}
+
+/** Pode criar funil novo do grupo (ex.: 'expedicoes')? */
+export async function podeCriarFunil(grupo: string): Promise<boolean> {
+  if (import.meta.env.DEV && ehDemo()) return true;
+  const { data, error } = await supabase.rpc("kb_pode_criar_funil", { p_grupo: grupo });
+  return !error && data === true;
+}
+
+/** Cria o funil no Bitrix (com as colunas pedidas) e no QS. */
+export const criarFunil = (nome: string, grupo: string, colunas: string[]) =>
+  chamar<{ funil_id: string; bitrix_category_id: number; etapas: number }>("criar-funil", { nome, grupo, colunas });
+
+/** Coluna nova (no Bitrix também). `depois_de` = id da coluna à esquerda; vazio = no fim. */
+export const criarEtapa = (funil_id: string, nome: string, cor?: string | null, depois_de?: string | null) =>
+  chamar<{ funil_id: string; etapa_id: string }>("criar-etapa", { funil_id, nome, ...(cor ? { cor } : {}), ...(depois_de ? { depois_de } : {}) });
+
+/** Renomeia, recolore ou move uma coluna uma casa (← / →). */
+export const editarEtapa = (etapa_id: string, mudanca: { nome?: string; cor?: string; ordem?: "esquerda" | "direita" }) =>
+  chamar<{ funil_id: string; etapa_id: string }>("editar-etapa", { etapa_id, ...mudanca });
+
+/** Apaga uma coluna VAZIA (o servidor confere no QS e no Bitrix). */
+export const apagarEtapa = (etapa_id: string) => chamar<{ funil_id: string; etapa_id: string }>("apagar-etapa", { etapa_id });
+
+/** Configuração do funil que só o admin muda (grava direto; a RLS só deixa admin). */
+export async function salvarConfigDoFunil(funilId: string, patch: { descontinuado?: boolean; grupo?: string | null; estrutura_setores?: string[] }) {
+  if (import.meta.env.DEV && ehDemo()) return (await demo()).demoConfigFunil(funilId, patch);
+  const { error } = await supabase.from("kb_funis").update(patch).eq("id", funilId);
+  if (error) falhou(error);
+}

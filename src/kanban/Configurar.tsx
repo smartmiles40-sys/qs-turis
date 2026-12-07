@@ -2,7 +2,8 @@
 // -----------------------------------------------------------------------------
 // "Configurar Kanban" (só admin). Igual às configurações de funil do Bitrix:
 //   1. a importação do Bitrix (status + "Sincronizar agora");
-//   2. por funil, quais setores enxergam o funil;
+//   2. por funil, quais setores enxergam o funil; e (0503) se está descontinuado,
+//      o grupo (ex.: 'expedicoes') e quais setores mexem nas colunas;
 //   3. os CAMPOS: criar campo do QS, editar, reordenar, desativar e trazer campo
 //      do Bitrix (UF_CRM_*) pra ficha.
 // Grava direto no banco (kb_funis / kb_campos) — a RLS só deixa admin.
@@ -10,7 +11,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Btn } from "@/components/ui";
 import {
-  atualizarCampo, camposDoBitrix, criarCampo, listarCampos, salvarSetoresDoFunil, sincronizarAgora, statusDaSync,
+  atualizarCampo, camposDoBitrix, criarCampo, listarCampos, salvarConfigDoFunil, salvarSetoresDoFunil, sincronizarAgora, statusDaSync,
   type CampoNovo,
 } from "./api";
 import { chaveDoRotulo, formatarDataHora, ordenarCampos } from "./logica";
@@ -48,10 +49,11 @@ export default function Configurar({ funis, funilInicial, onVoltar, onMudou }: {
               <h2>Funil</h2>
               <p className="kb-dica">Escolha o funil pra configurar quem vê e quais campos aparecem.</p>
               <select className="kb-sel kb-sel--funil" value={funilId} onChange={(e) => setFunilId(e.target.value)} aria-label="Funil">
-                {funis.map((f) => <option key={f.id} value={f.id}>{f.nome}</option>)}
+                {funis.map((f) => <option key={f.id} value={f.id}>{f.nome}{f.descontinuado ? " (descontinuado)" : ""}</option>)}
               </select>
             </section>
             {funil && <SetoresDoFunil key={funil.id} funil={funil} onMudou={onMudou} />}
+            {funil && <AjustesDoFunil key={`a-${funil.id}`} funil={funil} onMudou={onMudou} />}
             {funil && <CamposDoFunil key={`c-${funil.id}`} funil={funil} onMudou={onMudou} />}
           </>
         ) : (
@@ -147,6 +149,54 @@ function SetoresDoFunil({ funil, onMudou }: { funil: KbFunil; onMudou: () => voi
           </label>
         ))}
         <Btn size="sm" variant="primary" onClick={() => void salvar()} disabled={!mudou || salvando}>{salvando ? "Salvando…" : "Salvar setores"}</Btn>
+        {msg && <span style={{ fontSize: 12, color: "var(--muted)" }}>{msg}</span>}
+      </div>
+    </section>
+  );
+}
+
+// ── 2b. Descontinuado, grupo e quem mexe nas colunas (0503) ─────────────────
+function AjustesDoFunil({ funil, onMudou }: { funil: KbFunil; onMudou: () => void }) {
+  const [descontinuado, setDescontinuado] = useState(!!funil.descontinuado);
+  const [grupo, setGrupo] = useState(funil.grupo ?? "");
+  const [estrutura, setEstrutura] = useState<string[]>(funil.estrutura_setores ?? []);
+  const [salvando, setSalvando] = useState(false);
+  const [msg, setMsg] = useState<string | null>(null);
+  const grupoLimpo = grupo.trim().toLowerCase();
+  const mudou = descontinuado !== !!funil.descontinuado || grupoLimpo !== (funil.grupo ?? "")
+    || [...estrutura].sort().join() !== [...(funil.estrutura_setores ?? [])].sort().join();
+
+  async function salvar() {
+    if (grupoLimpo && !/^[a-z0-9_]{2,40}$/.test(grupoLimpo)) { setMsg("Grupo: só letras minúsculas, números e _ (ex.: expedicoes)."); return; }
+    setSalvando(true); setMsg(null);
+    const patch = { descontinuado, grupo: grupoLimpo || null, estrutura_setores: estrutura };
+    try { await salvarConfigDoFunil(funil.id, patch); Object.assign(funil, patch); setMsg("Salvo."); onMudou(); }
+    catch (e) { setMsg(erroTxt(e)); }
+    finally { setSalvando(false); }
+  }
+  return (
+    <section className="kb-cfg__sec">
+      <h2>Ajustes de “{funil.nome}”</h2>
+      <p className="kb-dica">Descontinuado some do QS pra todo mundo (aqui continua aparecendo); no Bitrix nada muda e os negócios ficam guardados.</p>
+      <div className="kb-setores" style={{ marginBottom: 12 }}>
+        <label>
+          <input type="checkbox" role="switch" checked={descontinuado} onChange={(e) => setDescontinuado(e.target.checked)} />
+          <strong>Descontinuado</strong>
+        </label>
+        <label>Grupo
+          <input className="kb-in" style={{ width: 160 }} value={grupo} placeholder="ex.: expedicoes" onChange={(e) => setGrupo(e.target.value)} />
+        </label>
+      </div>
+      <p className="kb-dica">Setores que podem criar, renomear, mudar a cor, mover e apagar colunas deste funil (no Bitrix também) — e criar funis novos do mesmo grupo.</p>
+      <div className="kb-setores">
+        {SETORES.map((s) => (
+          <label key={s.id}>
+            <input type="checkbox" checked={estrutura.includes(s.id)}
+              onChange={(e) => setEstrutura((x) => (e.target.checked ? [...x, s.id] : x.filter((y) => y !== s.id)))} />
+            {s.nome}
+          </label>
+        ))}
+        <Btn size="sm" variant="primary" onClick={() => void salvar()} disabled={!mudou || salvando}>{salvando ? "Salvando…" : "Salvar ajustes"}</Btn>
         {msg && <span style={{ fontSize: 12, color: "var(--muted)" }}>{msg}</span>}
       </div>
     </section>

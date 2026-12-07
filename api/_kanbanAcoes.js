@@ -39,8 +39,10 @@ async function carregarCartao(id) {
   if (!UUID_RE.test(String(id || ''))) return null;
   return (await rest(`kb_cartoes?select=${COLS_CARTAO}&id=eq.${id}&limit=1`))?.[0] || null;
 }
-async function carregarFunil(id) {
-  return (await rest(`kb_funis?select=id,bitrix_category_id,nome,setores,ativo&id=eq.${encodeURIComponent(id)}&limit=1`))?.[0] || null;
+// select=* de propósito: traz descontinuado/grupo/estrutura_setores (0503) quando
+// existem, e não quebra se o código subir antes da migration.
+export async function carregarFunil(id) {
+  return (await rest(`kb_funis?select=*&id=eq.${encodeURIComponent(id)}&limit=1`))?.[0] || null;
 }
 async function carregarEtapa(id) {
   return (await rest(`kb_etapas?select=id,funil_id,nome,semantica,ativo&id=eq.${encodeURIComponent(id)}&limit=1`))?.[0] || null;
@@ -84,6 +86,7 @@ export async function mover(u, body) {
   if (destino.id === cartao.etapa_id) return ok({ cartao_id: cartao.id, etapa_id: destino.id, sem_mudanca: true });
   const funilDestino = destino.funil_id === cartao.funil_id ? base.funil : await carregarFunil(destino.funil_id);
   if (!veFunil(u, funilDestino)) return falha(403, 'Você não tem acesso ao funil de destino.');
+  if (funilDestino?.descontinuado) return falha(400, 'Esse funil foi descontinuado no QS.');
 
   // Bitrix primeiro (crm.item.update com categoryId+stageId, relê e confere).
   try {
@@ -251,6 +254,7 @@ export async function criar(u, body) {
   const funil = await carregarFunil(String(body.funil_id || ''));
   if (!funil || !funil.ativo) return falha(400, 'Funil não encontrado.');
   if (!veFunil(u, funil)) return falha(403, 'Você não tem acesso a este funil.');
+  if (funil.descontinuado) return falha(400, 'Esse funil foi descontinuado no QS.');
   const etapa = await carregarEtapa(String(body.etapa_id || ''));
   if (!etapa || etapa.funil_id !== funil.id) return falha(400, 'A coluna não é deste funil.');
   const titulo = String(body.titulo || '').trim();

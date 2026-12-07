@@ -11,6 +11,11 @@
 //   puxar-historico  { cartao_id }                 → traz colunas + comentários do Bitrix desse cartão
 //   campos-bitrix    { funil_id? }   (admin)       → UF_CRM_* do Bitrix pra tela de config
 //   sincronizar      { funil_id? }   (admin)       → roda a sincronização agora
+//   (0503 — estrutura; quem pode: kb_pode_estruturar / kb_pode_criar_funil)
+//   criar-funil      { nome, grupo:'expedicoes', colunas?: string[] } → crm.category.add + colunas
+//   criar-etapa      { funil_id, nome, cor?, depois_de? }             → crm.status.add
+//   editar-etapa     { etapa_id, nome?, cor?, ordem?: 'esquerda'|'direita' } → crm.status.update
+//   apagar-etapa     { etapa_id }  (só coluna vazia no QS E no Bitrix) → crm.status.delete
 // GET:
 //   ?acao=cron   (Vercel Cron, Bearer CRON_SECRET, a cada 2 min) → api/_kanbanSync.js
 //   ?acao=status (Bearer jwt de admin)                          → progresso da importação
@@ -25,6 +30,7 @@ import { getSupabaseUserId } from './_wa.js';
 import { comSentry } from './_sentry.js';
 import { rodarSync, statusSync } from './_kanbanSync.js';
 import { UUID_RE, mover, comentar, campo, criar, camposBitrix, puxarHistorico } from './_kanbanAcoes.js';
+import { criarFunil, criarEtapa, editarEtapa, apagarEtapa } from './_kanbanEstrutura.js';
 
 const PRAZO_CRON_MS = 45_000;   // maxDuration 60 no vercel.json; sobra folga pra gravar o estado
 
@@ -47,6 +53,10 @@ export async function rotear(acao, u, body) {
     case 'campo': return campo(u, body);
     case 'criar': return criar(u, body);
     case 'puxar-historico': return puxarHistorico(u, body);
+    case 'criar-funil': return criarFunil(u, body);
+    case 'criar-etapa': return criarEtapa(u, body);
+    case 'editar-etapa': return editarEtapa(u, body);
+    case 'apagar-etapa': return apagarEtapa(u, body);
     case 'campos-bitrix':
       if (!ehAdmin) return { status: 403, body: { ok: false, erro: 'Só o admin configura os campos.' } };
       return camposBitrix();

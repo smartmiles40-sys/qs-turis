@@ -169,10 +169,49 @@ export async function demoApi(acao: string, corpo: Record<string, unknown>): Pro
     ];
     return { ok: true, campos: lista };
   }
+  // Estrutura (0503): na demonstração só mexe na memória da aba.
+  if (acao === "criar-etapa") {
+    const fid = String(corpo.funil_id);
+    const doFunil = etapas.filter((e) => e.funil_id === fid && e.semantica === "aberta").sort((a, b) => a.ordem - b.ordem);
+    const i = corpo.depois_de ? doFunil.findIndex((e) => e.id === corpo.depois_de) : doFunil.length - 1;
+    const antes = doFunil[i]?.ordem ?? 0;
+    const depois = doFunil[i + 1]?.ordem ?? antes + 10;
+    const id = `${fid.replace("bx-", "C")}:UC_${Math.random().toString(36).slice(2, 8).toUpperCase()}`;
+    etapas.push({ id, funil_id: fid, nome: String(corpo.nome), cor: (corpo.cor as string) || "#55d0e0", ordem: (antes + depois) / 2, semantica: "aberta", ativo: true });
+    return { ok: true, funil_id: fid, etapa_id: id };
+  }
+  if (acao === "editar-etapa") {
+    const e = etapas.find((x) => x.id === corpo.etapa_id);
+    if (!e) return Promise.reject(new Error("Coluna não encontrada."));
+    if (corpo.nome) e.nome = String(corpo.nome);
+    if (corpo.cor) e.cor = String(corpo.cor);
+    if (corpo.ordem) {
+      const lista = etapas.filter((x) => x.funil_id === e.funil_id && x.semantica === "aberta").sort((a, b) => a.ordem - b.ordem);
+      const j = lista.indexOf(e) + (corpo.ordem === "esquerda" ? -1 : 1);
+      if (j < 0 || j >= lista.length) return Promise.reject(new Error("Não dá pra mover pra lá."));
+      [e.ordem, lista[j].ordem] = [lista[j].ordem, e.ordem];
+    }
+    return { ok: true, funil_id: e.funil_id, etapa_id: e.id };
+  }
+  if (acao === "apagar-etapa") {
+    if (cartoes.some((x) => x.etapa_id === corpo.etapa_id)) return Promise.reject(new Error("Ainda tem negócio nesta coluna. Mova todos antes de apagar."));
+    const e = etapas.find((x) => x.id === corpo.etapa_id);
+    if (e) e.ativo = false;
+    return { ok: true };
+  }
+  if (acao === "criar-funil") {
+    n++;
+    const id = `bx-${900 + n}`;
+    const cols = (corpo.colunas as string[])?.length ? (corpo.colunas as string[]) : ["Expedições"];
+    funis.push({ id, bitrix_category_id: 900 + n, nome: String(corpo.nome), setores: ["operacional"], ordem: 50 + n, ativo: true, descontinuado: false, grupo: String(corpo.grupo), estrutura_setores: ["operacional"], sincronizado_em: haMin(0), criado_em: haMin(0) });
+    etapas.push(...et(id, `C${900 + n}:`, cols.map((c) => [c, "#39a8ef"] as [string, string])));
+    return { ok: true, funil_id: id };
+  }
   return { ok: true };
 }
 
 export const demoStatus = () => atraso({ ok: true, importacao: { feita: 1840, total: 2310, fase: "histórico" }, ultimo_sync: haMin(4) });
+export async function demoConfigFunil(funilId: string, patch: Partial<KbFunil>) { const f = funis.find((x) => x.id === funilId); if (f) Object.assign(f, patch); }
 export async function demoSetores(funilId: string, setores: string[]) { const f = funis.find((x) => x.id === funilId); if (f) f.setores = setores; }
 export async function demoCriarCampo(c: CampoNovo): Promise<KbCampo> {
   const novo: KbCampo = { ...c, id: `c-${Math.random().toString(36).slice(2, 8)}`, criado_em: new Date().toISOString() };

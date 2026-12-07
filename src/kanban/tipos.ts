@@ -18,6 +18,12 @@ export interface KbFunil {
   setores: string[];
   ordem: number;
   ativo: boolean;
+  /** Some do QS pra todo mundo (o admin ainda vê no Configurar). No Bitrix nada muda. (0503) */
+  descontinuado?: boolean;
+  /** Família do funil (ex.: 'expedicoes'): funil novo do mesmo grupo herda setores. (0503) */
+  grupo?: string | null;
+  /** Setores que podem criar/renomear/mover/apagar colunas e criar funis do mesmo grupo. (0503) */
+  estrutura_setores?: string[];
   sincronizado_em: string | null;
   criado_em: string;
 }

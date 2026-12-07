@@ -33,7 +33,7 @@ const IC_MAIL = ic(<><rect x="2" y="4" width="20" height="16" rx="2" /><path d="
 const IC_CHAT = ic(<path d="M21 12a8 8 0 0 1-11.6 7.1L4 21l1.9-5.4A8 8 0 1 1 21 12z" />);
 
 // ── Coluna ───────────────────────────────────────────────────────────────────
-export function Coluna({ etapa, estado, alvo, arrastandoAlgo, onEntrar, onSoltar, onMais, onNovo, novoAberto, children }: {
+export function Coluna({ etapa, estado, alvo, arrastandoAlgo, onEntrar, onSoltar, onMais, onNovo, novoAberto, menu, children }: {
   etapa: KbEtapa;
   estado: EstadoColuna | undefined;
   /** Um cartão está sendo arrastado por cima desta coluna. */
@@ -45,6 +45,8 @@ export function Coluna({ etapa, estado, alvo, arrastandoAlgo, onEntrar, onSoltar
   onNovo: () => void;
   /** O mini-form de "Negócio rápido" aberto nesta coluna (vai antes dos cartões). */
   novoAberto: ReactNode;
+  /** O "⋯" de renomear/cor/mover/apagar (só pra quem pode mexer nas colunas — 0503). */
+  menu?: ReactNode;
   children: ReactNode;
 }) {
   const cor = corDaEtapa(etapa);
@@ -57,9 +59,13 @@ export function Coluna({ etapa, estado, alvo, arrastandoAlgo, onEntrar, onSoltar
       onDragOver={(e: DragEvent) => { if (arrastandoAlgo) { e.preventDefault(); e.dataTransfer.dropEffect = "move"; } }}
       onDragEnter={(e: DragEvent) => { if (arrastandoAlgo) { e.preventDefault(); onEntrar(); } }}
       onDrop={(e: DragEvent) => { e.preventDefault(); onSoltar(); }}>
-      <div className="kb-faixa" style={{ background: cor, color: corDoTextoSobre(cor) }}>
-        <span className="kb-faixa__nome" title={etapa.nome}>{etapa.nome}</span>
-        <span className="kb-faixa__n">{total ?? (estado?.carregando ? "…" : cartoes.length)}</span>
+      {/* cabeçalho fora da faixa recortada (clip-path), senão o menu "⋯" ficaria cortado */}
+      <div className="kb-col__cab">
+        <div className="kb-faixa" style={{ background: cor, color: corDoTextoSobre(cor) }}>
+          <span className="kb-faixa__nome" title={etapa.nome}>{etapa.nome}</span>
+          <span className="kb-faixa__n">{total ?? (estado?.carregando ? "…" : cartoes.length)}</span>
+        </div>
+        {menu}
       </div>
       {/* Soma em R$: soma o que já carregou; com mais cartões pra baixo vira "≥" */}
       <div className="kb-col__soma" title={temMais ? "Soma dos cartões carregados — a coluna tem mais" : "Soma da coluna"}>

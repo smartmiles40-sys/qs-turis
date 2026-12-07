@@ -8,7 +8,7 @@
 // em outro fuso. Por isso as funções recebem o fuso (padrão America/Sao_Paulo).
 // -----------------------------------------------------------------------------
 import type {
-  ExtrasDoLead, ItemLinhaDoTempo, KbCampo, KbCartao, KbEtapa, OpcaoCampo, TipoCampo,
+  ExtrasDoLead, ItemLinhaDoTempo, KbCampo, KbCartao, KbEtapa, KbFunil, OpcaoCampo, TipoCampo,
 } from "./tipos.ts";
 
 export const FUSO = "America/Sao_Paulo";
@@ -322,6 +322,43 @@ export function chaveDoRotulo(rotulo: string): string {
   const base = rotulo.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase()
     .replace(/[^a-z0-9]+/g, "_").replace(/^_+|_+$/g, "").slice(0, 40);
   return `qs_${base || "campo"}`;
+}
+
+// ── Funis ────────────────────────────────────────────────────────────────────
+/** Funis que aparecem no quadro e no seletor: os descontinuados somem (0503). */
+export function funisDoQuadro<T extends Pick<KbFunil, "descontinuado">>(funis: T[]): T[] {
+  return funis.filter((f) => !f.descontinuado);
+}
+
+/**
+ * Funil em que o Kanban abre pra um setor: primeiro os funis SÓ daquele setor
+ * (ex.: Operacional → "Operações"), depois os compartilhados (ex.: "Vendas
+ * Realizadas", que todo mundo vê), cada grupo pela `ordem`. Sem setor: o 1º.
+ */
+export function funilInicial<T extends Pick<KbFunil, "id" | "setores" | "ordem" | "descontinuado">>(funis: T[], setor: string | null): T | null {
+  const vivos = funisDoQuadro(funis);
+  if (!setor) return vivos[0] ?? null;
+  const doSetor = vivos.filter((f) => (f.setores ?? []).includes(setor));
+  const exclusivo = (f: T) => ((f.setores ?? []).length === 1 ? 0 : 1);
+  return [...doSetor].sort((a, b) => exclusivo(a) - exclusivo(b) || a.ordem - b.ordem)[0] ?? vivos[0] ?? null;
+}
+
+/** Sugestão de nome pro próximo funil do grupo: "Expedições 2028" → "Expedições 2029". */
+export function proximoNomeDeFunil(nomes: string[], base = "Expedições"): string {
+  const anos = nomes.map((n) => /\b(20\d{2})\b/.exec(n)?.[1]).filter(Boolean).map(Number);
+  const ano = anos.length ? Math.max(...anos) + 1 : new Date().getFullYear() + 1;
+  return `${base} ${ano}`;
+}
+
+/** Colunas digitadas no modal (uma por linha) → lista limpa, sem repetidas. */
+export function colunasDoTexto(txt: string): string[] {
+  const vistas = new Set<string>();
+  const out: string[] = [];
+  for (const l of txt.split(/\r?\n/)) {
+    const t = l.replace(/\s+/g, " ").trim();
+    if (t && !vistas.has(t.toLowerCase())) { vistas.add(t.toLowerCase()); out.push(t); }
+  }
+  return out;
 }
 
 // ── Etapas e cores ───────────────────────────────────────────────────────────
