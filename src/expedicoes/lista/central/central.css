@@ -1,7 +1,8 @@
 /* Central de Expedições (redesign 29/10, docs/ref-expedicoes/ref-expedicoes.dc.html).
    Só tokens (tokens.css): as cores de fase vêm de --fase-*; status de --danger/--warn/--ok. */
 
-.cx-page { display: flex; flex-direction: column; gap: 20px; max-width: 1360px; margin: 0 auto; min-width: 0; }
+/* 08/12 (Bruno: "tela cheia sem ficar cortando as bordas"): sem largura máxima — ocupa a tela toda. */
+.cx-page { display: flex; flex-direction: column; gap: 20px; width: 100%; min-width: 0; }
 .cx-head { display: flex; flex-wrap: wrap; gap: 16px; align-items: flex-end; justify-content: space-between; }
 .cx-head h1 { margin: 0; font-size: 26px; font-weight: 700; letter-spacing: -.01em; color: var(--text); }
 .cx-head p { margin: 4px 0 0; font-size: 14px; color: var(--muted); }

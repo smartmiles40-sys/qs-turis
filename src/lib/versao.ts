@@ -228,25 +228,62 @@ function jaRecarregouPorChunk(): boolean {
   return marca > 0 && Date.now() - marca < VALIDADE_CHUNK_MS;
 }
 
-/** Recarrega uma vez por causa de arquivo sumido. Devolve se recarregou. */
-function recarregarPorChunk(): boolean {
+/**
+ * 08/12: a Vercel responde 404 de /assets com "max-age=1 ano, immutable" (a regra de
+ * cache do vercel.json vale pra qualquer status). Quem abre o QS no meio de um deploy
+ * pode guardar esse 404 no cache do navegador — e aí recarregar NÃO adianta: a área
+ * fica em "Erro no QS" até limpar o cache. Aqui pedimos de novo ao servidor (cache:
+ * "reload", que sobrescreve o cache) o arquivo que falhou e tudo que ele importa.
+ */
+export async function refazerCacheDosArquivos(erro?: unknown): Promise<number> {
+  const msg = erro instanceof Error ? `${erro.message} ${erro.stack ?? ""}` : String(erro ?? "");
+  const inicio = new Set<string>();
+  for (const m of msg.matchAll(/\/assets\/([A-Za-z0-9_.~-]+\.(?:js|css))/g)) inicio.add(m[1]);
+  // Sem nome no erro: começa pelos scripts da própria página.
+  if (!inicio.size) for (const el of Array.from(document.querySelectorAll<HTMLScriptElement>("script[src*='/assets/']"))) {
+    const n = el.src.split("/assets/")[1]; if (n) inicio.add(n.split("?")[0]);
+  }
+  const vistos = new Set<string>();
+  const fila = [...inicio];
+  const limite = Date.now() + 10_000;
+  while (fila.length && vistos.size < 600 && Date.now() < limite) {
+    const lote = fila.splice(0, 12).filter((n) => !vistos.has(n));
+    lote.forEach((n) => vistos.add(n));
+    await Promise.all(lote.map(async (n) => {
+      try {
+        const resp = await fetch(`/assets/${n}`, { cache: "reload" });
+        if (!resp.ok || !n.endsWith(".js")) return;
+        const txt = await resp.text();
+        for (const m of txt.matchAll(/["'(]\.\/([A-Za-z0-9_.~-]+\.(?:js|css))["']/g)) if (!vistos.has(m[1])) fila.push(m[1]);
+        for (const m of txt.matchAll(/"assets\/([A-Za-z0-9_.~-]+\.(?:js|css))"/g)) if (!vistos.has(m[1])) fila.push(m[1]);
+      } catch { /* sem rede: segue */ }
+    }));
+  }
+  return vistos.size;
+}
+
+/** Recarrega uma vez por causa de arquivo sumido (refazendo o cache antes). Devolve se vai recarregar. */
+function recarregarPorChunk(erro?: unknown): boolean {
   if (jaRecarregouPorChunk()) return false;
   gravarSessao(CHAVE_CHUNK, String(Date.now()));
-  window.location.reload();
+  void refazerCacheDosArquivos(erro).finally(() => window.location.reload());
   return true;
 }
+
+/** Botão "Tentar novamente" da tela de erro: se foi arquivo sumido, refaz o cache e recarrega. */
+export function ehErroDeArquivoSumido(erro: unknown): boolean { return ehChunkSumido(erro); }
 
 function capturarImportQuebrado(): void {
   // O Vite dispara isto quando um import() dinâmico (ou o CSS dele) falha.
   window.addEventListener("vite:preloadError", (ev) => {
-    if (recarregarPorChunk()) ev.preventDefault();
+    if (recarregarPorChunk((ev as Event & { payload?: unknown }).payload)) ev.preventDefault();
   });
   // Rede de segurança pros imports que não passam pelo helper do Vite.
   window.addEventListener("unhandledrejection", (ev) => {
-    if (ehChunkSumido(ev.reason)) recarregarPorChunk();
+    if (ehChunkSumido(ev.reason)) recarregarPorChunk(ev.reason);
   });
   window.addEventListener("error", (ev) => {
-    if (ehChunkSumido(ev.error ?? ev.message)) recarregarPorChunk();
+    if (ehChunkSumido(ev.error ?? ev.message)) recarregarPorChunk(ev.error ?? ev.message);
   });
 }
 

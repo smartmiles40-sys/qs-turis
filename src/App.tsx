@@ -1,4 +1,5 @@
 import { Component, Suspense, lazy, useEffect, useRef, useState, type ErrorInfo, type ReactNode } from "react";
+import { ehErroDeArquivoSumido, refazerCacheDosArquivos } from "@/lib/versao";
 import * as Sentry from "@sentry/react";
 import LoginPage from "@/components/sdr/auth/LoginPage";
 import { QsAuthProvider, setoresDe, useQsAuth } from "@/contexts/QsAuthContext";
@@ -105,6 +106,16 @@ class ErrorBoundary extends Component<{ children: ReactNode }, { error: Error | 
   static getDerivedStateFromError(error: Error) { return { error }; }
   componentDidCatch(error: Error, info: ErrorInfo) {
     Sentry.captureException(error, { contexts: { react: { componentStack: info.componentStack ?? "" } } });
+    // 08/12: arquivo do app sumido → tenta sozinho 1x (a cada 2 min) refazer o cache e recarregar.
+    if (ehErroDeArquivoSumido(error)) {
+      try {
+        const ult = Number(sessionStorage.getItem("qs_chunk_boundary") ?? 0);
+        if (Date.now() - ult > 120_000) {
+          sessionStorage.setItem("qs_chunk_boundary", String(Date.now()));
+          void refazerCacheDosArquivos(error).finally(() => window.location.reload());
+        }
+      } catch { /* sem storage: fica o botão */ }
+    }
   }
   render() {
     if (this.state.error) {
@@ -114,7 +125,12 @@ class ErrorBoundary extends Component<{ children: ReactNode }, { error: Error | 
           <pre style={{ background: "var(--err-bg)", padding: 16, borderRadius: 8, fontSize: 13, whiteSpace: "pre-wrap" }}>
             {this.state.error.message}{"\n\n"}{this.state.error.stack}
           </pre>
-          <button onClick={() => this.setState({ error: null })} style={{ marginTop: 16, padding: "8px 20px", background: "rgb(var(--marca-rgb))", color: "#fff", border: "none", borderRadius: 8, cursor: "pointer" }}>
+          <button onClick={() => {
+            // 08/12: arquivo do app sumido (deploy no meio) → pede de novo ao servidor e recarrega.
+            const e = this.state.error;
+            if (ehErroDeArquivoSumido(e)) { void refazerCacheDosArquivos(e).finally(() => window.location.reload()); return; }
+            this.setState({ error: null });
+          }} style={{ marginTop: 16, padding: "8px 20px", background: "rgb(var(--marca-rgb))", color: "#fff", border: "none", borderRadius: 8, cursor: "pointer" }}>
             Tentar novamente
           </button>
         </div>

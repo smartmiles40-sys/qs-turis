@@ -3,7 +3,7 @@
    da spec = --positive. Sem degradê. Funciona no modo noite. Nada de largura fixa
    fora das áreas com rolagem própria (tabela, faixa da viagem). */
 
-.ck-page { display: flex; flex-direction: column; gap: 20px; max-width: 1360px; margin: 0 auto; min-width: 0; color: var(--text); }
+.ck-page { display: flex; flex-direction: column; gap: 20px; width: 100%; min-width: 0; color: var(--text); }
 .ck-voltar { align-self: flex-start; font-size: 14px; color: var(--muted); background: none; border: 0; padding: 4px 0; cursor: pointer; font: inherit; }
 .ck-voltar:hover { color: var(--text); text-decoration: underline; }
 

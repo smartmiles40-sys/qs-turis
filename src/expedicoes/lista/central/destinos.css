@@ -13,10 +13,10 @@
 .qd-ano:focus-visible { outline: 2px solid var(--text); outline-offset: 2px; }
 .qd-canc { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--muted); cursor: pointer; }
 
-/* Colunas lado a lado, rolagem horizontal */
-.qd-board { display: flex; gap: 12px; overflow-x: auto; align-items: flex-start; padding-bottom: 8px;
-  scroll-snap-type: x proximity; -webkit-overflow-scrolling: touch; }
-.qd-col { flex: 0 0 272px; background: var(--surface-2); border: 1px solid var(--border); border-radius: 14px;
+/* 08/12 (Bruno: "tela cheia sem ficar cortando as bordas"): as colunas ocupam a largura toda e
+   QUEBRAM em linhas (grade) em vez de rolar pro lado — nenhuma coluna fica cortada na borda. */
+.qd-board { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 12px; align-items: start; padding-bottom: 8px; }
+.qd-col { background: var(--surface-2); border: 1px solid var(--border); border-radius: 14px;
   display: flex; flex-direction: column; scroll-snap-align: start; min-width: 0; }
 .qd-col__h { padding: 12px 14px 10px; border-bottom: 1px solid var(--border); display: flex; flex-direction: column; gap: 6px;
   border-top: 3px solid #B45309; border-radius: 14px 14px 0 0; }
@@ -25,7 +25,7 @@
 .qd-col__res b { color: var(--text); }
 .qd-col__barra { background: var(--surface); height: 5px; }
 .qd-col__l { list-style: none; margin: 0; padding: 10px; display: flex; flex-direction: column; gap: 8px;
-  max-height: calc(100vh - 330px); min-height: 40px; overflow-y: auto; overscroll-behavior: contain; }
+  min-height: 40px; } /* 08/12: coluna inteira, sem rolagem interna que cortava os cartões */
 .qd-col__nova { margin: 0 10px 10px; min-height: 36px; border-radius: 10px; border: 1px dashed var(--border-strong); background: transparent;
   color: var(--muted); font: 600 13px var(--font-sans); cursor: pointer; }
 .qd-col__nova:hover { background: var(--surface); color: var(--text); }
@@ -57,10 +57,8 @@
 .qd-novas { flex: none; min-width: 22px; height: 22px; padding: 0 6px; border-radius: 999px; background: #EA580C; color: #fff;
   font-size: 12px; font-weight: 700; display: inline-flex; align-items: center; justify-content: center; font-variant-numeric: tabular-nums; }
 
-/* Celular: colunas quase da largura da tela, rolando pro lado */
+/* Celular: uma coluna por linha */
 @media (max-width: 760px) {
-  .qd-col { flex-basis: 84vw; }
-  .qd-novo-destino { flex-basis: 60vw; }
-  .qd-col__l { max-height: 60vh; }
+  .qd-board { grid-template-columns: 1fr; }
 }
 @media (prefers-reduced-motion: reduce) { .qd-card { transition: none; } }
