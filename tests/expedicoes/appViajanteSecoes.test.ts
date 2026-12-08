@@ -14,7 +14,7 @@ const fatos = (p: Partial<FatosApp> = {}): FatosApp => fatosVazios({
   id: "e1", codigo: "TST", nome: "Teste", tipo: "expedicao", data_embarque: "2027-01-30", data_retorno: "2027-02-08",
   pax_planejados: 20, tem_resp_op: true, pax_ativos: 20, pagantes: 19, lideres: 1, pax_liberados: 20,
   req_obrig_total: 60, req_obrig_ok: 60, quartos: 10, tem_voucher: true, roteiro_total: 10, roteiro_dias_base: 10,
-  voos_grupo: 2, info: 3, avisos: 1, ck_total: 74, roteiro_lider_dias: 10, ...p,
+  voos_grupo: 2, info: 3, avisos: 1, ck_total: 74, roteiro_lider_dias: 10, lideres_com_acesso: 1, ...p,
 });
 const docsOk = { docsExpedicao: 2, docsDoViajante: 1, comprovantes: 0 };
 const porId = (s: ReturnType<typeof montarSecoes>) => new Map(s.map((x) => [x.id, x]));

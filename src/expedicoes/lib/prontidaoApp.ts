@@ -66,6 +66,8 @@ export interface FatosApp {
   ck_pos_total: number;
   ck_pos_pend: number;
   roteiro_lider_dias: number;
+  /** 0507: líderes com acesso à Área do Líder (acesso_senhas). null = não dá pra saber (cálculo local: a sessão não lê acesso_senhas). */
+  lideres_com_acesso: number | null;
 }
 
 export type IdEtapaApp = "montagem" | "vendas" | "documentos" | "quartos" | "voos" | "roteiro" | "pre_embarque" | "em_viagem" | "pos_viagem";
@@ -280,9 +282,13 @@ export function calcularProntidaoApp(f: FatosApp, hoje: string): ProntidaoApp {
       const at = n(f.ck_atrasadas);
       add("pre_embarque", "p_checklist", "Checklist sem tarefa atrasada", sim(at === 0), String(at), `${plural(at, "tarefa atrasada", "tarefas atrasadas")} no checklist`, { aba: "checklist", secao: null });
     }
-    // 08/12: o roteiro do líder saiu da tela (Logística = só rooming). O item segue aqui porque a régua
-    // tem a mesma conta no banco (0441) — tirar daqui exige migration junto. Pendente de decisão do Bruno.
-    if (!pacote) add("pre_embarque", "p_lider", "Roteiro do líder montado", sim(n(f.roteiro_lider_dias) > 0), String(n(f.roteiro_lider_dias)), "Montar o roteiro do líder", { aba: "logistica", secao: "roteiro" });
+    // 0507 (08/12, Bruno: "todo líder tenha um acesso com todas as informações dos viajantes"):
+    // "Roteiro do líder montado" virou "Líder com acesso à Área do Líder". Sem o dado (cálculo local), o item não entra.
+    if (!pacote && f.lideres_com_acesso != null) {
+      const ld = n(f.lideres), ac = n(f.lideres_com_acesso);
+      add("pre_embarque", "p_lider", "Líder com acesso à Área do Líder", ld > 0 ? Math.min(1, ac / ld) : 0, `${ac}/${ld}`,
+        ld === 0 ? "Cadastrar o líder (passageiro do tipo Líder) e mandar o link de acesso" : "Mandar o link de acesso pro líder (Acessos ao ExpedAmigo → Link de acesso)", PAX);
+    }
     if (voos > 0) {
       const sem = n(f.voos_sem_localizador);
       add("pre_embarque", "p_localizador", "Localizador nos voos", fracao(voos - sem, voos), `${voos - sem}/${voos}`, `${plural(sem, "voo sem localizador", "voos sem localizador")}`, app("voos"));
@@ -453,6 +459,6 @@ export function fatosVazios(p: Partial<FatosApp> = {}): FatosApp {
     req_obrig_total: 0, req_obrig_ok: 0, req_problema: 0, quartos: 0, quartos_incompletos: 0, pax_sem_quarto: 0, tem_voucher: false,
     roteiro_total: 0, roteiro_dias_base: 0, roteiro_dias_sem_texto: 0, roteiro_dias_hospedagem: 0, voos_grupo: 0, voos_incompletos: 0,
     voos_sem_localizador: 0, info: 0, avisos: 0, ck_total: 0, ck_atrasadas: 0, ck_semana_pend: 0, ck_pos_total: 0, ck_pos_pend: 0,
-    roteiro_lider_dias: 0, ...p,
+    roteiro_lider_dias: 0, lideres_com_acesso: null, ...p,
   };
 }

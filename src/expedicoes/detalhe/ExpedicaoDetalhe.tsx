@@ -32,6 +32,7 @@ import { carregarResumoCockpit, linhasDaMatriz, type ResumoCockpit } from "./coc
 import { carregarAereo, type DadosAereo } from "../passageiros/aereoDados";
 import { resumoChecklist } from "../lib/checklistResumo";
 import VisaoGeral from "./VisaoGeral";
+import { PORTAL_ANTIGO_URL } from "../paginas/_admin/comum";
 import "./cockpit.css";
 
 /** O que o cockpit já leu e calculou — as abas aproveitam em vez de ler de novo. */
@@ -218,8 +219,11 @@ export default function ExpedicaoDetalhe({ caminho }: { caminho: string }) {
             <p className="ck-head__meta"><span className="ck-mono">{exp.codigo}</span>{metaLinha.map((t, i) => <span key={i}> · {t}</span>)}</p>
           </div>
           <div className="ck-head__acts">
-            {/* TODO: a Área do Líder (/lider) segue no app antigo e não há endereço dela no QS. */}
-            <Btn disabled title="A Área do Líder (/lider) ainda está no app antigo — sem endereço no QS">Portal do líder</Btn>
+            {/* 08/12 (Bruno: "todo líder tenha um acesso com todas as informações dos viajantes"): abre a
+                Área do Líder, que mora no app antigo (portal fora do domínio do QS, regra de 07/12). O líder
+                entra com CPF + senha; o link de acesso sai de Acessos ao ExpedAmigo. */}
+            {!pacote && <Btn onClick={() => window.open(`${PORTAL_ANTIGO_URL}/lider`, "_blank", "noopener")}
+              title={lideres.length ? `Abre a Área do Líder (${lideres.join(", ")} entra com CPF e senha)` : "Esta expedição ainda não tem líder cadastrado (passageiro do tipo Líder)"}>Portal do líder ↗</Btn>}
             <ExtrairDadosClaude expedicaoId={exp.id} gatilho={(abrir) => <Btn onClick={abrir} title="Extrair todos os dados pra conferir na Claude (double check)">Extrair p/ Claude</Btn>} />
             {!somenteLeitura && <Btn onClick={() => setEditando(true)}>Editar</Btn>}
           </div>
