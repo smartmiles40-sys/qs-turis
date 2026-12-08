@@ -55,6 +55,8 @@ export default function MinhasReunioes({ onOpenLead, versao = 0 }: Props) {
   const gestao = currentUser ? canSeeAllData(currentUser) : false;
   // Closer (aba "Reuniões do time" da área dele, 03/11): as que ELE atende.
   const ehCloser = !gestao && currentUser?.role === "closer";
+  // SDR não vê o nome do closer (08/12/2026): quem atende é o rodízio.
+  const semNomes = !gestao && currentUser?.role === "sdr";
   const titulo = gestao ? "Reuniões marcadas pelo time" : ehCloser ? "Reuniões que você atende" : "Reuniões que você marcou";
 
   const [lista, setLista] = useState<Reuniao[]>([]);
@@ -298,7 +300,7 @@ export default function MinhasReunioes({ onOpenLead, versao = 0 }: Props) {
                 </div>
                 <ul>
                   {itens.map((m) => (
-                    <LinhaReuniao key={m.id} m={m} agora={agora}
+                    <LinhaReuniao key={m.id} m={m} agora={agora} semNomes={semNomes}
                       sdr={nomeSdr(m.owner_id) ?? m.scheduled_by ?? null}
                       gravacoes={gravacoes.get(m.lead_id) ?? 0}
                       onDetalhe={() => setDetalhe(m)}
@@ -342,8 +344,8 @@ const ROTULO_UM: Record<Situacao, string> = {
   reagendada: "Reagendada", cancelada: "Cancelada", desistencia: "Desistência", arquivada: "Arquivada",
 };
 
-function LinhaReuniao({ m, agora, sdr, gravacoes, onDetalhe, onLead }: {
-  m: Reuniao; agora: Date; sdr: string | null; gravacoes: number; onDetalhe: () => void; onLead: () => void;
+function LinhaReuniao({ m, agora, sdr, gravacoes, onDetalhe, onLead, semNomes = false }: {
+  m: Reuniao; agora: Date; sdr: string | null; gravacoes: number; onDetalhe: () => void; onLead: () => void; semNomes?: boolean;
 }) {
   const s = situacaoDaReuniao(m, agora);
   const ini = new Date(m.scheduled_at);
@@ -372,7 +374,7 @@ function LinhaReuniao({ m, agora, sdr, gravacoes, onDetalhe, onLead }: {
           {m.lead?.full_name ?? m.lead_name ?? "Lead"}
         </button>
         <span className="ag-muted" style={{ fontSize: 13 }}>
-          {closer ? <>Closer {primeiroNome(closer)}</> : "Sem closer"}
+          {closer ? (semNomes ? "Com especialista" : <>Closer {primeiroNome(closer)}</>) : "Sem closer"}
           {sdr && <> · SDR {primeiroNome(sdr)}</>}
           {m.tipo === "retomada" && " · retomada"}
           {m.origem === "autoagendamento" && " · marcou sozinho"}

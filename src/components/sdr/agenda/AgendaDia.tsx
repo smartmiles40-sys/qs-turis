@@ -235,6 +235,10 @@ export default function AgendaDia({ onOpenLead, dataInicial, demo, semBotaoAgend
   // Espectador (marketing): a agenda é só de leitura. A recusa real é do banco
   // (gatilho da 0036) — aqui evitamos oferecer o que vai falhar.
   const executa = podeExecutar(currentUser?.role);
+  // SDR NÃO VÊ O NOME DOS CLOSERS (08/12/2026, Bruno): quem atende é decisão do
+  // rodízio. As colunas viram "Especialista 1, 2…" e o SDR não arrasta reunião
+  // pra coluna de outro especialista. Gestor do comercial e closer veem tudo.
+  const semNomes = currentUser?.role === "sdr" && !coordena(currentUser, "comercial");
   // Agenda trancada (21/09): a lateral não oferece o Meet de reunião trancada.
   const { bloqueado: bloqueadoDia } = useBloqueioDesfecho();
 
@@ -373,7 +377,7 @@ export default function AgendaDia({ onOpenLead, dataInicial, demo, semBotaoAgend
     const out: Coluna[] = closers.map((c, i) => ({
       key: c.id,
       closerId: c.id,
-      nome: c.name,
+      nome: semNomes ? `Especialista ${i + 1}` : c.name,
       papel: "Especialista",
       cor: corDaPessoa(i),
       agendavel: configFor(c.id, configs).is_bookable,
@@ -384,7 +388,7 @@ export default function AgendaDia({ onOpenLead, dataInicial, demo, semBotaoAgend
       const key = chaveDoEspecialista(m);
       if (out.some((c) => c.key === key)) continue;
       if (!extras.has(key)) {
-        extras.set(key, (m.closer?.name || m.meeting_owner || "").trim() || "Sem especialista");
+        extras.set(key, semNomes ? (key === "sem" ? "Sem especialista" : "Especialista") : (m.closer?.name || m.meeting_owner || "").trim() || "Sem especialista");
       }
     }
     let i = out.length;
@@ -400,7 +404,7 @@ export default function AgendaDia({ onOpenLead, dataInicial, demo, semBotaoAgend
       i += 1;
     }
     return out;
-  }, [closers, configs, doDia]);
+  }, [closers, configs, doDia, semNomes]);
 
   const porColuna = useMemo(() => {
     const mapa: Record<string, ComFaixa[]> = {};
@@ -536,6 +540,10 @@ export default function AgendaDia({ onOpenLead, dataInicial, demo, semBotaoAgend
     const antes = new Date(atual.m.scheduled_at);
     const mesmaColuna = col.key === chaveDoEspecialista(atual.m);
     if (mesmaColuna && quando.getTime() === antes.getTime()) return; // soltou onde estava
+    if (semNomes && !mesmaColuna) {
+      notifyError("Trocar de especialista é com o gestor. Você pode mudar só o horário.");
+      return;
+    }
 
     if (demo) {
       const novo = { ...atual.m, scheduled_at: quando.toISOString(), closer_id: col.closerId ?? atual.m.closer_id };
@@ -548,7 +556,8 @@ export default function AgendaDia({ onOpenLead, dataInicial, demo, semBotaoAgend
       meeting: atual.m,
       scheduledAt: quando,
       closerId: col.closerId ?? atual.m.closer_id ?? null,
-      closerNome: col.closerId ? col.nome : atual.m.meeting_owner ?? col.nome,
+      // Nome de verdade (a coluna pode estar como "Especialista 1" pro SDR).
+      closerNome: col.closerId ? closers.find((c) => c.id === col.closerId)?.name ?? col.nome : atual.m.meeting_owner ?? col.nome,
       por: currentUser?.name ?? null,
     });
     setSoltando(false);
@@ -659,7 +668,9 @@ export default function AgendaDia({ onOpenLead, dataInicial, demo, semBotaoAgend
     const t = getSdrTemperature(m.temperatura_sdr);
     return t ? `${t.emoji} ${nome}` : nome;
   };
-  const nomeDaColuna = (m: Meeting) => colunas.find((c) => c.key === chaveDoEspecialista(m))?.nome || m.closer?.name || m.meeting_owner || "sem especialista";
+  const nomeDaColuna = (m: Meeting) => colunas.find((c) => c.key === chaveDoEspecialista(m))?.nome || (semNomes ? "especialista" : m.closer?.name || m.meeting_owner) || "sem especialista";
+  // "com Especialista 1" — o primeiro nome cortaria pra "com Especialista".
+  const primeiroDaColuna = (m: Meeting): string => (semNomes ? nomeDaColuna(m) : primeiro(nomeDaColuna(m)));
   const primeiro = (n: string) => n.trim().split(/\s+/)[0] || n;
   const faixaHoras = (m: Meeting) => `${hhmm(new Date(m.scheduled_at))} às ${hhmm(fimDaReuniao(m))}`;
   // Agenda trancada (21/09): o closer com desfecho atrasado não abre o Meet das próximas.
@@ -917,7 +928,7 @@ export default function AgendaDia({ onOpenLead, dataInicial, demo, semBotaoAgend
                       <span className="ag-barra" />
                       <span className="flex min-w-0 flex-1 flex-col">
                         <span className="truncate font-bold" style={{ textDecoration: m.status === "cancelada" ? "line-through" : "none" }}>{nomeDaReuniao(m)}</span>
-                        <span className="truncate ag-muted" style={{ fontSize: 13 }}>com {primeiro(nomeDaColuna(m))}</span>
+                        <span className="truncate ag-muted" style={{ fontSize: 13 }}>com {primeiroDaColuna(m)}</span>
                       </span>
                       <span className="flex shrink-0 flex-col items-end gap-1">
                         <span className="ag-badge">{ROTULO_STATUS[st]}</span>
@@ -938,7 +949,7 @@ export default function AgendaDia({ onOpenLead, dataInicial, demo, semBotaoAgend
               <span className="ag-eyebrow" style={{ color: "var(--ag-muted-2)" }}>Acontecendo agora</span>
               <div className="flex flex-col gap-0.5">
                 <span className="truncate text-[18px] font-bold">{nomeDaReuniao(m)}</span>
-                <span style={{ color: "var(--ag-muted-2)" }}>{faixaHoras(m)} · com {primeiro(nomeDaColuna(m))}</span>
+                <span style={{ color: "var(--ag-muted-2)" }}>{faixaHoras(m)} · com {primeiroDaColuna(m)}</span>
               </div>
               {m.meeting_link && !trancadaPraMim(m) ? (
                 <a href={m.meeting_link} target="_blank" rel="noreferrer" className="ag-btn ag-btn--primary">Entrar no Meet</a>
@@ -956,7 +967,7 @@ export default function AgendaDia({ onOpenLead, dataInicial, demo, semBotaoAgend
                 Próxima · {ehHoje ? emQuantoTempo(agora, new Date(proxima.scheduled_at)) : `às ${hhmm(new Date(proxima.scheduled_at))}`}
               </span>
               <span className="truncate text-[16px] font-bold">{nomeDaReuniao(proxima)}</span>
-              <span className="ag-muted">{faixaHoras(proxima)} · com {primeiro(nomeDaColuna(proxima))}</span>
+              <span className="ag-muted">{faixaHoras(proxima)} · com {primeiroDaColuna(proxima)}</span>
             </button>
           ) : !loading && rolandoAgora.length === 0 && (
             <section className="ag-card flex flex-col gap-1.5 p-[18px]">
@@ -972,7 +983,7 @@ export default function AgendaDia({ onOpenLead, dataInicial, demo, semBotaoAgend
                 <div key={m.id} className="ag-linha flex items-center justify-between gap-2.5 px-3 py-2.5">
                   <div className="flex min-w-0 flex-col">
                     <span className="truncate font-semibold">{nomeDaReuniao(m)}</span>
-                    <span className="ag-muted" style={{ fontSize: 12 }}>{hhmm(new Date(m.scheduled_at))} · {primeiro(nomeDaColuna(m))}</span>
+                    <span className="ag-muted" style={{ fontSize: 12 }}>{hhmm(new Date(m.scheduled_at))} · {primeiroDaColuna(m)}</span>
                   </div>
                   <button type="button" className="ag-btn ag-btn--sm ag-btn--warn" onClick={() => setSelecionada(m)}>
                     {executa ? "Registrar" : "Ver"}

@@ -330,7 +330,10 @@ export default function MeetingDetailModal({
               <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2" /><circle cx="12" cy="7" r="4" />
             </svg>
             <p className="text-gray-700">
-              Closer: <b>{meeting.closer?.name ?? meeting.meeting_owner ?? "não definido"}</b>
+              {/* SDR não vê o nome do closer (08/12/2026): quem atende é o rodízio. */}
+              Closer: <b>{currentUser?.role === "sdr" && !isManager
+                ? (meeting.closer_id || meeting.meeting_owner ? "especialista do time" : "não definido")
+                : meeting.closer?.name ?? meeting.meeting_owner ?? "não definido"}</b>
             </p>
           </div>
 

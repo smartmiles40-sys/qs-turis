@@ -17,7 +17,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { supabase } from "@/lib/supabase";
-import { useQsAuth, podeExecutar } from "@/contexts/QsAuthContext";
+import { useQsAuth, podeExecutar, coordena } from "@/contexts/QsAuthContext";
 import {
   fetchClosers,
   fetchCloserConfigs,
@@ -118,6 +118,8 @@ export default function AgendaMes({ onOpenLead, onAbrirDia, demo, pendenciasDe, 
   const { currentUser } = useQsAuth();
   // Espectador (marketing): calendário só de leitura.
   const executa = podeExecutar(currentUser?.role);
+  // SDR não vê o nome dos closers (08/12/2026): "Especialista 1, 2…".
+  const semNomes = currentUser?.role === "sdr" && !coordena(currentUser, "comercial");
 
   const [mes, setMes] = useState<Date>(() => startOfDay(new Date()));
   const [agora, setAgora] = useState(new Date());
@@ -211,7 +213,7 @@ export default function AgendaMes({ onOpenLead, onAbrirDia, demo, pendenciasDe, 
     const out: Especialista[] = closers.map((c, i) => ({
       key: c.id,
       closerId: c.id,
-      nome: c.name,
+      nome: semNomes ? `Especialista ${i + 1}` : c.name,
       cor: corDaPessoa(i),
     }));
 
@@ -219,7 +221,7 @@ export default function AgendaMes({ onOpenLead, onAbrirDia, demo, pendenciasDe, 
     for (const m of meetings) {
       const key = chaveDoEspecialista(m);
       if (out.some((e) => e.key === key) || extras.has(key)) continue;
-      extras.set(key, (m.closer?.name || m.meeting_owner || "").trim() || "Sem especialista");
+      extras.set(key, semNomes ? (key === "sem" ? "Sem especialista" : "Especialista") : (m.closer?.name || m.meeting_owner || "").trim() || "Sem especialista");
     }
     let i = out.length;
     for (const [key, nome] of extras) {
@@ -232,7 +234,7 @@ export default function AgendaMes({ onOpenLead, onAbrirDia, demo, pendenciasDe, 
       i += 1;
     }
     return out;
-  }, [closers, configs, meetings]);
+  }, [closers, configs, meetings, semNomes]);
 
   const corDaChave = useMemo(() => {
     const mapa = new Map<string, string>();
@@ -246,9 +248,9 @@ export default function AgendaMes({ onOpenLead, onAbrirDia, demo, pendenciasDe, 
   const nomeDoEspecialista = useCallback(
     (m: Meeting): string => {
       const porChave = especialistas.find((e) => e.key === chaveDoEspecialista(m));
-      return porChave?.nome || m.closer?.name || m.meeting_owner || "Sem especialista";
+      return porChave?.nome || (semNomes ? "Especialista" : m.closer?.name || m.meeting_owner) || "Sem especialista";
     },
-    [especialistas]
+    [especialistas, semNomes]
   );
 
   // ── Recortes ───────────────────────────────────────────────────────────────
