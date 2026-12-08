@@ -1,8 +1,11 @@
 // src/expedicoes/rooming/RoomingBoard.tsx
 // 08/12 (Bruno, tarde): mais visual — cada quarto desenha as VAGAS pela capacidade
 // (Duplo = 2, Triplo = 3…), a vaga livre aparece tracejada e quem passou da conta
-// fica em vermelho; no topo, o painel "Quem divide com quem" (PedidosDivisao.tsx)
-// diz de onde vem cada pedido (Ops, venda, inscrição, app) com quem/quando (0511).
+// fica em vermelho. 08/12 noite: o painel grande "Quem divide com quem" saiu (Bruno
+// achou enorme) — cada passageiro mostra "divide com X · Inscrição ↗", que abre o
+// cadastro dele (onde está o acompanhante). Distribuir ficou por CLIQUE: clica na
+// vaga livre → escolhe quem entra (quem pediu pra dividir aparece primeiro); × tira.
+// "Sem quarto" virou uma faixa de nomes em cima e os quartos ficam em grade densa.
 // 08/12 (Bruno): a Logística ficou SÓ com este quadro, com o nome "Rooming" (o passo a
 // passo e o painel de conferência saíram da tela). Voltaram pra cá "Criar quartos"
 // (vários de uma vez num hotel) e "Baixar Excel".
@@ -22,7 +25,7 @@
 // sozinhos (botão "Renumerar" fecha os buracos); o realtime de passageiro_quarto
 // agora funciona (tabela entrou na publicação na 0162).
 import { corrigirZoomDnd } from "@/lib/escala"; // 16/11: arrastar acompanha o mouse com o zoom do <html>
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 import { DndContext, PointerSensor, TouchSensor, useDraggable, useDroppable, useSensor, useSensors, type DragEndEvent } from "@dnd-kit/core";
 import { CSS } from "@dnd-kit/utilities";
 import { Avatar, Botao, Vazio } from "@/rel/ui";
@@ -35,7 +38,15 @@ import type { DadosRooming } from "./dados";
 import { calcularRooming, capacidade, primeiroNome, quartoCancelado, type Grupo, type GrupoTrecho, type Trecho } from "./calculos";
 import { GavetaCriarQuartos, GavetaDuplicar, GavetaEditarQuarto, type OrigemDuplicar, type PrefillHotel } from "./Gavetas";
 import { exportarRoomingExcel } from "./exportar";
-import PedidosDivisao from "./PedidosDivisao";
+import { calcularPedidos, ROTULO_FONTE } from "./origem";
+
+/** Com quem cada passageiro pediu pra dividir e de onde veio (origem.ts). */
+type InfoPar = { outros: PassageiroRow[]; fontes: string[] };
+const CtxQuadro = createContext<{
+  pares: Map<string, InfoPar>;
+  alocar: (paxId: string, quartoId: string) => void;
+  tirar: (paxId: string, t: Trecho) => void;
+}>({ pares: new Map(), alocar: () => {}, tirar: () => {} });
 
 const erroDe = (e: unknown) => (e instanceof Error ? e.message : "Algo deu errado");
 
@@ -174,15 +185,35 @@ export default function RoomingBoard({ expId, dados, recarregar }: { expId: stri
     }
   }
 
+  const pares = useMemo(() => {
+    const m = new Map<string, InfoPar>();
+    for (const ped of calcularPedidos(r.paxAtivos).pedidos) {
+      const fontes = ped.fontes.map((f) => ROTULO_FONTE[f.tipo]);
+      for (const x of ped.membros) {
+        const atual = m.get(x.id) ?? { outros: [], fontes: [] };
+        for (const o of ped.membros) if (o.id !== x.id && !atual.outros.some((a) => a.id === o.id)) atual.outros.push(o);
+        atual.fontes = [...new Set([...atual.fontes, ...fontes])];
+        m.set(x.id, atual);
+      }
+    }
+    return m;
+  }, [r.paxAtivos]);
+  const ctx = useMemo(() => ({
+    pares,
+    alocar: (a: string, q: string) => void alocar(a, q),
+    tirar: (a: string, t: Trecho) => void tirarDoQuarto(a, t),
+  }), [pares, localAloc, r]); // eslint-disable-line react-hooks/exhaustive-deps
+
   const alternar = (k: string) => setRecolhidos((s) => { const n = new Set(s); if (n.has(k)) n.delete(k); else n.add(k); return n; });
 
   return (
+    <CtxQuadro.Provider value={ctx}>
     <DndContext sensors={sensors} modifiers={[corrigirZoomDnd]} onDragEnd={onDragEnd}>
       <div className="space-y-4">
         {/* Cabeçalho */}
         <div className="flex items-start justify-between flex-wrap gap-2">
           <p className="text-[12px]" style={{ color: "var(--ink3)" }}>
-            {r.trechos.length} hotel(éis) · {dados.quartos.length} quartos · {r.paxAtivos.length} passageiros{somenteLeitura ? "" : " · arraste para mudar de quarto"}
+            {r.trechos.length} hotel(éis) · {dados.quartos.length} quartos · {r.paxAtivos.length} passageiros{somenteLeitura ? "" : " · clique numa vaga livre pra escolher quem entra (ou arraste)"}
           </p>
           <div className="flex flex-wrap gap-2">
             {r.trechos.length > 0 && (
@@ -199,8 +230,6 @@ export default function RoomingBoard({ expId, dados, recarregar }: { expId: stri
             </>}
           </div>
         </div>
-
-        <PedidosDivisao r={r} nomesUsuarios={dados.nomesUsuarios} />
 
         {/* Hotéis */}
         {r.trechos.length === 0 ? (
@@ -231,6 +260,7 @@ export default function RoomingBoard({ expId, dados, recarregar }: { expId: stri
         <GavetaDuplicar expId={expId} origem={duplicar} onFechar={() => setDuplicar(null)} onSalvo={depois} />
       </div>
     </DndContext>
+    </CtxQuadro.Provider>
   );
 }
 
@@ -376,20 +406,25 @@ function BlocoHotel({ t, r, expId, recolhido, onAlternar, onAdicionar, onDuplica
             </div>
           )}
 
-          <div className="grid grid-cols-1 lg:grid-cols-3 gap-3 p-3">
-            <ZonaSoltar id={`sem::${t.key}`} estilo={{ border: "1px solid var(--line)", background: "var(--card2)" }}>
-              <div className="flex items-center justify-between mb-2">
-                <h3 className="text-[11px] font-bold uppercase tracking-wide" style={{ color: "var(--ink3)" }}>Sem quarto</h3>
-                <Selo tom={sem.length === 0 ? "ok" : "aviso"}>{sem.length}</Selo>
-              </div>
-              <div className="space-y-1.5 min-h-[40px]">
-                {sem.length === 0
-                  ? <p className="text-[11.5px] py-2" style={{ color: "var(--ink3)" }}>Todos alocados neste hotel 👌</p>
-                  : sem.map((p) => <CartaoPax key={p.id} p={p} trechoKey={t.key} conexao={r.conexaoByPax.get(p.id)} grupo={r.grupoDoPax(p)} />)}
-              </div>
+          <div className="p-3 space-y-3">
+            {/* Quem falta: faixa de nomes em cima (some quando todo mundo tem quarto). */}
+            <ZonaSoltar id={`sem::${t.key}`} estilo={{ border: sem.length ? "1.5px dashed #F59E0B" : "1px solid var(--line)", background: "var(--card2)" }}>
+              {sem.length === 0 ? (
+                <p className="text-[11.5px]" style={{ color: "var(--ink3)" }}>Todos têm quarto neste hotel 👌</p>
+              ) : (
+                <>
+                  <div className="flex items-center gap-2 mb-2 flex-wrap">
+                    <h3 className="text-[11px] font-bold uppercase tracking-wide" style={{ color: "var(--ink3)" }}>Falta quarto</h3>
+                    <Selo tom="aviso">{sem.length}</Selo>
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {sem.map((p) => <CartaoPax key={p.id} p={p} trechoKey={t.key} conexao={r.conexaoByPax.get(p.id)} grupo={r.grupoDoPax(p)} compacto />)}
+                  </div>
+                </>
+              )}
             </ZonaSoltar>
 
-            <div className="lg:col-span-2 grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4 gap-2.5">
               {quartos.map((q) => (
                 <CartaoQuarto key={q.id} q={q} t={t} r={r} expId={expId} onEditar={() => onEditarQuarto(q.id)}
                   onDuplicar={() => onDuplicar({ quartoIds: [q.id], hotelOrigem: q.hotel_cidade })} depois={depois} />
@@ -406,11 +441,19 @@ function CartaoQuarto({ q, t, r, expId, onEditar, onDuplicar, depois }: {
   q: QuartoRow; t: Trecho; r: R; expId: string; onEditar: () => void; onDuplicar: () => void; depois: () => void;
 }) {
   const { somenteLeitura } = useExp();
+  const { pares, alocar, tirar } = useContext(CtxQuadro);
+  const [escolhendo, setEscolhendo] = useState(false);
   const ocup = r.ocupantesPorQuarto.get(q.id) ?? [];
   const cap = capacidade(q.tipo);
   const cancelado = quartoCancelado(q);
   const g = r.grupoDoQuarto(q);
   const tomOcup = ocup.length >= cap ? "ok" : ocup.length > 0 ? "aviso" : "neutro";
+  // Quem pode entrar: quem está sem quarto neste hotel; quem pediu pra dividir com
+  // alguém daqui aparece primeiro.
+  const semQuarto = escolhendo ? r.semQuarto(t) : [];
+  const sugeridos = new Set(ocup.flatMap((id) => (pares.get(id)?.outros ?? []).map((o) => o.id)));
+  const opcoes = [...semQuarto].sort((a, b) => Number(sugeridos.has(b.id)) - Number(sugeridos.has(a.id)));
+  const podeEscolher = !somenteLeitura && !cancelado && r.semQuarto(t).length > 0;
   return (
     <ZonaSoltar id={q.id} desligada={cancelado} estilo={{ border: "1px solid var(--line)", background: "var(--card)", opacity: cancelado ? 0.6 : 1 }}>
       <div className="flex items-center justify-between mb-2 gap-2">
@@ -442,18 +485,36 @@ function CartaoQuarto({ q, t, r, expId, onEditar, onDuplicar, depois }: {
               if (!p) return null;
               return (
                 <div key={id}>
-                  <CartaoPax p={p} trechoKey={t.key} conexao={r.conexaoByPax.get(p.id)} grupo={r.grupoDoPax(p)} />
+                  <CartaoPax p={p} trechoKey={t.key} conexao={r.conexaoByPax.get(p.id)} grupo={r.grupoDoPax(p)} onTirar={() => tirar(p.id, t)} />
                   {i >= cap && <p className="text-[10.5px] font-semibold mt-0.5" style={{ color: "var(--red, #B91C1C)" }}>Acima da capacidade do {q.tipo} ({cap})</p>}
                 </div>
               );
             })}
             {!cancelado && Array.from({ length: Math.max(0, cap - ocup.length) }, (_, i) => (
-              <div key={`vaga-${i}`} className="flex items-center gap-2 rounded-lg px-2 py-2 text-[11.5px]"
+              <button key={`vaga-${i}`} type="button" disabled={!podeEscolher} onClick={() => setEscolhendo(true)}
+                className={`w-full flex items-center gap-2 rounded-lg px-2 py-1.5 text-[11.5px] text-left ${podeEscolher ? "hover:bg-[var(--card2)] cursor-pointer" : "cursor-default"}`}
                 style={{ border: "1.5px dashed var(--line)", color: "var(--ink3)" }}>
                 <Ic d={I.cama} t={14} />
-                <span>{somenteLeitura ? "Vaga livre" : "Vaga livre — arraste alguém aqui"}</span>
-              </div>
+                <span>{podeEscolher ? "Vaga livre — clique pra escolher" : "Vaga livre"}</span>
+              </button>
             ))}
+            {escolhendo && (
+              <div className="relative">
+                <button type="button" aria-label="Fechar" className="fixed inset-0 z-40 cursor-default" onClick={() => setEscolhendo(false)} />
+                <div className="absolute left-0 right-0 top-1 z-50 max-h-72 overflow-auto rounded-lg py-1 shadow-xl" style={{ background: "var(--card)", border: "1px solid var(--line)" }}>
+                  <p className="px-2.5 pt-1 pb-1.5 text-[10.5px] font-bold uppercase tracking-wide" style={{ color: "var(--ink3)" }}>Quem entra no Quarto {q.numero}?</p>
+                  {opcoes.length === 0 && <p className="px-2.5 py-2 text-[11.5px]" style={{ color: "var(--ink3)" }}>Todos já têm quarto neste hotel.</p>}
+                  {opcoes.map((p) => (
+                    <button key={p.id} type="button" onClick={() => { setEscolhendo(false); alocar(p.id, q.id); }}
+                      className="w-full flex items-center gap-2 px-2.5 py-1.5 text-left text-[12px] hover:bg-[var(--card2)]" style={{ color: "var(--ink)" }}>
+                      <Avatar nome={p.nome_completo} tamanho={18} />
+                      <span className="flex-1 truncate">{p.nome_completo}</span>
+                      {sugeridos.has(p.id) && <Selo tom="ok">pediu pra dividir</Selo>}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
           </>
         )}
       </div>
@@ -464,32 +525,47 @@ function CartaoQuarto({ q, t, r, expId, onEditar, onDuplicar, depois }: {
 function ZonaSoltar({ id, estilo, desligada, children }: { id: string; estilo: React.CSSProperties; desligada?: boolean; children: ReactNode }) {
   const { setNodeRef, isOver } = useDroppable({ id, disabled: desligada });
   return (
-    <div ref={setNodeRef} className="rounded-lg p-3"
+    <div ref={setNodeRef} className="rounded-lg p-2.5"
       style={{ ...estilo, ...(isOver ? { outline: "2px solid var(--rel)", outlineOffset: 1 } : null) }}>
       {children}
     </div>
   );
 }
 
-function CartaoPax({ p, trechoKey, conexao, grupo }: { p: PassageiroRow; trechoKey: string; conexao?: { cor: string; companheiros: string }; grupo: Grupo | null }) {
-  const { somenteLeitura } = useExp();
+function CartaoPax({ p, trechoKey, conexao, grupo, compacto, onTirar }: {
+  p: PassageiroRow; trechoKey: string; conexao?: { cor: string; companheiros: string }; grupo: Grupo | null; compacto?: boolean; onTirar?: () => void;
+}) {
+  const { somenteLeitura, ir } = useExp();
+  const { pares } = useContext(CtxQuadro);
+  const par = pares.get(p.id);
   const { attributes, listeners, setNodeRef, transform, isDragging } = useDraggable({ id: `${trechoKey}::${p.id}`, disabled: somenteLeitura });
   const style: React.CSSProperties = {
     border: "1px solid var(--line)", background: "var(--card)",
     ...(transform ? { transform: CSS.Translate.toString(transform), zIndex: 50, position: "relative" } : null),
     ...(isDragging ? { opacity: 0.6, boxShadow: "0 8px 20px rgba(0,0,0,.15)" } : null),
   };
+  // Botões dentro do cartão não podem começar o arrastar.
+  const semArrastar = { onPointerDown: (e: React.PointerEvent) => e.stopPropagation() };
   return (
     <div ref={setNodeRef} style={style} {...(somenteLeitura ? {} : listeners)} {...(somenteLeitura ? {} : attributes)}
-      className={`flex items-center gap-2 rounded-lg p-2 select-none ${somenteLeitura ? "cursor-default" : "cursor-grab active:cursor-grabbing touch-none"}`}>
-      {!somenteLeitura && <span style={{ color: "var(--ink3)" }}><Ic d={I.arrastar} t={13} /></span>}
+      className={`${compacto ? "inline-flex max-w-full" : "flex"} items-center gap-2 rounded-lg px-2 py-1.5 select-none ${somenteLeitura ? "cursor-default" : "cursor-grab active:cursor-grabbing touch-none"}`}>
       {conexao && <span className="w-2.5 h-2.5 rounded-full flex-shrink-0" style={{ background: conexao.cor }} title={`Viaja com: ${conexao.companheiros}`} />}
-      <Avatar nome={p.nome_completo} tamanho={22} />
+      <Avatar nome={p.nome_completo} tamanho={compacto ? 18 : 20} />
       <div className="flex-1 min-w-0">
-        <div className="text-[12.5px] font-semibold truncate" style={{ color: "var(--ink)" }}>{p.nome_completo}</div>
-        <div className="text-[10.5px]" style={{ color: "var(--ink3)" }}>{p.tipo}</div>
+        <div className="text-[12.5px] font-semibold truncate" style={{ color: "var(--ink)" }} title={p.nome_completo}>{p.nome_completo}</div>
+        {par && (
+          <button type="button" {...semArrastar} onClick={(e) => { e.stopPropagation(); ir("expedicoes", `${p.expedicao_id ?? ""}/passageiros/pax/${p.id}`); }}
+            title={`De onde veio: ${par.fontes.join(", ")}. Clique pra abrir o cadastro.`}
+            className="block max-w-full truncate text-left text-[10.5px] hover:underline" style={{ color: "var(--rel-ink)" }}>
+            divide com {par.outros.map((o) => primeiroNome(o.nome_completo)).join(", ")} · {par.fontes.join(" + ")} ↗
+          </button>
+        )}
       </div>
       {grupo && <SeloGrupo g={grupo} titulo={grupo === "G1" ? "Grupo 1" : "Grupo 2"} />}
+      {onTirar && !somenteLeitura && (
+        <button type="button" {...semArrastar} onClick={(e) => { e.stopPropagation(); onTirar(); }} title="Tirar do quarto" aria-label={`Tirar ${p.nome_completo} do quarto`}
+          className="inline-flex items-center justify-center w-6 h-6 rounded-md flex-shrink-0 text-[15px] leading-none hover:bg-[var(--card2)]" style={{ color: "var(--ink3)" }}>×</button>
+      )}
     </div>
   );
 }
