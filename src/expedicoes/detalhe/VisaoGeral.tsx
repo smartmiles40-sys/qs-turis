@@ -8,20 +8,18 @@
 // Comum a todas: "A viagem inteira" (dias × hotéis pelas datas dos quartos), "Saúde
 // da expedição" (4 cartões que levam à aba certa) e "Ações da operação" (alertas
 // do roteiro do líder). Embaixo, o que a Visão Geral antiga já mostrava — prazos de
-// 7 dias, documentos pendentes (top 5), resumo + observações e momentos especiais —
+// 7 dias, documentos pendentes (top 5), resumo + observações —
 // pra nenhuma informação sumir.
 // Só lê: os dados vêm do cockpit (detalhe/cockpit/dados.ts); nada aqui grava.
 // -----------------------------------------------------------------------------
-import { Suspense, lazy, useEffect, useMemo, useState } from "react";
+import { Suspense, lazy, useMemo } from "react";
 import { Btn } from "@/components/ui";
 import { useExp } from "../contexto";
 import { Carregando } from "../ui";
-import { listPessoas, type PessoaAgregada } from "../lib/pessoas";
-import { construirPosicoesFidelidade, ehMarco } from "../lib/fidelidade";
-import { aniversarioNoMesDaExpedicao, daysUntil, formatBRL, formatDate } from "../lib/utils";
+import { daysUntil, formatBRL, formatDate } from "../lib/utils";
 import { resumoChecklist } from "../lib/checklistResumo";
 import {
-  ROTULO_NIVEL, acoesDaOperacao, ddmm, diaDaSemana, hotelDoDia, montarDiasRoteiro, montarFaixaViagem, proximosDias,
+  ROTULO_NIVEL, ddmm, diaDaSemana, hotelDoDia, montarDiasRoteiro, montarFaixaViagem, proximosDias,
 } from "../lib/cockpit/viagem";
 import { maioresPendencias, posEmbarque, resumoProntidao } from "../lib/cockpit/matriz";
 import { TOM_TAG, cartoesSaude } from "../lib/cockpit/saude";
@@ -39,8 +37,6 @@ const BlocoProntoApp = lazy(() => import("../prontoApp/BlocoProntoApp"));
 
 export default function VisaoGeral({ exp, cockpit }: PropsAba) {
   const { ir, somenteLeitura } = useExp();
-  const [pessoas, setPessoas] = useState<PessoaAgregada[]>([]);
-  useEffect(() => { listPessoas().then(setPessoas).catch(() => setPessoas([])); }, []);
 
   const resumo = cockpit?.resumo ?? null;
   const hoje = cockpit?.hoje ?? "";
@@ -112,7 +108,7 @@ export default function VisaoGeral({ exp, cockpit }: PropsAba) {
               </div>
             </div>
           ))}
-          <Btn style={{ marginTop: "auto" }} onClick={() => cockpit.irAba("logistica", "roteiro")} disabled={pacote}>Roteiro completo</Btn>
+          <Btn style={{ marginTop: "auto" }} onClick={() => cockpit.irAba("portal", "app-roteiro")}>Roteiro completo</Btn>
         </section>
       </div>
     );
@@ -182,7 +178,6 @@ export default function VisaoGeral({ exp, cockpit }: PropsAba) {
   }
 
   const saude = cartoesSaude({ fase, pacote, confirmados: exp.pax_confirmados, planejados: exp.pax_planejados, linhas, checklist });
-  const acoes = pacote ? [] : acoesDaOperacao(resumo.diasLider, hoje);
   const nCols = faixa.dias.length;
 
   return (
@@ -250,27 +245,7 @@ export default function VisaoGeral({ exp, cockpit }: PropsAba) {
         </section>
       )}
 
-      {!pacote && (
-        <section className="ck-card" aria-label="Ações da operação">
-          <div className="ck-card__h">
-            <h3 className="ck-h3">Ações da operação</h3>
-            <span className="ck-nota">vindas do roteiro do líder, até alguém dar baixa</span>
-          </div>
-          {acoes.length === 0 ? <p className="ck-vazio">Nenhuma ação aberta no roteiro do líder.</p> : acoes.map((a) => (
-            <div key={a.id} className="ck-lin">
-              <span className={`ck-tag ck-tag--${a.tom}`}>{a.tag}</span>
-              <div className="ck-lin__tx">
-                <span className="ck-lin__t">{a.titulo}</span>
-                {a.descricao && <span className="ck-lin__s">{a.descricao}</span>}
-              </div>
-              {a.responsavel && <span className="ck-nota">{a.responsavel}</span>}
-              {/* [SCHEMA] baixa da ação: resolvida_em/resolvida_por (docs/PROPOSTA-SCHEMA-EXPEDICOES.md §1). Não grava nada até a migration. */}
-              <Btn size="sm" disabled title="Precisa da migration (resolvida_em / resolvida_por) — ver docs/PROPOSTA-SCHEMA-EXPEDICOES.md">Dar baixa</Btn>
-            </div>
-          ))}
-          <div><Btn size="sm" variant="ghost" onClick={() => cockpit.irAba("logistica", "roteiro")}>Abrir roteiro do líder</Btn></div>
-        </section>
-      )}
+      {/* 08/12 (Bruno): "Ações da operação" saiu junto com o roteiro do líder da Logística. */}
 
       {/* O que a Visão Geral antiga mostrava (nada some). */}
       <div style={{ display: "grid", gap: 20, gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 340px), 1fr))" }}>
@@ -288,7 +263,6 @@ export default function VisaoGeral({ exp, cockpit }: PropsAba) {
           </dl>
           {exp.observacoes && <p className="ck-nota" style={{ margin: 0, whiteSpace: "pre-wrap" }}>{exp.observacoes}</p>}
         </section>
-        <Momentos exp={exp} pax={ativos} pessoas={pessoas} />
       </div>
     </div>
   );
@@ -352,32 +326,6 @@ function DocumentosPendentes({ pront, nomes, abrir, pos }: { pront: Map<string, 
           </div>
           <span className={`ck-tag ck-tag--${bloqueio ? "danger" : "warn"}`}>{faltas.length}</span>
         </button>
-      ))}
-    </section>
-  );
-}
-
-function Momentos({ exp, pax, pessoas }: { exp: PropsAba["exp"]; pax: { id: string; nome_completo: string; data_nascimento: string | null; status_reserva: string }[]; pessoas: PessoaAgregada[] }) {
-  const pos = construirPosicoesFidelidade(pessoas, exp.id);
-  const marcos = pax.filter((p) => ehMarco(pos[p.id])).map((p) => ({ p, pos: pos[p.id] })).sort((a, b) => b.pos - a.pos);
-  const aniversarios = pax
-    .map((p) => ({ p, a: aniversarioNoMesDaExpedicao(p.data_nascimento, exp.data_embarque, exp.data_retorno) }))
-    .filter((x): x is { p: typeof pax[number]; a: NonNullable<typeof x.a> } => x.a != null)
-    .sort((x, y) => x.a.data.localeCompare(y.a.data));
-  const estreantes = pessoas.length ? pax.filter((p) => pos[p.id] === 1) : [];
-  const grupos = [
-    { t: "Marcos", itens: marcos.map(({ p, pos: n }) => ({ id: p.id, nome: p.nome_completo, tx: `${n}ª expedição com a gente` })) },
-    { t: "Aniversariantes do mês", itens: aniversarios.map(({ p, a }) => ({ id: p.id, nome: p.nome_completo, tx: `${formatDate(a.data)}${a.idade != null ? ` · faz ${a.idade} anos` : ""}${a.naViagem ? " · durante a viagem" : ""}` })) },
-    { t: "Estreantes", itens: estreantes.map((p) => ({ id: p.id, nome: p.nome_completo, tx: "Primeira viagem com a gente" })) },
-  ].filter((g) => g.itens.length);
-  return (
-    <section className="ck-card" aria-label="Momentos especiais">
-      <h3 className="ck-h3">Momentos especiais</h3>
-      {!grupos.length ? <p className="ck-vazio">Nada em destaque por enquanto — marcos de fidelidade, aniversários e estreantes aparecem aqui.</p> : grupos.map((g) => (
-        <div key={g.t} style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-          <span className="ck-nota" style={{ fontWeight: 700 }}>{g.t}</span>
-          {g.itens.map((i) => <div key={i.id}><div style={{ fontWeight: 600, fontSize: 14 }}>{i.nome}</div><div className="ck-nota" style={{ fontSize: 12 }}>{i.tx}</div></div>)}
-        </div>
       ))}
     </section>
   );

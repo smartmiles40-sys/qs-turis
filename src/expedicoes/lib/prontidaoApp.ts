@@ -202,7 +202,7 @@ export function calcularProntidaoApp(f: FatosApp, hoje: string): ProntidaoApp {
   if (n(f.n_grupos) > 0 && ativos > 0) {
     const sem = n(f.pax_sem_grupo);
     add("montagem", "m_turmas", "Todos numa turma (G1/G2…)", fracao(ativos - sem, ativos), `${ativos - sem}/${ativos}`,
-      `${plural(sem, "passageiro sem turma", "passageiros sem turma")}`, pacote ? PAX : { aba: "logistica", secao: "divisoes" });
+      `${plural(sem, "passageiro sem turma", "passageiros sem turma")}`, PAX);
   }
   if (!pacote) add("montagem", "m_checklist", "Checklist da operação criado", sim(n(f.ck_total) > 0), n(f.ck_total) ? `${n(f.ck_total)} tarefas` : "vazio", "Gerar o checklist a partir do padrão", { aba: "checklist", secao: null });
 
@@ -280,6 +280,8 @@ export function calcularProntidaoApp(f: FatosApp, hoje: string): ProntidaoApp {
       const at = n(f.ck_atrasadas);
       add("pre_embarque", "p_checklist", "Checklist sem tarefa atrasada", sim(at === 0), String(at), `${plural(at, "tarefa atrasada", "tarefas atrasadas")} no checklist`, { aba: "checklist", secao: null });
     }
+    // 08/12: o roteiro do líder saiu da tela (Logística = só rooming). O item segue aqui porque a régua
+    // tem a mesma conta no banco (0441) — tirar daqui exige migration junto. Pendente de decisão do Bruno.
     if (!pacote) add("pre_embarque", "p_lider", "Roteiro do líder montado", sim(n(f.roteiro_lider_dias) > 0), String(n(f.roteiro_lider_dias)), "Montar o roteiro do líder", { aba: "logistica", secao: "roteiro" });
     if (voos > 0) {
       const sem = n(f.voos_sem_localizador);

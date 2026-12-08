@@ -1,10 +1,32 @@
 // src/expedicoes/detalhe/abas/AbaFinanceiro.tsx
-// Aba "Financeiro" do cockpit (era "Valores"; redesign 29/10, spec §3.2).
-// Valor de cada cliente, condição, pago e saldo (migration 0220) + faixa âmbar de
-// quem está sem valor com "Definir preço padrão". Tudo mora em src/expedicoes/valores/.
+// Aba "Financeiro" do cockpit.
+// 08/12 (Bruno: "em financeiro eu vou conectar depois, então pode deixar com tudo em
+// 'Em breve'"): a tela de valores (src/expedicoes/valores/PainelValores.tsx) saiu
+// da aba até o financeiro ser conectado. O código segue no repositório pra voltar.
 import type { PropsAba } from "../ExpedicaoDetalhe";
-import PainelValores from "../../valores/PainelValores";
 
-export default function AbaFinanceiro({ exp, onMudou, cockpit }: PropsAba) {
-  return <PainelValores exp={exp} onMudou={() => { onMudou(); cockpit?.recarregarResumo(); }} />;
+const ITENS = [
+  { t: "Valor de cada passageiro", s: "quanto cada um contratou e a condição de pagamento" },
+  { t: "Pagamentos e saldo", s: "o que já entrou e o que falta, por passageiro" },
+  { t: "Custos da expedição", s: "hotéis, passeios, aéreo e margem do grupo" },
+];
+
+export default function AbaFinanceiro(_props: PropsAba) {
+  return (
+    <section className="ck-card" aria-label="Financeiro">
+      <div className="ck-card__h">
+        <h3 className="ck-h3">Financeiro</h3>
+        <span className="ck-tag ck-tag--neutral">Em breve</span>
+      </div>
+      {ITENS.map((i) => (
+        <div key={i.t} className="ck-lin">
+          <div className="ck-lin__tx">
+            <span className="ck-lin__t">{i.t}</span>
+            <span className="ck-lin__s">{i.s}</span>
+          </div>
+          <span className="ck-tag ck-tag--neutral">Em breve</span>
+        </div>
+      ))}
+    </section>
+  );
 }

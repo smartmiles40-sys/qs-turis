@@ -23,7 +23,7 @@ export type StatusSecao = "ok" | "parcial" | "falta" | "neutro";
 
 export type AcaoSecao =
   | { tipo: "gaveta"; rotulo: string; etapa: EtapaEditor }
-  | { tipo: "aba"; rotulo: string; aba: "passageiros" | "documentos" | "logistica" | "arquivos"; secao: string | null }
+  | { tipo: "aba"; rotulo: string; aba: "passageiros" | "logistica" | "arquivos"; secao: string | null }
   /** Abre a ficha/perfil do passageiro escolhido no "ver como" (ou a aba Passageiros se nenhum). */
   | { tipo: "passageiro"; rotulo: string }
   /** Rola até o compositor de atualizações, na própria aba. */
@@ -150,7 +150,7 @@ export function montarSecoes(e: EntradaSecoes): SecaoApp[] {
   out.push({
     id: "documentos", rotulo: "Documentos e vouchers", descricao: "Vouchers, bilhetes e arquivos que o viajante baixa.",
     ...doc,
-    acoes: [{ tipo: "aba", rotulo: "Cadastrar documentos", aba: "documentos", secao: null }, { tipo: "aba", rotulo: "Arquivos da expedição", aba: "arquivos", secao: null }, { tipo: "passageiro", rotulo: "Documentos do passageiro" }],
+    acoes: [{ tipo: "aba", rotulo: "Arquivos da expedição", aba: "arquivos", secao: null }, { tipo: "passageiro", rotulo: "Documentos do passageiro" }],
   });
 
   const ck = daRegua("checklist");

@@ -26,7 +26,6 @@ export type TomCelula = "ok" | "warn" | "danger" | "neutral";
 export type ColunaMatriz = "passaporte" | "visto" | "seguro" | "formulario" | "quarto" | "pagamento" | "passagem";
 export const COLUNAS_MATRIZ: readonly { id: ColunaMatriz; rotulo: string }[] = [
   { id: "passaporte", rotulo: "Passaporte" },
-  { id: "visto", rotulo: "Visto" },
   { id: "seguro", rotulo: "Seguro" },
   { id: "formulario", rotulo: "Formulário" },
   { id: "quarto", rotulo: "Quarto" },
@@ -104,13 +103,9 @@ export function celulasDoPax(p: PaxMatriz, exp: { data_embarque: string | null; 
     ? C(`Vence ${v.mesAno}`, "neutral", { ok: true, pendente: false })
     : C(`Vence ${v.mesAno}`, "danger", { dica: v.estado === "vence_na_viagem" ? "Vence antes da volta" : "Vence menos de 6 meses depois da volta" });
 
-  // Visto — só se o destino exige (existe a checagem).
-  const cv = chk("Visto");
-  let visto: Celula;
-  if (!cv || cv.semaforo === "na") visto = NA("Não precisa");
-  else if (cv.semaforo === "ok") visto = C("Aprovado", "ok");
-  else if (pos) visto = C("Pend. adm.", "warn", { dica: cv.detalhe ?? "Visto sem aprovação registrada" });
-  else visto = C(cv.detalhe && cv.detalhe.length <= 18 ? cv.detalhe : "Pendente", cv.semaforo === "bloqueio" ? "danger" : "warn", { dica: cv.detalhe });
+  // 08/12 (Bruno): visto saiu da matriz — não fazemos expedição pra destino que pede visto.
+  // A célula fica neutra: não aparece e nunca vira pendência.
+  const visto: Celula = NA("Não precisa");
 
   // Seguro — o anexo do requisito É a apólice.
   const cs = chk("Seguro");

@@ -1,4 +1,7 @@
 // src/expedicoes/rooming/RoomingBoard.tsx
+// 08/12 (Bruno): a Logística ficou SÓ com este quadro, com o nome "Rooming" (o passo a
+// passo e o painel de conferência saíram da tela). Voltaram pra cá "Criar quartos"
+// (vários de uma vez num hotel) e "Baixar Excel".
 // 04/12: virou o "Ajuste fino" do rooming guiado (RoomingGuiado.tsx). O caminho
 // principal agora é o passo a passo; aqui ficou só o quadro de arrastar. Saíram
 // daqui (foram pro passo a passo / painel de conferência): faixa de status,
@@ -27,6 +30,7 @@ import * as db from "./dados";
 import type { DadosRooming } from "./dados";
 import { calcularRooming, capacidade, primeiroNome, quartoCancelado, type Grupo, type GrupoTrecho, type Trecho } from "./calculos";
 import { GavetaCriarQuartos, GavetaDuplicar, GavetaEditarQuarto, type OrigemDuplicar, type PrefillHotel } from "./Gavetas";
+import { exportarRoomingExcel } from "./exportar";
 
 const erroDe = (e: unknown) => (e instanceof Error ? e.message : "Algo deu errado");
 
@@ -94,6 +98,7 @@ export default function RoomingBoard({ expId, dados, recarregar }: { expId: stri
   const [editandoId, setEditandoId] = useState<string | null>(null);
   const [duplicar, setDuplicar] = useState<OrigemDuplicar | null>(null);
   const [recolhidos, setRecolhidos] = useState<Set<string>>(new Set());
+  const [exportando, setExportando] = useState(false);
 
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 5 } }),
@@ -174,15 +179,27 @@ export default function RoomingBoard({ expId, dados, recarregar }: { expId: stri
           <p className="text-[12px]" style={{ color: "var(--ink3)" }}>
             {r.trechos.length} hotel(éis) · {dados.quartos.length} quartos · {r.paxAtivos.length} passageiros{somenteLeitura ? "" : " · arraste para mudar de quarto"}
           </p>
-          {!somenteLeitura && (
-            <Botao onClick={() => setCriar({ modo: "novo", prefill: null })}><Ic d={I.mais} /> Novo quarto avulso</Botao>
-          )}
+          <div className="flex flex-wrap gap-2">
+            {r.trechos.length > 0 && (
+              <Botao disabled={exportando} onClick={async () => {
+                setExportando(true);
+                try { await exportarRoomingExcel(r); avisar("Rooming baixado (.xlsx)"); }
+                catch (e) { avisar(`Não foi possível gerar o Excel: ${erroDe(e)}`, "erro"); }
+                finally { setExportando(false); }
+              }}>{exportando ? "Gerando…" : "Baixar Excel"}</Botao>
+            )}
+            {!somenteLeitura && <>
+              <Botao onClick={() => setCriar({ modo: "novo", prefill: null })}><Ic d={I.mais} /> Quarto avulso</Botao>
+              <Botao variante="primario" onClick={() => setCriar({ modo: "auto", prefill: null })}><Ic d={I.mais} /> Criar quartos</Botao>
+            </>}
+          </div>
         </div>
 
         {/* Hotéis */}
         {r.trechos.length === 0 ? (
           <div className="rounded-2xl" style={{ border: "1px dashed var(--line)", background: "var(--card)" }}>
-            <Vazio titulo="Ainda não há quartos" texto="Gere os quartos no passo 3 (Gerar quartos). Aqui é só pra ajustar depois." />
+            <Vazio titulo="Ainda não há quartos" texto="Clique em Criar quartos: informe o hotel, as datas, o tipo e quantos quartos. Depois é só arrastar cada passageiro pro quarto dele."
+              acao={!somenteLeitura ? <Botao variante="primario" onClick={() => setCriar({ modo: "auto", prefill: null })}>Criar quartos</Botao> : undefined} />
           </div>
         ) : (
           r.itens.map((item) =>

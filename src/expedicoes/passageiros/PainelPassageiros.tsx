@@ -25,9 +25,9 @@ import { conferirAcompanhante } from "../lib/rooming/acompanhante";
 import { construirPosicoesFidelidade } from "../lib/fidelidade";
 import { chaveIdentidade, listPessoas, type PessoaAgregada } from "../lib/pessoas";
 import { esquecer } from "../lib/cache";
-import type { ExpedicaoComAgregados, PassageiroRow, StatusReserva, TipoPassageiro } from "../lib/database";
+import type { ExpedicaoComAgregados, PassageiroRow } from "../lib/database";
 import {
-  alocarNoTrecho, ativarDivisao, atualizarPassageiro, capacidade, carregarAba, definirGrupoDoPax, lerInscricoesDaExpedicao, preencheuFormulario, prontidaoDe,
+  alocarNoTrecho, atualizarPassageiro, capacidade, carregarAba, definirGrupoDoPax, lerInscricoesDaExpedicao, preencheuFormulario, prontidaoDe,
   removerDivisao, resumoSyncBitrix, sincronizarDoBitrix, souAdmin, trechosDe, usaDivisao, type DadosAba,
 } from "./dados";
 import { ROTULO_INSCRICAO, TOM_INSCRICAO, estadosDeInscricao, textoResumoInscricoes } from "../lib/inscricaoPax";
@@ -64,8 +64,6 @@ export default function PainelPassageiros({ exp, sub, onMudou }: { exp: Expedica
   const [pessoas, setPessoas] = useState<PessoaAgregada[] | null>(null);
   const [admin, setAdmin] = useState(false);
   const [busca, setBusca] = useState("");
-  const [fStatus, setFStatus] = useState<StatusReserva | null>(null);
-  const [fTipo, setFTipo] = useState<TipoPassageiro | null>(null);
   const [soPendentes, setSoPendentes] = useState(false);
   const [sort, setSort] = useState<{ col: Col; dir: 1 | -1 } | null>(null);
   const [criar, setCriar] = useState<"novo" | "existente" | "importar" | null>(null);
@@ -156,8 +154,8 @@ export default function PainelPassageiros({ exp, sub, onMudou }: { exp: Expedica
     const t = busca.trim().toLowerCase();
     return dados.pax.filter((p) =>
       (!t || `${p.nome_completo} ${p.cpf ?? ""} ${p.passaporte ?? ""}`.toLowerCase().includes(t))
-      && (!fStatus || p.status_reserva === fStatus) && (!fTipo || p.tipo === fTipo) && (!soPendentes || !preencheuFormulario(p)));
-  }, [dados, busca, fStatus, fTipo, soPendentes]);
+      && (!soPendentes || !preencheuFormulario(p)));
+  }, [dados, busca, soPendentes]);
 
   const ordenados = useMemo(() => {
     const val = (p: PassageiroRow, c: Col): string | number => {
@@ -379,16 +377,16 @@ export default function PainelPassageiros({ exp, sub, onMudou }: { exp: Expedica
     <div className="space-y-3">
       <div className="flex flex-wrap items-center gap-2">
         <div className="w-full sm:w-64"><Busca valor={busca} onMudar={setBusca} placeholder="Buscar pax… (nome, CPF, passaporte)" /></div>
-        <div className="flex flex-wrap gap-1">{pilula(!fStatus, () => setFStatus(null), "Todos")}{STATUS_RESERVA.map((s) => <Fragment key={s}>{pilula(fStatus === s, () => setFStatus(fStatus === s ? null : s), s)}</Fragment>)}</div>
-        <div className="flex flex-wrap gap-1">{pilula(!fTipo, () => setFTipo(null), "Todos")}{TIPO_PASSAGEIRO.map((s) => <Fragment key={s}>{pilula(fTipo === s, () => setFTipo(fTipo === s ? null : s), s)}</Fragment>)}</div>
+        {/* 08/12 (Bruno): saíram os filtros de status (Lead/Pré-reserva/…) e de tipo (Pagante/Cortesia/Líder)
+            e o "Adicionar divisão por grupos". Quem já tem G1/G2 ainda consegue remover a divisão. */}
         <div className="flex-1" />
-        {admin && !somenteLeitura && !pacoteSemGrupos(exp) && (usaGrupos ? (
+        {admin && !somenteLeitura && !pacoteSemGrupos(exp) && usaGrupos && (
           <span className="inline-flex items-center text-[12.5px]" style={{ color: "var(--err-ink)" }}>
             <BotaoExcluir icone={false} rotulo="Remover divisão" titulo="Remover a divisão G1/G2?" sucesso="Divisão removida"
               descricao="Apaga os grupos G1/G2 desta expedição e desmarca o grupo desses passageiros. A coluna Grupo some. Outros grupos e os quartos já montados não mudam."
               onConfirmar={async () => { await removerDivisao(exp.id); void carregar(); }} />
           </span>
-        ) : <Botao variante="fantasma" onClick={async () => { try { await ativarDivisao(exp.id); void carregar(); } catch (e) { avisar(e instanceof Error ? e.message : "Erro", "erro"); } }}>Adicionar divisão por grupos</Botao>)}
+        )}
         {!somenteLeitura && (
           <Botao disabled={sincronizando} title="Puxa do Bitrix os negócios da coluna desta expedição e cria/atualiza os passageiros (só preenche o que está vazio)"
             onClick={async () => {

@@ -19,7 +19,7 @@ test("rota: abas antigas no caminho (barra codificada) viram aba nova + seção"
   const casos: [string, string, string | null][] = [
     ["passageiros", "passageiros", null], ["valores", "financeiro", null], ["rooming", "logistica", "rooming"],
     ["checklist", "checklist", null], ["roteiro-lider", "logistica", "roteiro"], ["grupos", "logistica", "divisoes"],
-    ["documentos", "documentos", null], ["links", "arquivos", "links"], ["portal", "portal", null],
+    ["documentos", "passageiros", null], ["links", "arquivos", "links"], ["portal", "portal", null],
   ];
   for (const [antiga, aba, secao] of casos) {
     const r = resolverRotaCockpit({ caminho: `${ID}/${antiga}`, hash: `#ops/expedicoes/${ID}%2F${antiga}` });
@@ -232,7 +232,6 @@ test("matriz: líderes primeiro, cancelado fora, células e placar por coluna", 
   assert.equal(p.quarto.texto, "2/3");
   assert.equal(p.pagamento.texto, "1/2 com valor");
   assert.equal(p.pagamento.tom, "danger");
-  assert.equal(p.visto.texto, "não exigido");
   const c = contagensMatriz(m);
   assert.deepEqual(c, { todos: 3, pendencia: 3, formulario: 1, seguro: 2, lideres: 1, passagem: 0 });
   assert.deepEqual(filtrarMatriz(m, "formulario").map((l) => l.pax.id), ["Bia"]);

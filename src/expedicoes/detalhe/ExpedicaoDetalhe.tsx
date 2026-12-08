@@ -32,8 +32,6 @@ import { carregarResumoCockpit, linhasDaMatriz, type ResumoCockpit } from "./coc
 import { carregarAereo, type DadosAereo } from "../passageiros/aereoDados";
 import { resumoChecklist } from "../lib/checklistResumo";
 import VisaoGeral from "./VisaoGeral";
-// A gaveta "Cadastrar documentos" abre de qualquer aba (botão no topo ou arrastando um arquivo na página).
-const GavetaCadastrarDocumento = lazy(() => import("../documentos/PainelDocumentos").then((m) => ({ default: m.GavetaCadastrarDocumento })));
 import "./cockpit.css";
 
 /** O que o cockpit já leu e calculou — as abas aproveitam em vez de ler de novo. */
@@ -61,8 +59,6 @@ export interface PropsAba {
 
 const COMPONENTES: Record<Exclude<AbaCockpit, "geral">, React.LazyExoticComponent<ComponentType<PropsAba>>> = {
   passageiros: lazy(() => import("./abas/AbaPassageiros")),
-  // 07/12: cadastro fácil de documentos + controle (passageiros × documentos exigidos).
-  documentos: lazy(() => import("./abas/AbaDocumentos")),
   logistica: lazy(() => import("./abas/AbaLogistica")),
   checklist: lazy(() => import("./abas/AbaChecklist")),
   financeiro: lazy(() => import("./abas/AbaFinanceiro")),
@@ -94,9 +90,6 @@ export default function ExpedicaoDetalhe({ caminho }: { caminho: string }) {
   const [exp, setExp] = useState<ExpedicaoComAgregados | null | undefined>(undefined);
   const [resumo, setResumo] = useState<ResumoCockpit | null>(null);
   const [editando, setEditando] = useState(false);
-  // 07/12: gaveta "Cadastrar documentos" (null = fechada; arquivos = soltos na página).
-  const [cadastrando, setCadastrando] = useState<{ arquivos: File[] | null } | null>(null);
-  const [soltando, setSoltando] = useState(0);
 
   // ── dados ──
   const carregar = useCallback(async () => {
@@ -169,7 +162,6 @@ export default function ExpedicaoDetalhe({ caminho }: { caminho: string }) {
     exp, fase: info.fase, pax: resumo.rooming.passageiros, requisitos: resumo.requisitos, quartos: resumo.rooming.quartos, alocacoes: resumo.rooming.alocacoes, aereo,
   }) : []), [exp, resumo, info.fase, aereo]);
   const contagens = useMemo(() => contagensMatriz(linhas), [linhas]);
-  const semValor = linhas.some((l) => l.celulas.pagamento.tom === "danger");
   // 30/10: badge da aba Checklist = tarefas atrasadas (mesma conta da Saúde).
   const ckAtrasadas = useMemo(() => (resumo ? resumoChecklist(resumo.checklist, hoje).atrasadas : 0), [resumo, hoje]);
   const lideres = useMemo(() => (resumo?.rooming.passageiros ?? [])
@@ -197,15 +189,10 @@ export default function ExpedicaoDetalhe({ caminho }: { caminho: string }) {
     if (!resumo) return null;
     if (a === "passageiros" && contagens.pendencia) return { txt: String(contagens.pendencia), tom: "warn" };
     if (a === "checklist" && ckAtrasadas) return { txt: String(ckAtrasadas), tom: "danger" };
-    if (a === "financeiro" && semValor) return { txt: "!", tom: "danger" };
     if (a === "arquivos" && resumo.arquivos) return { txt: String(resumo.arquivos), tom: "" };
     return null;
   };
   const Comp = rota.aba !== "geral" ? COMPONENTES[rota.aba] : null;
-  // Arrastar arquivo em qualquer aba abre o cadastro de documentos — menos onde já há área de soltar
-  // própria (Documentos, Arquivos, App do viajante) e pra quem é só leitura.
-  const aceitaSoltar = !somenteLeitura && rota.aba !== "documentos" && rota.aba !== "arquivos" && rota.aba !== "portal";
-  const temArquivo = (e: React.DragEvent) => Array.from(e.dataTransfer?.types ?? []).includes("Files");
   const metaLinha = [
     exp.destino,
     exp.data_embarque ? `${formatDate(exp.data_embarque)} → ${formatDate(exp.data_retorno)}` : "sem datas",
@@ -215,16 +202,7 @@ export default function ExpedicaoDetalhe({ caminho }: { caminho: string }) {
   ].filter(Boolean);
 
   return (
-    <div className="ck-page"
-      onDragEnter={(e) => { if (aceitaSoltar && temArquivo(e)) setSoltando((n) => n + 1); }}
-      onDragLeave={(e) => { if (aceitaSoltar && temArquivo(e)) setSoltando((n) => Math.max(0, n - 1)); }}
-      onDragOver={(e) => { if (aceitaSoltar && temArquivo(e)) e.preventDefault(); }}
-      onDrop={(e) => {
-        if (!aceitaSoltar || e.defaultPrevented || !temArquivo(e)) return;
-        e.preventDefault();
-        setSoltando(0);
-        if (e.dataTransfer.files.length) setCadastrando({ arquivos: Array.from(e.dataTransfer.files) });
-      }}>
+    <div className="ck-page">
       <button type="button" className="ck-voltar" onClick={() => ir(telaLista)}>← {pacote ? "Pacotes" : "Expedições"}</button>
 
       <section className="ck-head" aria-label="Expedição">
@@ -243,7 +221,6 @@ export default function ExpedicaoDetalhe({ caminho }: { caminho: string }) {
             {/* TODO: a Área do Líder (/lider) segue no app antigo e não há endereço dela no QS. */}
             <Btn disabled title="A Área do Líder (/lider) ainda está no app antigo — sem endereço no QS">Portal do líder</Btn>
             <ExtrairDadosClaude expedicaoId={exp.id} gatilho={(abrir) => <Btn onClick={abrir} title="Extrair todos os dados pra conferir na Claude (double check)">Extrair p/ Claude</Btn>} />
-            {!somenteLeitura && <Btn onClick={() => setCadastrando({ arquivos: null })} title="Passaporte, vacina, seguro, aéreo, voucher, cartão de embarque, contrato… (ou arraste o arquivo em qualquer aba)">+ Documento</Btn>}
             {!somenteLeitura && <Btn onClick={() => setEditando(true)}>Editar</Btn>}
           </div>
         </div>
@@ -267,7 +244,7 @@ export default function ExpedicaoDetalhe({ caminho }: { caminho: string }) {
             <button key={a.id} type="button" role="tab" id={`ck-tab-${a.id}`} aria-selected={rota.aba === a.id} aria-controls="ck-painel" className="ck-tab"
               onClick={() => irAba(a.id)}>
               {a.rotulo}
-              {b && <span className={`ck-badge${b.tom ? ` ck-badge--${b.tom}` : ""}`} aria-label={a.id === "financeiro" ? "há passageiro sem valor" : a.id === "checklist" ? "tarefas atrasadas" : undefined}>{b.txt}</span>}
+              {b && <span className={`ck-badge${b.tom ? ` ck-badge--${b.tom}` : ""}`} aria-label={a.id === "checklist" ? "tarefas atrasadas" : undefined}>{b.txt}</span>}
             </button>
           );
         })}
@@ -281,13 +258,6 @@ export default function ExpedicaoDetalhe({ caminho }: { caminho: string }) {
         )}
       </div>
 
-      {soltando > 0 && aceitaSoltar && <div className="dc-solte-aqui" aria-hidden><span>Solte pra cadastrar como documento</span></div>}
-      {cadastrando && (
-        <Suspense fallback={null}>
-          <GavetaCadastrarDocumento exp={exp} arquivos={cadastrando.arquivos} onFechar={() => setCadastrando(null)}
-            onVerControle={() => { setCadastrando(null); irAba("documentos"); }} />
-        </Suspense>
-      )}
       {editando && <EditarExpedicao exp={exp} onFechar={() => setEditando(false)} onSalva={() => { setEditando(false); recarregarTudo(); }} />}
     </div>
   );

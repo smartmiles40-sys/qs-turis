@@ -13,13 +13,11 @@
 // Lógica PURA (sem alias "@/") pra rodar no node:test.
 // -----------------------------------------------------------------------------
 
-export type AbaCockpit = "geral" | "passageiros" | "documentos" | "logistica" | "checklist" | "financeiro" | "arquivos" | "portal";
+export type AbaCockpit = "geral" | "passageiros" | "logistica" | "checklist" | "financeiro" | "arquivos" | "portal";
 
 export const ABAS_COCKPIT: readonly { id: AbaCockpit; rotulo: string }[] = [
   { id: "geral", rotulo: "Visão geral" },
   { id: "passageiros", rotulo: "Passageiros" },
-  // 07/12 (Bruno): lugar fácil pra cadastrar documentos + controle (passageiros × documentos exigidos).
-  { id: "documentos", rotulo: "Documentos" },
   { id: "logistica", rotulo: "Logística" },
   // 30/10 (Bruno): o checklist virou aba própria, entre Logística e Financeiro (saiu de dentro da Logística).
   { id: "checklist", rotulo: "Checklist" },
@@ -52,8 +50,9 @@ export const REDIRECT_ABA: Readonly<Record<string, { aba: AbaCockpit; secao?: Se
   logistica: { aba: "logistica" },
   // 07/12: "documentos" era o Drive do app antigo; agora é a aba Documentos (cadastro + controle),
   // que tem os arquivos por passageiro e do grupo — o Drive completo segue em Arquivos.
-  documentos: { aba: "documentos" },
-  docs: { aba: "documentos" },
+  // 08/12 (Bruno): a aba Documentos saiu (redundante — o documento se anexa no perfil do passageiro).
+  documentos: { aba: "passageiros" },
+  docs: { aba: "passageiros" },
   links: { aba: "arquivos", secao: "links" },
   arquivos: { aba: "arquivos" },
   portal: { aba: "portal" },
@@ -65,7 +64,7 @@ export const REDIRECT_ABA: Readonly<Record<string, { aba: AbaCockpit; secao?: Se
 const SECOES = new Set<string>(["rooming", "roteiro", "divisoes", "checklist", "drive", "links", "docs-lider", "documentos",
   "editar", "app-acesso", "app-roteiro", "app-voos", "app-hospedagem", "app-passeios", "app-info", "app-avisos"]);
 
-/** Abas que não existem em pacote (Logística = rooming + roteiro + divisões). O Checklist aparece nos dois (o padrão tem tipo de produto). */
+/** Abas que não existem em pacote (Logística = só o rooming desde 08/12). O Checklist aparece nos dois (o padrão tem tipo de produto). */
 export const ABAS_FORA_DO_PACOTE: ReadonlySet<AbaCockpit> = new Set(["logistica"]);
 
 function partesDoHash(hash: string): { segs: string[]; query: URLSearchParams } {
