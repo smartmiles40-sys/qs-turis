@@ -1,4 +1,8 @@
 // src/expedicoes/rooming/RoomingBoard.tsx
+// 08/12 (Bruno, tarde): mais visual — cada quarto desenha as VAGAS pela capacidade
+// (Duplo = 2, Triplo = 3…), a vaga livre aparece tracejada e quem passou da conta
+// fica em vermelho; no topo, o painel "Quem divide com quem" (PedidosDivisao.tsx)
+// diz de onde vem cada pedido (Ops, venda, inscrição, app) com quem/quando (0511).
 // 08/12 (Bruno): a Logística ficou SÓ com este quadro, com o nome "Rooming" (o passo a
 // passo e o painel de conferência saíram da tela). Voltaram pra cá "Criar quartos"
 // (vários de uma vez num hotel) e "Baixar Excel".
@@ -31,6 +35,7 @@ import type { DadosRooming } from "./dados";
 import { calcularRooming, capacidade, primeiroNome, quartoCancelado, type Grupo, type GrupoTrecho, type Trecho } from "./calculos";
 import { GavetaCriarQuartos, GavetaDuplicar, GavetaEditarQuarto, type OrigemDuplicar, type PrefillHotel } from "./Gavetas";
 import { exportarRoomingExcel } from "./exportar";
+import PedidosDivisao from "./PedidosDivisao";
 
 const erroDe = (e: unknown) => (e instanceof Error ? e.message : "Algo deu errado");
 
@@ -194,6 +199,8 @@ export default function RoomingBoard({ expId, dados, recarregar }: { expId: stri
             </>}
           </div>
         </div>
+
+        <PedidosDivisao r={r} nomesUsuarios={dados.nomesUsuarios} />
 
         {/* Hotéis */}
         {r.trechos.length === 0 ? (
@@ -423,13 +430,32 @@ function CartaoQuarto({ q, t, r, expId, onEditar, onDuplicar, depois }: {
         </div>
       </div>
       {q.observacoes && <p className="text-[11px] mb-1.5 italic" style={{ color: "var(--ink3)" }}>{q.observacoes}</p>}
+      {/* VAGAS (08/12): uma linha por vaga da capacidade; a livre fica tracejada e
+          quem passou da capacidade aparece com o aviso em vermelho. */}
       <div className="space-y-1.5 min-h-[40px]">
-        {ocup.length === 0 ? (
-          <p className="text-[11.5px] italic py-2" style={{ color: "var(--ink3)" }}>{cancelado ? "Quarto cancelado — não recebe passageiros" : somenteLeitura ? "Vazio" : "Arraste passageiros aqui"}</p>
-        ) : ocup.map((id) => {
-          const p = r.paxById.get(id);
-          return p ? <CartaoPax key={id} p={p} trechoKey={t.key} conexao={r.conexaoByPax.get(p.id)} grupo={r.grupoDoPax(p)} /> : null;
-        })}
+        {cancelado && ocup.length === 0 ? (
+          <p className="text-[11.5px] italic py-2" style={{ color: "var(--ink3)" }}>Quarto cancelado — não recebe passageiros</p>
+        ) : (
+          <>
+            {ocup.map((id, i) => {
+              const p = r.paxById.get(id);
+              if (!p) return null;
+              return (
+                <div key={id}>
+                  <CartaoPax p={p} trechoKey={t.key} conexao={r.conexaoByPax.get(p.id)} grupo={r.grupoDoPax(p)} />
+                  {i >= cap && <p className="text-[10.5px] font-semibold mt-0.5" style={{ color: "var(--red, #B91C1C)" }}>Acima da capacidade do {q.tipo} ({cap})</p>}
+                </div>
+              );
+            })}
+            {!cancelado && Array.from({ length: Math.max(0, cap - ocup.length) }, (_, i) => (
+              <div key={`vaga-${i}`} className="flex items-center gap-2 rounded-lg px-2 py-2 text-[11.5px]"
+                style={{ border: "1.5px dashed var(--line)", color: "var(--ink3)" }}>
+                <Ic d={I.cama} t={14} />
+                <span>{somenteLeitura ? "Vaga livre" : "Vaga livre — arraste alguém aqui"}</span>
+              </div>
+            ))}
+          </>
+        )}
       </div>
     </ZonaSoltar>
   );

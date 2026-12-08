@@ -13,6 +13,21 @@ export interface DadosRooming {
   grupos: { id: string; nome: string }[];
   extensoes: { id: string; nome: string }[];
   contratacoes: { passageiro_id: string; extensao_id: string }[];
+  /** 0511: nome de quem marcou (id do usuário do QS → nome), pro "de onde vem". */
+  nomesUsuarios?: Record<string, string>;
+}
+
+/** Nomes dos usuários do QS que aparecem em passageiros.rooming_origem. Nunca levanta. */
+async function nomesDeQuemMarcou(passageiros: PassageiroRow[]): Promise<Record<string, string>> {
+  const ids = new Set<string>();
+  for (const p of passageiros) for (const r of Object.values(p.rooming_origem ?? {})) if (r?.por) ids.add(r.por);
+  if (!ids.size) return {};
+  try {
+    const { data } = await supabase.from("qs_users").select("id, name").in("id", [...ids]);
+    return Object.fromEntries(((data as { id: string; name: string }[] | null) ?? []).map((u) => [u.id, u.name]));
+  } catch {
+    return {};
+  }
 }
 
 export async function carregarRooming(expId: string): Promise<DadosRooming> {
@@ -22,11 +37,12 @@ export async function carregarRooming(expId: string): Promise<DadosRooming> {
     lerTudo<{ id: string; nome: string; ordem: number }>("grupos_expedicao", (q) => q.eq("expedicao_id", expId), "id, nome, ordem"),
     lerTudo<{ id: string; nome: string; ordem: number; created_at: string }>("extensoes", (q) => q.eq("expedicao_id", expId), "id, nome, ordem, created_at"),
   ]);
-  const [alocacoes, contratacoes] = await Promise.all([
+  const [alocacoes, contratacoes, nomesUsuarios] = await Promise.all([
     quartos.length ? lerPorIds<AlocacaoQuartoRow>("passageiro_quarto", "quarto_id", quartos.map((q) => q.id)) : Promise.resolve([]),
     extensoes.length
       ? lerPorIds<{ passageiro_id: string; extensao_id: string }>("passageiro_extensao", "extensao_id", extensoes.map((e) => e.id), "id, passageiro_id, extensao_id")
       : Promise.resolve([]),
+    nomesDeQuemMarcou(passageiros),
   ]);
   // ocupantes em ordem de chegada (o antigo dependia da ordem que o banco devolvia)
   alocacoes.sort((a, b) => (a.created_at ?? "").localeCompare(b.created_at ?? "") || a.id.localeCompare(b.id));
@@ -38,6 +54,7 @@ export async function carregarRooming(expId: string): Promise<DadosRooming> {
     grupos: grupos.map((g) => ({ id: g.id, nome: g.nome })),
     extensoes: extensoes.map((e) => ({ id: e.id, nome: e.nome })),
     contratacoes,
+    nomesUsuarios,
   };
 }
 

@@ -207,6 +207,8 @@ export type PassageiroRow = {
   acompanhante_divide_quarto: string | null;
   acompanhante_vinculo?: string | null;
   acompanhante_dividir_com?: string | null;
+  /** 0511: quem mudou e quando cada campo de "quem divide com quem" (por = usuário do QS; null = sistema/viajante). */
+  rooming_origem?: Record<string, { por: string | null; em: string }> | null;
   // Perfil/conexão do formulário de inscrição (jsonb) + foto (migration 0038)
   perfil_viajante?: PerfilViajante | null;
   foto_arquivo_id?: string | null;

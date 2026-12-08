@@ -151,7 +151,7 @@ const STOP = new Set(["de", "da", "do", "das", "dos", "e", "di", "del", "la", "v
 const tokens = (s: string) => normalizarNome(s).split(" ").filter((t) => t.length >= 2 && !STOP.has(t));
 
 /** Candidatos (ativos, ≠ autor) cujo nome bate com o nome escrito. */
-function candidatosPorNome(nome: string, ativos: PaxDivisao[], autorId: string): PaxDivisao[] {
+export function candidatosPorNome(nome: string, ativos: PaxDivisao[], autorId: string): PaxDivisao[] {
   const alvo = normalizarNome(nome);
   const tk = tokens(nome);
   if (!alvo || tk.length === 0) return [];
