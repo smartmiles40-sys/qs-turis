@@ -6,6 +6,9 @@
 // agendamento que o SDR fez — pra quem foi e por quê ("Era a vez" ou "Fulano
 // já tinha reunião nesse horário").
 //
+// 08/12 (tarde): fica embaixo da Agenda do closer (não é mais item do menu),
+// abrindo no mês atual — dezembro inteiro entrou na conta pela 0507.
+//
 // Só aparece aqui o que o SDR agendou pelo sistema. O que closer e gestor
 // marcam (retorno, retomada…) e as remarcações não entram na conta.
 // -----------------------------------------------------------------------------
@@ -46,7 +49,7 @@ function nomeDoMes(d: Date): string {
   return s.charAt(0).toUpperCase() + s.slice(1);
 }
 
-export default function RodizioPage() {
+export default function RodizioPage({ embutido = false }: { embutido?: boolean } = {}) {
   const [mes, setMes] = useState(() => inicioDoMesDe(new Date()));
   const [linhas, setLinhas] = useState<AgendamentoDaFila[]>([]);
   const [titulares, setTitulares] = useState<{ id: string; name: string }[]>([]);
@@ -95,10 +98,10 @@ export default function RodizioPage() {
   );
 
   return (
-    <div className="space-y-5">
+    <div className={embutido ? "space-y-5 mt-10 pt-8 border-t" : "space-y-5"} style={embutido ? { borderColor: "var(--line)" } : undefined}>
       <div className="flex flex-wrap items-end gap-3">
         <div className="flex-1 min-w-[220px]">
-          <h1 className="text-[22px] font-bold" style={{ color: "var(--ink)" }}>Rodízio dos agendamentos</h1>
+          <h2 className={embutido ? "text-[18px] font-bold" : "text-[22px] font-bold"} style={{ color: "var(--ink)" }}>Rodízio dos agendamentos</h2>
           <p className="text-[13px]" style={{ color: "var(--ink3)" }}>
             1 pra 1 em cada fila. Só conta o que o SDR agenda — o que o closer ou o gestor marcam e as remarcações ficam fora.
           </p>

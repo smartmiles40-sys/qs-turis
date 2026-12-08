@@ -151,7 +151,6 @@ export default function CloserApp() {
     { id: "vendas", rotulo: "Vendas", icone: ICONES_AREA.dinheiro, itens: [
       { id: "pipeline", rotulo: "Pipeline" },
       { id: "agenda", rotulo: "Agenda" },
-      { id: "rodizio", rotulo: "Rodízio" },
       { id: "whatsapp", rotulo: "Conversas" },
     ] },
     { id: "demandas", rotulo: "Demandas", icone: ICONES_AREA.pedidos, itens: [
@@ -198,6 +197,10 @@ export default function CloserApp() {
           <Cerca nome="a agenda">
             <ReunioesCloser aba={abaAgenda} onAba={(a) => ir({ tela: "agenda", id: a })} onOpenLead={abrirLead} />
           </Cerca>
+        )}
+        {tela === "agenda" && abaAgenda && (
+          // 08/12: o rodízio dos agendamentos fica embaixo da agenda (saiu do menu).
+          <Cerca nome="o rodízio"><RodizioPage embutido /></Cerca>
         )}
         {tela === "leads" && <Cerca nome="os leads"><LeadsPage onOpenLead={abrirLead} onOpenCadenceCreate={() => undefined} /></Cerca>}
         {tela === "lead" && rota.id && (
