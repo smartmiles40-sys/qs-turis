@@ -148,3 +148,24 @@ test("alerta e selo", () => {
   assert.equal(seloDoCard({ id: "1", status: "perdido" })?.texto, "Sem card no Bitrix");
   assert.equal(seloDoCard({ id: "1", bitrix_card_status: "so_qs" }), null);
 });
+
+// 08/12/2026 (caso Tereza Cristina): a ficha do cliente manda no contato.
+test("decidirVinculo: ficha do cliente aponta outro contato → cria no contato da ficha", () => {
+  const achado = { achou: true, contatoId: "999", dealId: "1", deal: { DATE_CREATE: new Date(T0).toISOString() } };
+  const p = decidirVinculo({ created_at: new Date(T0).toISOString() }, achado, null, "7071");
+  assert.equal(p.acao, "criar");
+  assert.equal(p.contatoId, "7071");
+  assert.match(p.motivo, /ficha do cliente/);
+});
+
+test("decidirVinculo: ficha igual ao contato achado segue a regra normal", () => {
+  const achado = { achou: true, contatoId: "7071", dealId: "1", deal: { DATE_CREATE: new Date(T0).toISOString() } };
+  const p = decidirVinculo({ created_at: new Date(T0).toISOString() }, achado, null, "7071");
+  assert.equal(p.acao, "vincular");
+});
+
+test("decidirVinculo: telefone não achou, mas a ficha tem contato → cria nele", () => {
+  const p = decidirVinculo({}, { achou: false }, null, "7071");
+  assert.equal(p.acao, "criar");
+  assert.equal(p.contatoId, "7071");
+});

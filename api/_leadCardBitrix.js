@@ -74,9 +74,18 @@ export function planoDaFalha(tentativasAntes, erro, agoraMs = Date.now()) {
  *   ocupadoPor = lead do QS que já usa o negócio achado ({ id, full_name }) ou null
  * → { acao: 'vincular'|'criar'|'erro', dealId?, contatoId?, motivo }
  */
-export function decidirVinculo(lead, achado, ocupadoPor) {
+export function decidirVinculo(lead, achado, ocupadoPor, contatoDaFicha = null) {
   if (!achado || achado.indisponivel) {
     return { acao: 'erro', motivo: `não consegui perguntar ao Bitrix (${achado?.motivo || 'sem resposta'})` };
+  }
+  // A FICHA DO CLIENTE MANDA (08/12/2026, caso Tereza Cristina): quando o lead
+  // já está ligado a uma ficha (rel_clientes) com contato no Bitrix, o negócio
+  // nasce NESSE contato. O telefone sozinho devolvia o 1º contato que tivesse o
+  // número — um cadastro lixo "Tainara" com o telefone da agência e 8 e-mails —
+  // e a volta do Bitrix trocava o nome e o telefone do lead pelos dele.
+  if (contatoDaFicha && String(achado.contatoId || '') !== String(contatoDaFicha)) {
+    const outro = achado.achou && achado.contatoId ? ` (o telefone achou o contato ${achado.contatoId})` : '';
+    return { acao: 'criar', contatoId: String(contatoDaFicha), motivo: `a ficha do cliente aponta o contato ${contatoDaFicha}${outro}: cria o negócio no contato da ficha` };
   }
   if (achado.semTelefone) return { acao: 'criar', contatoId: null, motivo: 'lead sem telefone: cria contato e negócio novos' };
   if (!achado.achou) return { acao: 'criar', contatoId: null, motivo: 'telefone não existe no Bitrix: cria contato e negócio' };
@@ -99,6 +108,18 @@ const dorme = (ms) => new Promise((r) => setTimeout(r, ms));
 const id = (v) => encodeURIComponent(String(v));
 /** Valor entre aspas para filtro dentro de or=/and= do PostgREST. */
 const pgv = (v) => encodeURIComponent(`"${String(v).replace(/["\\]/g, '\\$&')}"`);
+
+/** Contato do Bitrix da ficha do cliente ligada ao lead (rel_clientes), ou null. */
+async function contatoDaFicha(clienteId) {
+  if (!clienteId) return null;
+  try {
+    const rows = await rest(`rel_clientes?select=bitrix_contato_id&id=eq.${id(clienteId)}&limit=1`);
+    const c = Array.isArray(rows) && rows[0] ? String(rows[0].bitrix_contato_id || '').trim() : '';
+    return /^\d+$/.test(c) ? c : null;
+  } catch {
+    return null;
+  }
+}
 
 async function lerLead(leadId) {
   const rows = await rest(`qs_leads?select=*&id=eq.${id(leadId)}&limit=1`);
@@ -147,7 +168,7 @@ export async function planejarCard(lead) {
     ? await procurarNegocioPorTelefone(lead.phone, 6_000)
     : { achou: false, semTelefone: true };
   const ocupadoPor = achado?.dealId ? await quemUsaONegocio(achado.dealId) : null;
-  return decidirVinculo(lead, achado, ocupadoPor);
+  return decidirVinculo(lead, achado, ocupadoPor, await contatoDaFicha(lead?.cliente_id));
 }
 
 /**

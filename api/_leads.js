@@ -414,6 +414,29 @@ export async function gravarUtm(leadId, payload) {
   }
 }
 
+/**
+ * NÃO SOBRESCREVER O QUE O TIME DIGITOU (08/12/2026, caso Tereza Cristina).
+ * O lead nasce no QS → o QS abre o negócio no Bitrix → o Bitrix devolve o
+ * negócio por aqui. Antes a volta trocava nome, telefone e e-mail do lead pelo
+ * que veio do contato do Bitrix — e quando o contato era um cadastro sujo
+ * (telefone da agência, 8 e-mails), o lead "virava Tainara". Agora o Bitrix só
+ * PREENCHE o que está vazio; o nome também troca quando é provisório
+ * ("WhatsApp 1234", só número). Puro.
+ */
+export function nomeProvisorio(nome) {
+  const s = String(nome || '').trim();
+  if (!s) return true;
+  if (/^whatsapp( |$)/i.test(s)) return true;
+  return !/[a-zà-ú]/i.test(s); // só número/símbolo
+}
+export function completarContato(atual, { email, phone, nome }) {
+  const patch = {};
+  if (email && !String(atual?.email || '').trim()) patch.email = email;
+  if (phone && !String(atual?.phone || '').trim()) patch.phone = phone;
+  if (nome && nomeProvisorio(atual?.full_name)) patch.full_name = nome;
+  return patch;
+}
+
 export async function createInboundLead(payload, opts = {}) {
   // Contato normalizado UMA vez — usado no dedupe, no patch e na gravação.
   const email = normEmail(payload.email);
@@ -444,10 +467,7 @@ export async function createInboundLead(payload, opts = {}) {
     try {
       const existing = await rest(`qs_leads?select=*&bitrix_id=eq.${encodeURIComponent(bitrixId)}&limit=1`);
       if (existing && existing[0]) {
-        const patch = {};
-        if (email) patch.email = email;
-        if (phone) patch.phone = phone;
-        if (buildFullName(payload)) patch.full_name = buildFullName(payload);
+        const patch = completarContato(existing[0], { email, phone, nome: buildFullName(payload) });
         if (payload.segment) patch.segment = payload.segment; // Fonte do Bitrix
         { const ls = pickLeadScore(payload); if (ls) patch.lead_score = ls; } // temperatura do Bitrix
         if (Object.keys(patch).length > 0) {
@@ -480,9 +500,7 @@ export async function createInboundLead(payload, opts = {}) {
           : null;
         const mesmo = cheio?.[0] ?? null;
         if (mesmo && !mesmo.bitrix_id) {
-          const patch = { bitrix_id: bitrixId };
-          if (email) patch.email = email;
-          if (buildFullName(payload)) patch.full_name = buildFullName(payload);
+          const patch = { bitrix_id: bitrixId, ...completarContato(mesmo, { email, nome: buildFullName(payload) }) };
           if (payload.segment) patch.segment = payload.segment;
           { const ls = pickLeadScore(payload); if (ls) patch.lead_score = ls; }
           await rest(`qs_leads?id=eq.${mesmo.id}`, { method: 'PATCH', body: patch, prefer: 'return=minimal' });
