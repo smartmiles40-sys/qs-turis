@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 
 vi.mock("@/lib/supabase", () => ({ supabase: {} }));
 
-import { escolherNoHorario, ordemDaFila, type AgendamentoDaFila, type DadosDoTime } from "./closerAgenda";
+import { escolherNoHorario, ordemDaFila, type AgendamentoDaFila, type DadosDoTime } from "@/lib/qs/closerAgenda";
 import type { Meeting, SdrUser } from "@/components/sdr/types";
 
 const bruno = { id: "b", name: "Bruno Matheus" } as SdrUser;
@@ -43,7 +43,7 @@ describe("rodízio 1 pra 1", () => {
 
   it("da vez ocupado no horário → vai pro outro, e o da vez segue primeiro", () => {
     const ordem = ordemDaFila([bruno, talita], [linha("b", "expedicao", 1)], "expedicao").map((p) => p.id);
-    const ocupada = { id: "m1", closer_id: "t", status: "agendada", scheduled_at: amanha15.toISOString(), duration_min: 60 };
+    const ocupada = { id: "m1", closer_id: "t", status: "agendada" as const, scheduled_at: amanha15.toISOString(), duration_min: 60 };
     const v = escolherNoHorario(dados([ocupada]), amanha15, 60, { ordem });
     expect(v?.id).toBe("b");
     expect(v?.daVezId).toBe("t");
