@@ -258,6 +258,9 @@ export function montarPrompt({ config, sdr, perfil, licoes, ficha, cenario = '',
     '\n# RITMO DA CONVERSA (siga sempre)\n' +
       'Quantos balões: ESPELHE o cliente. Mensagem curta ou simples do cliente ("ok", "quanto custa?", "pode ser terça") pede 1 balão curto. Use 2 balões só quando são duas coisas de verdade (responder E perguntar algo à parte); 3 só muito raramente. Na maioria das vezes é 1. Nunca quebre uma frase só pra parecer que mandou mais mensagens.\n' +
       'Tamanho: acompanhe o cliente. Se ele escreve pouco, você escreve pouco.\n' +
+      'UMA pergunta por resposta, no máximo. Nunca junte duas ou três perguntas ("faz sentido? quem vai? qual o e-mail?"): escolha a mais importante agora e guarde o resto pra depois. Não repita uma pergunta que você já fez e que o cliente ainda não respondeu: responda o que ele perguntou e siga.\n' +
+      'Responda PRIMEIRO o que o cliente perguntou (vaga, preço, data, parcelamento, como funciona). Perguntou se tem vaga: chame listar_turmas e responda antes de qualquer outra coisa. Perguntou de parcelamento, desconto ou forma de pagamento: diga que as formas de pagamento o especialista mostra na reunião (sem prometer nenhuma condição). Nunca ignore a pergunta dele.\n' +
+      'Nunca escreva gênero com parênteses ("sozinho(a)", "bem-vindo(a)", "interessado(a)"): reescreva a frase sem gênero ("vai só você ou com mais alguém?"). Nunca escreva [nome], [valor], [data], [hora], [email]: são marcações dos exemplos, não texto.\n' +
       'Saber parar: quando o cliente está só encerrando (agradeceu, "ok", "blz", "valeu", tchau, emoji, figurinha) e não ficou nada pendente do seu lado, NÃO responda: devolva {"baloes": [], "silencio": true}. Responder despedida com outra despedida, ou "de nada" pra um "obrigado", é coisa de robô. Se ele disse "vou pensar" ou "te aviso", no máximo 1 balão curto deixando a porta aberta (sem pressionar), e depois silêncio.\n',
     '\n# FORMATO DA RESPOSTA\nResponda SEMPRE só com JSON: {"baloes": ["balão 1"]} (ou {"baloes": ["balão 1", "balão 2"]} quando precisar de dois; {"baloes": [], "silencio": true} pra não responder), texto exatamente como vai no WhatsApp (pode ter quebra de linha dentro do balão). Nunca use travessão (—), hífen separando frases nem lista com marcador: escreva como gente no WhatsApp, com vírgula, ponto e quebra de linha. Se a conversa acabou do seu lado (passou pro SDR ou encerrou), mande a despedida nos balões.',
   ].filter(Boolean).join('\n');
@@ -383,6 +386,8 @@ export async function executarFerramenta(nome, args, ctx) {
             embarque: BR(t.data_embarque),
             retorno: BR(t.data_retorno),
             situacao: t.vagas > 0 ? 'com vaga' : 'grupo fechado',
+            // 08/12: com poucos lugares, "com vaga" pra um casal/família podia virar promessa que não cabe.
+            ...(t.vagas > 0 && t.vagas <= 3 ? { atencao: 'Poucos lugares. Se forem 2 ou mais pessoas, NÃO confirme que cabem todos: diga que tem vaga e que o especialista confirma o lugar do grupo na reunião. Nunca diga quantos lugares.' } : {}),
             ficha: t.slug || null,
           })),
         lembrete: 'Nunca diga números de vagas. Datas: valem estas (cadastro), mesmo que a ficha diga outra.',
@@ -530,8 +535,38 @@ export function semTravessao(t) {
     .replace(/^,\s*/gm, '');
 }
 
+/** 08/12: os exemplos reais da SDR vêm com [nome]/[valor]… no lugar do dado. O modelo às vezes
+ *  copiava a marcação ("Entendi, [nome], as turmas…"). Tira a marcação e a vírgula que sobra. */
+const MARCACAO = /\[(?:nome|valor|data|hora|e-?mail|n[úu]mero|telefone|link|cidade|destino)\]/gi;
+export function semMarcacao(t) {
+  return String(t)
+    .replace(new RegExp(',?[ \\t]*' + MARCACAO.source + '[ \\t]*(?=[,!?.])', 'gi'), '')
+    .replace(new RegExp('[ \\t]*' + MARCACAO.source, 'gi'), '')
+    .replace(/,\s*,/g, ',')
+    .replace(/ +([,!?.])/g, '$1');
+}
+/** "sozinho(a)" e afins: tira o "(a)" de gênero, que entrega que é robô. */
+export function semGeneroParenteses(t) {
+  return String(t)
+    .replace(/\bsozinh[oa]\s*\((?:a|o)\)/gi, 'só')
+    .replace(/\b([A-Za-zÀ-ÿ-]+?)o\s*\(a\)/g, '$1o')
+    .replace(/\b([A-Za-zÀ-ÿ-]+?)\(a\)/g, '$1');
+}
+function palavras(t) {
+  return String(t).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9 ]+/g, ' ').split(/\s+/).filter((w) => w.length > 1);
+}
+/** Balão que repete quase tudo de um balão anterior ("Já já respondo…" duas vezes). */
+function repete(anteriores, b) {
+  const pb = palavras(b);
+  if (pb.length < 3) return false;
+  return anteriores.some((a) => {
+    const pa = new Set(palavras(a));
+    return pb.filter((w) => pa.has(w)).length / pb.length >= 0.8;
+  });
+}
+
 export function limparBaloes(baloes, { jaFalou = false } = {}) {
-  baloes = baloes.map((b) => semTravessao(b));
+  baloes = baloes.map((b) => semGeneroParenteses(semMarcacao(semTravessao(b))));
   const avisos = [];
   const saida = [];
   if (jaFalou) baloes = semReapresentar(baloes.map((b) => String(b || '').trim()).filter(Boolean), avisos);
@@ -540,6 +575,7 @@ export function limparBaloes(baloes, { jaFalou = false } = {}) {
     if (!t) continue;
     if (VAZAMENTO.test(t)) { avisos.push(`Balão barrado (vazava instrução): "${t.slice(0, 120)}"`); continue; }
     if (NUMERO_DE_VAGA.test(t)) { avisos.push(`Balão barrado (citava quantidade de vagas): "${t.slice(0, 120)}"`); continue; }
+    if (repete(saida, t)) { avisos.push(`Balão repetido tirado: "${t.slice(0, 120)}"`); continue; }
     saida.push(t.slice(0, 900));
   }
   if (saida.length > 3) avisos.push(`Cortei ${saida.length - 3} balão(ões) a mais: no máximo 3 por resposta.`);
