@@ -175,6 +175,92 @@ export async function closersPorPrioridade() {
   return { todos, titulares, reservas };
 }
 
+// ─── RODÍZIO NOVO (0505, 08/12) — por enquanto só a IA de atendimento pede ───
+//
+// A IA marcava pela alternância antiga (gloria_ultimo_closer): a reunião dela
+// não entrava na conta do mês (qs_rodizio_fila), não separava expedição de
+// pacote, e oferecia horário de closer que não aceita agendamento ou fora do
+// expediente dele. Com `fila`, a escolha é a MESMA do agendamento do SDR
+// (closerAgenda.escolherEspecialista): só quem aceita agendamento, no
+// expediente dele, na ordem da fila do mês. Glória e autoagendamento seguem
+// como estavam (sem `fila`).
+
+// Feriados nacionais (MM-DD fixos + móveis de 2027). Ninguém marca reunião neles.
+const FERIADOS = new Set(['01-01', '04-21', '05-01', '09-07', '10-12', '11-02', '11-15', '11-20', '12-25',
+  '2027-02-08', '2027-02-09', '2027-03-26', '2027-05-27']);
+export function ehFeriado(d) {
+  const p = emSP(d);
+  const md = `${String(p.mes).padStart(2, '0')}-${String(p.dia).padStart(2, '0')}`;
+  return FERIADOS.has(md) || FERIADOS.has(`${p.ano}-${md}`);
+}
+
+async function closersDoRodizioNovo() {
+  const [{ todos, titulares, reservas }, cfg, exp] = await Promise.all([
+    closersPorPrioridade(),
+    rest('qs_closer_config?select=closer_id,is_bookable').catch(() => []),
+    rest('qs_closer_availability?select=closer_id,weekday,start_time,end_time').catch(() => []),
+  ]);
+  const fora = new Set((Array.isArray(cfg) ? cfg : []).filter((c) => c.is_bookable === false).map((c) => c.closer_id));
+  const ok = (c) => !fora.has(c.id);
+  return { todos: todos.filter(ok), titulares: titulares.filter(ok), reservas: reservas.filter(ok), expediente: Array.isArray(exp) ? exp : [] };
+}
+
+const hhmm = (t) => { const [h, m] = String(t || '').split(':').map(Number); return (h || 0) * 60 + (m || 0); };
+/** O closer atende nesse horário (qs_closer_availability)? Sem expediente cadastrado = não restringe. */
+function atendeNoHorario(expediente, closerId, inicio, fim) {
+  const dele = expediente.filter((a) => a.closer_id === closerId);
+  if (!dele.length) return true;
+  const p = emSP(inicio);
+  const ini = p.hora * 60 + p.min;
+  const dur = Math.round((fim.getTime() - inicio.getTime()) / 60_000);
+  return dele.some((a) => Number(a.weekday) === p.diaSemana && hhmm(a.start_time) <= ini && ini + dur <= hhmm(a.end_time));
+}
+
+/** Ordem da fila (= ordemDaFila do front): menos recebidos no mês; empate → quem não recebeu o último; depois nome. */
+export async function ordemDoRodizio(fila, closers, agora = new Date()) {
+  const p = emSP(agora);
+  const inicioMes = instanteEmSP(p.ano, p.mes, 1, 0, 0).toISOString();
+  const base = `qs_meetings?select=closer_id,created_at,aprovacao&rodizio_fila=eq.${fila}&reagendado_de=is.null`;
+  const [doMes, antes] = await Promise.all([
+    rest(`${base}&created_at=gte.${inicioMes}&order=created_at.asc&limit=1000`).catch(() => []),
+    rest(`${base}&created_at=lt.${inicioMes}&or=(aprovacao.is.null,aprovacao.neq.recusada)&order=created_at.desc&limit=1`).catch(() => []),
+  ]);
+  const mes = (Array.isArray(doMes) ? doMes : []).filter((m) => (m.aprovacao || '') !== 'recusada');
+  const ultimo = mes.length ? mes[mes.length - 1].closer_id : (Array.isArray(antes) && antes[0] ? antes[0].closer_id : null);
+  const conta = (id) => mes.filter((m) => m.closer_id === id).length;
+  return [...closers].sort((a, b) => conta(a.id) - conta(b.id)
+    || Number(a.id === ultimo) - Number(b.id === ultimo)
+    || String(a.name).localeCompare(String(b.name), 'pt-BR'));
+}
+
+async function duasOpcoesDoRodizio({ periodo, dia, agora, fila }) {
+  const { todos, titulares, reservas, expediente } = await closersDoRodizioNovo();
+  if (!todos.length) return { ok: false, motivo: 'sem_closer', opcoes: [] };
+  const janelas = await ocupacao(agora, new Date(agora.getTime() + (DIAS_A_FRENTE + 1) * 86_400_000), todos);
+  const filtroDe = (closerId) => (inicio, fim) => !ehFeriado(inicio) && atendeNoHorario(expediente, closerId, inicio, fim);
+  const ordem = await ordemDoRodizio(fila, titulares, agora);
+  const daVez = ordem[0] || null;
+  const tentar = [...ordem];
+  if (reservas.length) {
+    let titularTemHorario = false;
+    for (const c of titulares) {
+      if ((await horariosLivres({ closerId: c.id, limite: 1, agora, janelas, filtro: filtroDe(c.id) })).length) { titularTemHorario = true; break; }
+    }
+    if (!titularTemHorario) tentar.push(...reservas);
+  }
+  for (const closer of tentar) {
+    const livres = await horariosLivres({ closerId: closer.id, periodo, dia, limite: 2, agora, janelas, filtro: filtroDe(closer.id) });
+    if (livres.length) {
+      return {
+        ok: true,
+        closer: { id: closer.id, nome: closer.name, email: closer.email },
+        opcoes: livres.map((d) => ({ id: `${closer.id}|${d.toISOString()}`, quando: comoOTimeFala(d, agora), especialista: closer.name })),
+      };
+    }
+  }
+  return { ok: false, motivo: 'sem_horario', opcoes: [] };
+}
+
 /**
  * De quem é a vez.
  *
@@ -400,7 +486,7 @@ function doPeriodo(d, periodo) {
  * `dia` (YYYY-MM-DD em São Paulo) prende num dia só — é o que responde "e na
  * quinta, tem ?". Sem ele, varre os próximos dias úteis.
  */
-export async function horariosLivres({ closerId, periodo = null, dia = null, limite = 6, agora = new Date(), janelas = null, regras = null } = {}) {
+export async function horariosLivres({ closerId, periodo = null, dia = null, limite = 6, agora = new Date(), janelas = null, regras = null, filtro = null } = {}) {
   const r = comRegras(regras);
   const de = new Date(agora.getTime());
   const ate = new Date(agora.getTime() + (r.diasAFrente + 1) * 86_400_000);
@@ -423,6 +509,7 @@ export async function horariosLivres({ closerId, periodo = null, dia = null, lim
       if (inicio.getTime() < cedoDemais) continue;
       if (!doPeriodo(inicio, periodo)) continue;
       if (!estaLivre(ocupado, closerId, inicio.getTime(), fim.getTime())) continue;
+      if (filtro && !filtro(inicio, fim)) continue;
       achados.push(inicio);
     }
   }
@@ -596,7 +683,8 @@ export async function escolherCloserLivre({ inicio, duracaoMin = DURACAO_MIN, ag
  * então o modelo não tem como inventar horário nem trocar de especialista no
  * meio do caminho.
  */
-export async function duasOpcoes({ periodo = null, dia = null, agora = new Date() } = {}) {
+export async function duasOpcoes({ periodo = null, dia = null, agora = new Date(), fila = null } = {}) {
+  if (fila === 'expedicao' || fila === 'pacote') return duasOpcoesDoRodizio({ periodo, dia, agora, fila });
   const { todos, titulares, reservas } = await closersPorPrioridade();
   if (!todos.length) return { ok: false, motivo: 'sem_closer', opcoes: [] };
 
@@ -984,7 +1072,7 @@ export async function quemLevaOCredito(lead, closer) {
  * uma reunião marcada sem link do Meet é um problema pequeno; um cliente que
  * escolheu horário e não foi marcado é o problema grande.
  */
-export async function marcarReuniao({ lead, opcao, email = null, titulo = null, resumo = null, origem = ORIGEM_GLORIA, regras = null, produto = null, temperatura = null }) {
+export async function marcarReuniao({ lead, opcao, email = null, titulo = null, resumo = null, origem = ORIGEM_GLORIA, regras = null, produto = null, temperatura = null, fila = null }) {
   const r = comRegras(regras);
   const closers = await closersAtivos();
   const closer = closers.find((c) => c.id === opcao.closerId);
@@ -1028,6 +1116,18 @@ export async function marcarReuniao({ lead, opcao, email = null, titulo = null, 
   // `quemLevaOCredito`, que é onde mora a regra.
   const sdrCredito = await quemLevaOCredito(lead, closer);
 
+  // 08/12: com fila, a reunião entra na conta do rodízio (tela Rodízio), como a do SDR.
+  let rodizio = null;
+  if (fila === 'expedicao' || fila === 'pacote') {
+    const { titulares } = await closersDoRodizioNovo();
+    const daVez = (await ordemDoRodizio(fila, titulares, agora))[0] || null;
+    rodizio = {
+      rodizio_fila: fila,
+      rodizio_da_vez: daVez?.id ?? null,
+      rodizio_motivo: !daVez || daVez.id === closer.id ? 'Era a vez' : `${daVez.name} não tinha horário livre no que o cliente pediu (IA de atendimento)`,
+    };
+  }
+
   const row = {
     lead_id: lead.id,
     lead_name: nome,
@@ -1051,6 +1151,7 @@ export async function marcarReuniao({ lead, opcao, email = null, titulo = null, 
     // e a temperatura diz a ele quem atender primeiro, como no agendamento do SDR.
     ...(produto ? { produto } : {}),
     ...(temperatura ? { temperatura_sdr: temperatura } : {}),
+    ...(rodizio || {}),
     notes: [
       `${origem.frase} · Especialista: ${closer.name}`,
       emailLimpo ? `E-mail: ${emailLimpo}` : 'SEM E-MAIL — o cliente não quis passar, o convite do Google não vai pra ele',

@@ -31,11 +31,14 @@ import { pediuParaParar } from './_waOptout.js';
 import { assinarTexto, signatureEnabled, signatureName, toE164BR } from './_wa.js';
 import { lerConfig, lerSdr, lerPerfil, licoesAprovadas, rodarAgente, nomeDoSdr } from './_iaAtend.js';
 import { dentroDoHorario } from './_iaHorario.js';
+import { ehFeriado } from './_agenda.js';
 
 const q = encodeURIComponent;
 const ESPERA_MS = 12_000;           // cliente costuma mandar 2–3 balões seguidos
 const TRAVA_MS = 150_000;           // ninguém mais responde este lead enquanto isso
 const SDR_RECENTE_MS = 2 * 3600_000;
+const SDR_CONVERSANDO_MS = 3 * 86_400_000; // SDR respondeu o cliente nesses dias = a conversa é dele
+const TETO_MSGS_IA = 40;                    // passou disso numa conversa, volta pro SDR (custo e bom senso)
 export const SUFIXO_IA = ' - IA';
 
 const dormir = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -159,6 +162,71 @@ async function clienteEscreveuDepois(leadId, desde) {
   return !!r?.length;
 }
 
+/** Mensagem do SDR de verdade (não da IA, não automática). */
+const ehDoSdr = (m) => m.direction === 'out'
+  && !String(m.sender_name || '').endsWith(SUFIXO_IA)
+  && !/^autom[áa]tico/i.test(String(m.sender_name || ''));
+
+/** O SDR mandou mensagem (pelo QS ou pelo celular) depois de `desde`? */
+async function sdrEscreveuDepois(leadId, desde) {
+  if (!desde) return false;
+  const r = await rest(
+    `qs_wa_messages?select=direction,sender_name&lead_id=eq.${q(leadId)}&direction=eq.out&deleted_at=is.null&sent_at=gt.${q(desde)}&limit=20`,
+  ).catch(() => []);
+  return (r || []).some(ehDoSdr);
+}
+
+/**
+ * 08/12: a IA sai da conversa e o SDR FICA SABENDO. Antes ela só virava
+ * 'humano' e o cliente lia "já já te respondo": sem tarefa, sem aviso, e a
+ * bolha da IA tinha zerado o "não lida" — a conversa ia pra "esperando o
+ * cliente" e ninguém respondia.
+ */
+async function devolverAoSdr({ leadId, sdrId, motivo, extra = {} }) {
+  const agora = new Date().toISOString();
+  await rest(`ia_atend_conversas?lead_id=eq.${q(leadId)}`, {
+    method: 'PATCH', prefer: 'return=minimal',
+    body: { estado: 'humano', motivo: String(motivo).slice(0, 200), assumida_em: agora, atualizada_em: agora, processando_ate: null, ...extra },
+  }).catch((e) => console.warn('[ia-vivo] não devolvi a conversa:', e?.message));
+  await avisarSdr({ leadId, sdrId, motivo });
+}
+
+async function avisarSdr({ leadId, sdrId, motivo }) {
+  if (!sdrId) return;
+  const aberta = await rest(
+    `qs_tasks?select=id&lead_id=eq.${q(leadId)}&status=in.(pendente,atrasada)&tags=cs.{ia_atendimento}&limit=1`,
+  ).catch(() => []);
+  if (!aberta?.length) {
+    await rest('qs_tasks', {
+      method: 'POST', prefer: 'return=minimal',
+      body: {
+        lead_id: leadId, owner_id: sdrId, channel_type: 'whatsapp', priority: 'alta',
+        scheduled_at: new Date().toISOString(), status: 'pendente', is_extra: true,
+        notes: `A IA de atendimento passou esta conversa pra você: ${String(motivo).slice(0, 200)}. Responda o cliente no WhatsApp.`,
+        tags: ['ia_atendimento', 'responder'],
+      },
+    }).catch((e) => console.warn('[ia-vivo] tarefa pro SDR não criada:', e?.message));
+  }
+  // A conversa volta a aparecer como "não lida" na caixa do SDR.
+  await rest(`qs_wa_threads?lead_id=eq.${q(leadId)}&unread=eq.0`, {
+    method: 'PATCH', prefer: 'return=minimal', body: { unread: 1 },
+  }).catch(() => {});
+}
+
+/** Lead que não é mais prospecção (vendido, com o closer, já teve reunião): a IA não entra. */
+async function naoEhProspeccao(leadId, sdrId) {
+  const [lead, reunioes] = await Promise.all([
+    rest(`qs_leads?select=status,owner_id&id=eq.${q(leadId)}&limit=1`).then((r) => r?.[0] || null).catch(() => null),
+    rest(`qs_meetings?select=status,scheduled_at&lead_id=eq.${q(leadId)}&status=in.(agendada,confirmada,realizada,aguardando_aprovacao)&limit=5`).catch(() => []),
+  ]);
+  if (lead?.status === 'ganho') return 'cliente já comprou';
+  if (lead?.owner_id && sdrId && lead.owner_id !== sdrId) return 'lead é de outra pessoa (closer ou outro SDR)';
+  const agora = Date.now();
+  if ((reunioes || []).some((m) => m.status === 'realizada')) return 'cliente já fez reunião com o especialista';
+  if ((reunioes || []).some((m) => new Date(m.scheduled_at).getTime() >= agora)) return 'cliente tem reunião marcada';
+  return null;
+}
+
 async function registrarTurno(linha) {
   await rest('ia_atend_turnos', { method: 'POST', prefer: 'return=minimal', body: linha })
     .catch((e) => console.warn('[ia-vivo] turno não registrado:', e?.message));
@@ -167,15 +235,23 @@ async function registrarTurno(linha) {
 /**
  * Devolve { respondeu, motivo } — motivo diz por que ficou calada (vai pro log).
  */
-export async function responderAoVivo({ leadId, sdrId, phoneId, wamid, esperaMs = ESPERA_MS }) {
+export async function responderAoVivo({ leadId, sdrId, phoneId, wamid, esperaMs = ESPERA_MS, tentativa = 0 }) {
   if (esperaMs) await dormir(esperaMs);
 
-  // 1–3: chaves e horário
+  // 1–3: chaves e horário. 08/12: se a IA estava no meio da conversa e parou
+  // (desligaram, acabou o horário, feriado), a conversa volta pro SDR com aviso —
+  // antes ela só ficava calada e o cliente esperando.
   const config = await lerConfig();
-  if (!config.ligada) return { respondeu: false, motivo: 'desligada' };
+  let conversa = (await rest(`ia_atend_conversas?select=*&lead_id=eq.${q(leadId)}&limit=1`))?.[0] || null;
+  const parar = async (motivo, porque) => {
+    if (conversa?.estado === 'ia') await devolverAoSdr({ leadId, sdrId, motivo: porque });
+    return { respondeu: false, motivo };
+  };
+  if (!config.ligada) return parar('desligada', 'a IA foi desligada');
   const perfil = await lerPerfil(sdrId);
-  if (!perfil?.ligado_no_numero) return { respondeu: false, motivo: 'sdr-desligado' };
-  if (!dentroDoHorario(config.horario)) return { respondeu: false, motivo: 'fora-do-horario' };
+  if (!perfil?.ligado_no_numero) return parar('sdr-desligado', 'a IA foi desligada no seu número');
+  if (!dentroDoHorario(config.horario)) return parar('fora-do-horario', 'o cliente escreveu fora do horário da IA');
+  if (ehFeriado(new Date())) return parar('feriado', 'o cliente escreveu num feriado');
 
   // 4: pediu pra parar
   if (await pediuParaParar(leadId)) return { respondeu: false, motivo: 'optout' };
@@ -191,17 +267,44 @@ export async function responderAoVivo({ leadId, sdrId, phoneId, wamid, esperaMs 
     return { respondeu: false, motivo: 'chegou-outra-depois' };
   }
 
-  // 5–6: quem está com a conversa
-  let conversa = (await rest(`ia_atend_conversas?select=*&lead_id=eq.${q(leadId)}&limit=1`))?.[0] || null;
+  // 5–6: quem está com a conversa (conferido a CADA mensagem, não só na 1ª)
   if (conversa?.estado === 'humano') return { respondeu: false, motivo: 'assumida' };
+  // 08/12: o SDR respondeu pelo QS (o eco do celular já marcava; o QS não). Ele assume, calado.
+  if (conversa?.estado === 'ia') {
+    const desde = conversa.iniciada_em || conversa.atualizada_em;
+    if (msgs.some((m) => ehDoSdr(m) && desde && new Date(m.sent_at) > new Date(desde))) {
+      await rest(`ia_atend_conversas?lead_id=eq.${q(leadId)}`, {
+        method: 'PATCH', prefer: 'return=minimal',
+        body: { estado: 'humano', motivo: 'SDR respondeu pelo QS', assumida_em: new Date().toISOString(), atualizada_em: new Date().toISOString() },
+      }).catch(() => {});
+      return { respondeu: false, motivo: 'assumida' };
+    }
+  }
+  // 08/12: cliente vendido, com o closer ou que já teve reunião não é pra IA prospectar.
+  const fora = await naoEhProspeccao(leadId, sdrId);
+  if (fora) return parar('nao-e-prospeccao', fora);
+  // Áudio sem transcrição, foto, documento: ela não lê. Passa pro SDR em vez de chutar.
+  if (!String(ultimaIn.transcricao || ultimaIn.content || '').trim() && ultimaIn.attachments?.length) {
+    if (conversa?.estado === 'ia') await devolverAoSdr({ leadId, sdrId, motivo: 'o cliente mandou áudio, foto ou arquivo que a IA não lê' });
+    return { respondeu: false, motivo: 'midia' };
+  }
+  if (conversa?.estado === 'ia' && (conversa.msgs_ia || 0) >= TETO_MSGS_IA) {
+    await devolverAoSdr({ leadId, sdrId, motivo: `a conversa passou de ${TETO_MSGS_IA} mensagens da IA sem fechar` });
+    return { respondeu: false, motivo: 'teto' };
+  }
   if (!conversa) {
     const desde = Date.now() - SDR_RECENTE_MS;
-    const sdrFalou = msgs.some((m) => m.direction === 'out' && !String(m.sender_name || '').endsWith(SUFIXO_IA) && new Date(m.sent_at).getTime() > desde);
+    const sdrFalou = msgs.some((m) => ehDoSdr(m) && new Date(m.sent_at).getTime() > desde);
     if (sdrFalou) return { respondeu: false, motivo: 'sdr-falou-recente' };
-    const reuniao = await rest(
-      `qs_meetings?select=id&lead_id=eq.${q(leadId)}&status=in.(agendada,confirmada)&scheduled_at=gte.${q(new Date().toISOString())}&limit=1`,
-    ).catch(() => []);
-    if (reuniao?.length) return { respondeu: false, motivo: 'tem-reuniao' };
+    // 08/12: o SDR já está CONVERSANDO (respondeu algo que o cliente escreveu, nos
+    // últimos 3 dias) — ex.: ficou de ligar. Modelo de abertura sem resposta não conta.
+    const limite = Date.now() - SDR_CONVERSANDO_MS;
+    let clienteJaFalou = false, sdrConversando = false;
+    for (const m of msgs) {
+      if (m.direction === 'in') clienteJaFalou = true;
+      else if (clienteJaFalou && ehDoSdr(m) && new Date(m.sent_at).getTime() > limite) { sdrConversando = true; break; }
+    }
+    if (sdrConversando) return { respondeu: false, motivo: 'sdr-conversando' };
     const criada = await rest('ia_atend_conversas', {
       method: 'POST', prefer: 'resolution=ignore-duplicates,return=representation',
       body: { lead_id: leadId, estado: 'ia', sdr_id: sdrId, motivo: 'IA entrou na conversa' },
@@ -214,6 +317,7 @@ export async function responderAoVivo({ leadId, sdrId, phoneId, wamid, esperaMs 
 
   const t0 = Date.now();
   let enviados = 0;
+  let ctx = null;
   try {
     const [lead, sdr, licoes, fichaRow] = await Promise.all([
       rest(`qs_leads?select=*&id=eq.${q(leadId)}&limit=1`).then((r) => r?.[0] || null),
@@ -238,7 +342,7 @@ export async function responderAoVivo({ leadId, sdrId, phoneId, wamid, esperaMs 
     // Visto azul + "digitando…" enquanto ela pensa (some sozinho em até 25 s).
     if (wamid) await mostrarDigitando({ wamid, phoneId }).catch(() => null);
 
-    const ctx = { modo: 'real', lead, ficha: fichaRow?.ficha || {}, estado: 'aberta', desfecho: null, opcoes: trava.opcoes || [] };
+    ctx = { modo: 'real', lead, ficha: fichaRow?.ficha || {}, estado: 'aberta', desfecho: null, opcoes: trava.opcoes || [] };
     const nomeLead = lead.first_name || lead.full_name || '';
     const reunioes = await rest(
       `qs_meetings?select=status,scheduled_at&lead_id=eq.${q(leadId)}&order=scheduled_at.desc&limit=5`,
@@ -255,6 +359,23 @@ export async function responderAoVivo({ leadId, sdrId, phoneId, wamid, esperaMs 
       await registrarTurno({ lead_id: leadId, sdr_id: sdrId, cliente: historico[historico.length - 1].texto.slice(0, 2000), baloes: r.baloes, enviados: 0, avisos: [...r.avisos, 'SDR assumiu enquanto a IA pensava: nada foi enviado.'], uso: r.uso, ms: r.ms, estado: 'assumida' });
       await soltar(leadId);
       return { respondeu: false, motivo: 'assumida-no-meio' };
+    }
+
+    // 08/12: o SDR respondeu enquanto ela pensava (pelo QS ou celular) → não manda nada.
+    if (await sdrEscreveuDepois(leadId, ultimaIn?.sent_at)) {
+      await registrarTurno({ lead_id: leadId, sdr_id: sdrId, cliente: historico[historico.length - 1].texto.slice(0, 2000), baloes: r.baloes, enviados: 0, avisos: [...r.avisos, 'O SDR respondeu enquanto a IA pensava: nada foi enviado.'], uso: r.uso, ms: r.ms, estado: 'assumida' });
+      await soltar(leadId, { estado: 'humano', motivo: 'SDR respondeu', assumida_em: new Date().toISOString() });
+      return { respondeu: false, motivo: 'assumida-no-meio' };
+    }
+    // 08/12: o cliente mandou outra mensagem enquanto ela pensava. A resposta
+    // pronta não leu essa — e a rodada da mensagem nova já desistiu (trava).
+    // Joga fora e responde de novo, agora vendo tudo (até 2 vezes).
+    if (!ctx.reuniao && await clienteEscreveuDepois(leadId, ultimaIn?.sent_at)) {
+      await registrarTurno({ lead_id: leadId, sdr_id: sdrId, cliente: historico[historico.length - 1].texto.slice(0, 2000), baloes: r.baloes, enviados: 0, avisos: [...r.avisos, 'O cliente escreveu de novo enquanto a IA pensava: refeita com a mensagem nova.'], uso: r.uso, ms: r.ms, estado: 'refeita' });
+      await soltar(leadId);
+      if (tentativa < 2) return responderAoVivo({ leadId, sdrId, phoneId, wamid: null, esperaMs: 3000, tentativa: tentativa + 1 });
+      await devolverAoSdr({ leadId, sdrId, motivo: 'o cliente mandou várias mensagens seguidas' });
+      return { respondeu: false, motivo: 'cliente-nao-para' };
     }
 
     // O modelo decidiu ficar calado (cliente encerrando de um jeito que a regra não pegou).
@@ -297,6 +418,7 @@ export async function responderAoVivo({ leadId, sdrId, phoneId, wamid, esperaMs 
       }).catch((e) => console.warn('[ia-vivo] ficha:', e?.message));
     }
 
+    const recusada = enviados === 0 && r.avisos.some((a) => a.startsWith('A Meta recusou'));
     const saiu = ['agendou', 'transferiu', 'encerrada'].includes(ctx.estado);
     const MOTIVO = { agendou: 'IA agendou a reunião', transferiu: 'IA passou pro SDR', encerrada: 'IA encerrou a conversa' };
     await soltar(leadId, {
@@ -306,6 +428,9 @@ export async function responderAoVivo({ leadId, sdrId, phoneId, wamid, esperaMs 
       ...(ctx.desfecho ? { desfecho: { ...ctx.desfecho, ...(ctx.reuniao ? { reuniao: ctx.reuniao } : {}), em: new Date().toISOString() } } : {}),
       ...(saiu ? { estado: 'humano', motivo: MOTIVO[ctx.estado], assumida_em: new Date().toISOString() } : {}),
     });
+    // 08/12: passou pro SDR = o SDR fica sabendo (tarefa + conversa de volta em "não lida").
+    if (ctx.estado === 'transferiu') await avisarSdr({ leadId, sdrId, motivo: ctx.desfecho?.motivo || 'a IA passou a conversa' });
+    if (recusada) await devolverAoSdr({ leadId, sdrId, motivo: 'o WhatsApp recusou a mensagem da IA' });
     await registrarTurno({
       lead_id: leadId, sdr_id: sdrId, cliente: historico[historico.length - 1].texto.slice(0, 2000),
       baloes: r.baloes, enviados,
@@ -317,7 +442,14 @@ export async function responderAoVivo({ leadId, sdrId, phoneId, wamid, esperaMs 
     const erro = String(e?.message || e).slice(0, 500);
     console.error('[ia-vivo] falhou', leadId, erro);
     await registrarTurno({ lead_id: leadId, sdr_id: sdrId, enviados, erro, ms: Date.now() - t0 });
-    await soltar(leadId);
+    // 08/12: erro (OpenAI fora, timeout…) não deixa o cliente no vácuo: o SDR assume.
+    // Se a reunião já tinha sido marcada, isso fica registrado (senão a próxima
+    // mensagem requalificava do zero e podia marcar outra).
+    await devolverAoSdr({
+      leadId, sdrId,
+      motivo: ctx?.reuniao ? 'a IA marcou a reunião mas falhou ao confirmar com o cliente: confirme você' : 'a IA teve um erro técnico',
+      extra: ctx?.reuniao ? { desfecho: { tipo: 'agendou', reuniao: ctx.reuniao, ...(ctx.desfecho || {}), em: new Date().toISOString() } } : {},
+    });
     return { respondeu: enviados > 0, motivo: 'erro', erro };
   }
 }

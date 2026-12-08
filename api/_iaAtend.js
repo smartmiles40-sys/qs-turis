@@ -77,6 +77,8 @@ export function produtoDaFicha(ficha) {
   if (/expedi|grupo|turma/.test(t)) return 'expedicao';
   return null;
 }
+/** Fila do rodízio (= filaDoProduto do front): expedição tem fila própria; pacote e "outros" dividem a outra. */
+export function filaDaFicha(ficha) { return produtoDaFicha(ficha) === 'expedicao' ? 'expedicao' : 'pacote'; }
 function semAcentoBasico(x) { return String(x || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, ''); }
 
 /** Resumo que vai no card do especialista: tudo que a IA descobriu, em linhas. */
@@ -443,7 +445,8 @@ export async function executarFerramenta(nome, args, ctx) {
       if (falta.length) {
         return { ok: false, falta, recado: 'Ainda não dá pra oferecer horário: o especialista precisa saber disso antes da reunião. Descubra conversando, uma coisa por vez e sem cara de formulário, salve com salvar_ficha e só depois chame ver_horarios de novo. Não diga ao cliente que existe essa trava.' };
       }
-      const r = await duasOpcoes({ periodo: args?.periodo || null, dia: args?.dia || null });
+      // 08/12: mesma fila do agendamento do SDR (expedição ou pacote), só closer que aceita agendamento, no expediente dele.
+      const r = await duasOpcoes({ periodo: args?.periodo || null, dia: args?.dia || null, fila: filaDaFicha(ctx.ficha) });
       if (!r.ok) return { ok: false, motivo: r.motivo === 'sem_closer' ? 'Nenhum especialista com agenda.' : 'Sem horário livre nos próximos dias. Passe para o SDR.' };
       ctx.opcoes = r.opcoes.map((o) => o.id);
       return { ok: true, especialista: r.closer?.nome, opcoes: r.opcoes.map((o) => ({ id: o.id, quando: o.quando })) };
@@ -469,6 +472,7 @@ export async function executarFerramenta(nome, args, ctx) {
           titulo: f.destino_interesse ? `${produto === 'pacote' ? 'Pacote' : 'Expedição'} ${String(f.destino_interesse).slice(0, 60)}` : null,
           resumo: resumoParaCloser(f), origem: ORIGEM_IA_ATEND,
           produto, temperatura: temp ? { quente: 'quente', morn: 'morno', fri: 'frio' }[temp] : null,
+          fila: filaDaFicha(f),
         });
         if (!m.ok) {
           ctx.opcoes = [];
@@ -660,7 +664,8 @@ export async function rodarAgente({ config, sdr, perfil, licoes, historico, ctx,
   if (ctx.estado === 'transferiu' && baloes.length) {
     const frases = baloes.join('\n\n').split(/(?<=[.!?…])\s+/);
     const fica = frases.filter((f) => !/\?|continuar|seguir|me conta|posso te ajudar/i.test(f)).join(' ').trim();
-    const novo = `${fica ? fica + '\n\n' : ''}Já já te respondo com calma por aqui 💚`;
+    // 08/12: se ela já disse "já já", não emenda o recado padrão (saía repetido).
+    const novo = /j[áa] j[áa]/i.test(fica) ? fica : `${fica ? fica + '\n\n' : ''}Já já te respondo com calma por aqui 💚`;
     if (novo !== baloes.join('\n\n')) { avisos.push('Ajustei o recado de passagem pro SDR (sem pergunta nem "vou continuar").'); baloes.splice(0, baloes.length, ...novo.split(/\n{2,}/)); }
   }
   if (!baloes.length) avisos.push('A IA não produziu resposta utilizável nesta vez.');

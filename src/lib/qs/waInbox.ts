@@ -507,14 +507,14 @@ export async function countUnread(): Promise<number> {
 
   // 08/12: o or() não aceita coluna da tabela embutida (lead.owner_id) — dava 400 a cada 30 s e o
   // contador do closer ficava sempre em 0. Agora são duas leituras, somadas sem repetir conversa.
-  const base = () => supabase.from("qs_wa_threads").select("id, unread, lead:qs_leads!inner(owner_id)").gt("unread", 0);
+  const base = () => supabase.from("qs_wa_threads").select("lead_id, linha_user_id, unread, lead:qs_leads!inner(owner_id)").gt("unread", 0);
   const [minhas, dasReunioes] = await Promise.all([
     base().eq("lead.owner_id", eu),
     meusLeads.length ? base().in("lead_id", meusLeads) : Promise.resolve({ data: [], error: null }),
   ]);
   if (minhas.error && dasReunioes.error) return 0;
   const porConversa = new Map<string, number>();
-  for (const r of [...(minhas.data ?? []), ...(dasReunioes.data ?? [])] as unknown as { id: string; unread: number }[]) porConversa.set(r.id, r.unread || 0);
+  for (const r of [...(minhas.data ?? []), ...(dasReunioes.data ?? [])] as unknown as { lead_id: string; linha_user_id: string | null; unread: number }[]) porConversa.set(`${r.lead_id}|${r.linha_user_id ?? ""}`, r.unread || 0);
   return [...porConversa.values()].reduce((s, n) => s + n, 0);
 }
 
