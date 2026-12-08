@@ -505,12 +505,17 @@ export async function countUnread(): Promise<number> {
     meusLeads = [...new Set((reunioes ?? []).map((r) => (r as { lead_id: string }).lead_id))];
   }
 
-  const q = supabase.from("qs_wa_threads").select("unread, lead:qs_leads!inner(owner_id)").gt("unread", 0);
-  const { data, error } = meusLeads.length
-    ? await q.or(`lead_id.in.(${meusLeads.join(",")}),lead.owner_id.eq.${eu}`)
-    : await q.eq("lead.owner_id", eu);
-  if (error) return 0;
-  return (data ?? []).reduce((s, r) => s + ((r as { unread: number }).unread || 0), 0);
+  // 08/12: o or() não aceita coluna da tabela embutida (lead.owner_id) — dava 400 a cada 30 s e o
+  // contador do closer ficava sempre em 0. Agora são duas leituras, somadas sem repetir conversa.
+  const base = () => supabase.from("qs_wa_threads").select("id, unread, lead:qs_leads!inner(owner_id)").gt("unread", 0);
+  const [minhas, dasReunioes] = await Promise.all([
+    base().eq("lead.owner_id", eu),
+    meusLeads.length ? base().in("lead_id", meusLeads) : Promise.resolve({ data: [], error: null }),
+  ]);
+  if (minhas.error && dasReunioes.error) return 0;
+  const porConversa = new Map<string, number>();
+  for (const r of [...(minhas.data ?? []), ...(dasReunioes.data ?? [])] as unknown as { id: string; unread: number }[]) porConversa.set(r.id, r.unread || 0);
+  return [...porConversa.values()].reduce((s, n) => s + n, 0);
 }
 
 /** Foto do cliente guardada na conversa (só as antigas têm: a Meta não manda foto). */

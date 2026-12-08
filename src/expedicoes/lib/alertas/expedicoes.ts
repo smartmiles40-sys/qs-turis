@@ -152,7 +152,9 @@ function regrasDe(e: DadosAlertaExp, hoje: string | Date): Bruto[] {
       }) });
   }
   // 3 e 4. Ações do Roteiro do Líder (não agrupa: cada ação é de um dia)
-  for (const a of e.acoes_roteiro ?? []) {
+  // 08/12: o Roteiro do líder saiu do QS (Logística = só Rooming). Sem tela pra dar baixa, o alerta
+  // "sem baixa" nunca sumia — os dois alertas ficam desligados.
+  for (const a of ([] as NonNullable<typeof e.acoes_roteiro>)) {
     if (!a.data || a.baixada === true) continue;
     const d = diasEntre(hoje, a.data);
     const qual = a.dia != null ? `Dia ${a.dia} (${ddmm(a.data)})` : ddmm(a.data);
@@ -169,11 +171,11 @@ function regrasDe(e: DadosAlertaExp, hoje: string | Date): Bruto[] {
   const viajandoOuEmbarque = fase === "em_viagem" || fase === "embarque";
   // 5. Em viagem/embarque com passageiros sem valor → Atenção
   if (viajandoOuEmbarque && (e.pax_sem_valor ?? 0) > 0) {
-    out.push({ regra: "sem_valor", severidade: "atencao", cta: "Ver financeiro", aba: "valores", expedicaoId: e.id, data: dataRef,
+    out.push({ regra: "sem_valor", severidade: "atencao", cta: "Ver passageiros", aba: "passageiros", expedicaoId: e.id, data: dataRef,
       agrupar: `sem_valor|${irmas}`, exp: e,
       texto: (nome, g) => ({
         titulo: `${nome} ${fase === "em_viagem" ? "em viagem" : "embarcando"} com ${plural(soma(g, (x) => x.pax_sem_valor ?? 0), "passageiro sem valor lançado", "passageiros sem valor lançado")}`,
-        sub: "Lance o valor de cada passageiro na aba Valores",
+        sub: "Lance o valor em Passageiros → editar o passageiro",
       }) });
   }
   // 6. Em viagem/embarque com seguro sem apólice → Atenção

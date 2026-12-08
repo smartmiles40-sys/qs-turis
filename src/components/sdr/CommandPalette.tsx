@@ -69,7 +69,8 @@ export default function CommandPalette({ onOpenLead }: { onOpenLead: (leadId: st
   // Busca com debounce. Telefone: compara só os dígitos.
   useEffect(() => {
     if (debounceRef.current) clearTimeout(debounceRef.current);
-    const q = query.trim();
+    // 08/12: vírgula e parênteses quebram o filtro or() do PostgREST (colar "(11) 98765-4321" dava 400).
+    const q = query.replace(/[,()"\\]/g, " ").replace(/\s+/g, " ").trim();
     if (q.length < 2) { setHits([]); setSel(0); return; }
     debounceRef.current = setTimeout(async () => {
       setSearching(true);

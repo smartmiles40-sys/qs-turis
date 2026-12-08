@@ -93,6 +93,10 @@ export function lazyPagina<T extends ComponentType<any>>(
   return lazy(async () => {
     try {
       const mod = await importar();
+      // 08/12: quando o vigia (versao.ts) pega o vite:preloadError e dá preventDefault, o import
+      // "resolve" com undefined. Isso NÃO é sucesso: a página já vai recarregar. Limpar a marca
+      // aqui apagava a trava e a aba ficava recarregando sem parar.
+      if (!mod) return new Promise<{ default: T }>(() => {});
       limparMarcaDeReload();
       return mod;
     } catch (erro) {

@@ -1,5 +1,5 @@
 import { Component, Suspense, lazy, useEffect, useRef, useState, type ErrorInfo, type ReactNode } from "react";
-import { ehErroDeArquivoSumido, refazerCacheDosArquivos } from "@/lib/versao";
+import { ehErroDeArquivoSumido, recarregandoPorArquivo, refazerCacheDosArquivos } from "@/lib/versao";
 import * as Sentry from "@sentry/react";
 import LoginPage from "@/components/sdr/auth/LoginPage";
 import { QsAuthProvider, setoresDe, useQsAuth } from "@/contexts/QsAuthContext";
@@ -118,6 +118,9 @@ class ErrorBoundary extends Component<{ children: ReactNode }, { error: Error | 
     }
   }
   render() {
+    if (this.state.error && recarregandoPorArquivo()) {
+      return <div style={{ padding: 40, fontFamily: "sans-serif", color: "var(--muted)" }}>Atualizando o QS…</div>;
+    }
     if (this.state.error) {
       return (
         <div style={{ padding: 40, fontFamily: "sans-serif" }}>

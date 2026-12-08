@@ -20,7 +20,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { px } from "@/lib/escala";
 import { supabase } from "@/lib/supabase";
-import { useQsAuth, podeExecutar, coordena } from "@/contexts/QsAuthContext";
+import { useQsAuth, podeExecutar, coordena, canSeeAllData } from "@/contexts/QsAuthContext";
 import { notifyError, notifySuccess } from "@/lib/qs/notify";
 import {
   fetchClosers,
@@ -339,8 +339,9 @@ export default function AgendaDia({ onOpenLead, dataInicial, demo, semBotaoAgend
   // da tela, idempotente, e quase sempre sem escrever nada.
   useEffect(() => {
     if (demo || !executa) return;
-    void sweepOutcomeTasks();
-  }, [demo, executa]);
+    void sweepOutcomeTasks(currentUser ? { id: currentUser.id, vejoTudo: canSeeAllData(currentUser) } : null);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [demo, executa, currentUser?.id]);
 
   // Realtime: outro SDR agendou ou deu desfecho → a grade se atualiza sozinha.
   useEffect(() => {

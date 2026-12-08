@@ -549,7 +549,7 @@ export async function contarAprovacoesNovas(userId: string, setor?: Setor): Prom
 
 /** Mensagem pronta pro WhatsApp do cliente. */
 export function mensagemDaProposta(p: Pick<Proposta, "cliente_nome" | "destino" | "opcoes">, link: string): string {
-  const nome = p.cliente_nome.trim().split(/s+/)[0] || "";
+  const nome = p.cliente_nome.trim().split(/\s+/)[0] || "";
   const varias = p.opcoes.length > 1;
   return `Olá${nome ? `, ${nome}` : ""}! Preparamos sua proposta de viagem${p.destino ? ` para ${p.destino}` : ""}${varias ? ` com ${p.opcoes.length} opções` : ""}. É só abrir o link pra ver todos os detalhes${varias ? " e escolher a sua preferida" : ""}:
 

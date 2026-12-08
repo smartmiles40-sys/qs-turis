@@ -271,7 +271,8 @@ export async function ensureOutcomeTask(input: OutcomeTaskInput): Promise<void> 
       notes,
       tags: ["reuniao", "desfecho", tag],
     });
-    if (error) console.warn("[meetings] atividade de desfecho não criada:", error.message);
+    // 23505 = a cobrança já existe (é de outra pessoa e a RLS não deixa ver): não é erro.
+    if (error && error.code !== "23505") console.warn("[meetings] atividade de desfecho não criada:", error.message);
   } catch (e) {
     // Nunca derruba o agendamento: a reunião é o que importa.
     console.warn("[meetings] falha ao preparar a atividade de desfecho:", e);
@@ -286,14 +287,18 @@ export async function ensureOutcomeTask(input: OutcomeTaskInput): Promise<void> 
  * Chamada quando a Agenda carrega. É idempotente e barata: uma consulta e, na
  * imensa maioria das vezes, nenhuma escrita.
  */
-export async function sweepOutcomeTasks(): Promise<void> {
+export async function sweepOutcomeTasks(quem?: { id: string; vejoTudo?: boolean } | null): Promise<void> {
   try {
-    const { data: vencidas } = await supabase
+    let q = supabase
       .from("qs_meetings")
       .select("id, lead_id, closer_id, owner_id, scheduled_at, ends_at, duration_min, lead_name")
       .in("status", ["agendada", "confirmada"])
-      .lt("ends_at", new Date().toISOString())
-      .limit(50);
+      .lt("ends_at", new Date().toISOString());
+    // 08/12: a varredura pegava reuniões de QUALQUER pessoa — pra quem não é gestor, o banco recusava
+    // fechar a confirmação (403 "não é sua", ~300/dia) e recriar a cobrança que ele não enxerga (409, ~250/dia).
+    // Agora cada um varre só as suas (quem agendou ou o closer); a gestão segue varrendo todas.
+    if (quem && !quem.vejoTudo) q = q.or(`owner_id.eq.${quem.id},closer_id.eq.${quem.id}`);
+    const { data: vencidas } = await q.order("ends_at", { ascending: false }).limit(50);
 
     // 04/11: as reuniões são independentes — tratadas ao mesmo tempo (eram uma
     // por vez: 6 reuniões × 3 idas ao banco ≈ 5 s de rede presa).
@@ -1973,7 +1978,11 @@ export async function setMeetingSal(
 
 export async function deleteMeeting(id: string): Promise<{ ok: boolean; error?: string }> {
   const { data, error } = await supabase.from("qs_meetings").delete().eq("id", id).select();
-  if (error) return { ok: false, error: `Não foi possível excluir a reunião: ${error.message}` };
+  if (error) {
+    // 08/12: a original de um reagendamento não pode ser apagada (a nova aponta pra ela).
+    if (error.code === "23503" || /reagendado_de/.test(error.message)) return { ok: false, error: "Esta reunião foi reagendada e a nova depende dela. Exclua a reunião nova (ou só cancele esta) em vez de excluir." };
+    return { ok: false, error: `Não foi possível excluir a reunião: ${error.message}` };
+  }
   if (!data || data.length === 0) {
     return { ok: false, error: "Você não tem permissão para excluir esta reunião." };
   }

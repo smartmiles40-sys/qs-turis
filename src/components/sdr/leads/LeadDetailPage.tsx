@@ -862,6 +862,18 @@ export default function LeadDetailPage({ leadId, onBack, papel: papelDaProp }: L
     // dada como feita — as atividades do SDR eram encerradas e o Bitrix avisado —
     // com o lead ainda no nome do SDR antigo: sumia da fila dele e nunca chegava
     // no closer.
+    // 08/12: a prospecção é encerrada ANTES da troca de dono. Depois da troca as atividades já são do
+    // closer e a RLS devolvia 0 linhas sem erro — elas ficavam abertas na fila dele. Se a troca falhar,
+    // as atividades voltam a "pendente" (abaixo).
+    const { data: encerradas } = await supabase
+      .from("qs_tasks")
+      .update({ status: "ignorada", skip_reason: "Handover para closer" })
+      .eq("lead_id", lead.id)
+      .in("status", ["pendente", "atrasada"])
+      .eq("owner_id", lead.owner_id)          // só as do SDR que está passando
+      .not("tags", "cs", "{reuniao}")      // cobrança de reunião não é prospecção
+      .select("id");
+    const idsEncerradas = ((encerradas ?? []) as { id: string }[]).map((t) => t.id);
     const { data: rpcOk, error: upError } = await supabase.rpc("qs_transferir_lead", {
       p_lead: lead.id,
       p_para: selectedCloser,
@@ -873,16 +885,11 @@ export default function LeadDetailPage({ leadId, onBack, papel: papelDaProp }: L
       // Desfaz o registro do handover: deixá-lo de pé descreveria uma passagem
       // que não aconteceu (e o qs_owns_lead da 0029 lê essa tabela).
       await supabase.from("qs_handovers").delete().eq("id", hoRow.id);
+      if (idsEncerradas.length) await supabase.from("qs_tasks").update({ status: "pendente", skip_reason: null }).in("id", idsEncerradas);
       notifyError("O handover NÃO foi concluído — o lead continua com o dono atual. Tente de novo.");
       return;
     }
 
-    // A prospecção acabou: encerra as atividades abertas pra não ficarem na fila do SDR antigo.
-    await supabase
-      .from("qs_tasks")
-      .update({ status: "ignorada", skip_reason: "Handover para closer" })
-      .eq("lead_id", lead.id)
-      .in("status", ["pendente", "atrasada"]);
 
     // Registra o handover na timeline do Bitrix (sem mover coluna).
     const closerName = closers.find((c) => c.id === selectedCloser)?.name ?? "closer";

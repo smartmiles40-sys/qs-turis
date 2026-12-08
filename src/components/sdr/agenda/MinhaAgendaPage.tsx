@@ -199,7 +199,11 @@ export default function MinhaAgendaPage({ onOpenLead }: Props) {
   }
   // As cobranças de desfecho nasciam só quando alguém abria a aba Reuniões — o
   // closer que vive NESTA tela nunca era cobrado. A varredura é idempotente.
-  useEffect(() => { void sweepOutcomeTasks(); }, []);
+  useEffect(() => {
+    if (!currentUser) return;
+    void sweepOutcomeTasks({ id: currentUser.id, vejoTudo: canSeeAllData(currentUser) });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [currentUser?.id]);
 
   // O QUE JÁ FOI REGISTRADO DESCE (Bruno, 09/09).
   //

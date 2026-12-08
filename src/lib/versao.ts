@@ -266,9 +266,17 @@ export async function refazerCacheDosArquivos(erro?: unknown): Promise<number> {
 function recarregarPorChunk(erro?: unknown): boolean {
   if (jaRecarregouPorChunk()) return false;
   gravarSessao(CHAVE_CHUNK, String(Date.now()));
-  void refazerCacheDosArquivos(erro).finally(() => window.location.reload());
+  recarregando = true;
+  void refazerCacheDosArquivos(erro).finally(() => {
+    gravarSessao(CHAVE_CHUNK, String(Date.now())); // a trava conta a partir do reload, não do início do refazer
+    window.location.reload();
+  });
   return true;
 }
+
+let recarregando = false;
+/** A página já está indo recarregar por arquivo sumido: a tela de erro mostra "Atualizando…" em vez do erro. */
+export function recarregandoPorArquivo(): boolean { return recarregando; }
 
 /** Botão "Tentar novamente" da tela de erro: se foi arquivo sumido, refaz o cache e recarrega. */
 export function ehErroDeArquivoSumido(erro: unknown): boolean { return ehChunkSumido(erro); }

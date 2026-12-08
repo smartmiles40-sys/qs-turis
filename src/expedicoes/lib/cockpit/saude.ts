@@ -66,7 +66,7 @@ export function cartoesSaude(o: {
     id: "financeiro", rotulo: "Financeiro", valor: brl(vendido),
     sub: !pag.length ? "sem pagantes" : semValor ? `${semValor} passageiro${semValor === 1 ? "" : "s"} sem valor lançado` : "todos com valor lançado",
     tag: !pag.length || semValor === pag.length ? "Sem dados" : semValor ? "Pendente" : "OK",
-    fracao: pag.length ? (pag.length - semValor) / pag.length : 0, aba: "financeiro",
+    fracao: pag.length ? (pag.length - semValor) / pag.length : 0, aba: semValor ? "passageiros" : "financeiro", // valor se lança em Passageiros (Financeiro = Em breve)
   });
 
   // Checklist (conta única — ../checklistResumo.ts).

@@ -188,8 +188,11 @@ async function checkinsDaSemana(agora: number): Promise<CheckinGrupo[]> {
   const ts = ((data ?? []) as Trecho[]).filter((t) => ehVooQueVale(t) && !t.status_manual);
   const ids = [...new Set(ts.map((t) => t.viagem_id))];
   const vs = new Map<string, ViagemMin>();
-  const rs = await Promise.all(lotes(ids, 150).map((l) => supabase.from("rel_viagens").select("id, titulo, destino, cliente_nome, cliente_id, status, expedicoes_id").in("id", l)));
-  for (const { data: d, error: e } of rs) { if (e) throw e; for (const v of (d ?? []) as ViagemMin[]) vs.set(v.id, v); }
+  const rs = await Promise.all(lotes(ids, 150).map((l) => supabase.from("rel_viagens").select("id, titulo, destino, cliente_id, status, expedicoes_id").in("id", l)));
+  for (const { data: d, error: e } of rs) { if (e) throw e; for (const v of (d ?? []) as ViagemMin[]) vs.set(v.id, { ...v, cliente_nome: v.cliente_nome ?? null }); }
+  // 08/12: cliente_nome só existe na VIEW rel_viagens_v (a tabela não tem) — pedir na tabela dava 400 e derrubava a rotina.
+  const rn = await Promise.all(lotes(ids, 150).map((l) => supabase.from("rel_viagens_v").select("id, cliente_nome").in("id", l)));
+  for (const { data: d } of rn) for (const n of (d ?? []) as { id: string; cliente_nome: string | null }[]) { const v = vs.get(n.id); if (v) v.cliente_nome = n.cliente_nome; }
   const expIds = [...new Set([...vs.values()].map((v) => v.expedicoes_id).filter((x): x is string => !!x))];
   const nomesExp = new Map<string, string>();
   if (expIds.length) {
@@ -238,7 +241,7 @@ async function emissoesAbertas(): Promise<ItemEmissao[]> {
 
   const ids = [...new Set(comViagem.map((i) => i.viagem_id!))];
   const vs = new Map<string, { nome: string; cliente_id: string | null; destino: string | null }>();
-  const rs = await Promise.all(lotes(ids, 150).map((l) => supabase.from("rel_viagens").select("id, titulo, destino, cliente_nome, cliente_id, status").in("id", l)));
+  const rs = await Promise.all(lotes(ids, 150).map((l) => supabase.from("rel_viagens_v").select("id, titulo, destino, cliente_nome, cliente_id, status").in("id", l)));
   for (const { data: d } of rs) for (const v of (d ?? []) as { id: string; titulo: string; destino: string | null; cliente_nome: string | null; cliente_id: string | null; status: string }[]) {
     if (v.status === "ativa") vs.set(v.id, { nome: v.cliente_nome || v.titulo, cliente_id: v.cliente_id, destino: v.destino || v.titulo });
   }

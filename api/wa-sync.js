@@ -65,15 +65,16 @@ async function handler(req, res) {
         rest(`qs_wa_messages?lead_id=eq.${encodeURIComponent(leadId)}&deleted_at=is.null&select=content,direction,transcricao,sent_at&order=sent_at.desc&limit=40`),
         // Temperatura do SDR (0311). Leitura à parte: sem a migration a coluna
         // não existe e o resumo inteiro não pode cair por causa dela.
-        rest(`qs_leads?id=eq.${encodeURIComponent(leadId)}&select=temperatura_sdr&limit=1`).catch(() => []),
+        rest(`qs_leads?id=eq.${encodeURIComponent(leadId)}&select=temperatura_sdr,email,segment,lead_score&limit=1`).catch(() => []),
       ]);
       return res.status(200).json({
         lead: {
           nome: quem.lead.full_name ?? null,
           telefone: quem.lead.phone ?? null,
-          email: quem.lead.email ?? null,
-          fonte: quem.lead.segment ?? null,
-          temperatura: quem.lead.lead_score ?? null,
+          // 08/12: getLead() não traz esses campos; vêm da leitura extra acima.
+          email: (Array.isArray(tempSdr) && tempSdr[0] ? tempSdr[0].email : null) ?? null,
+          fonte: (Array.isArray(tempSdr) && tempSdr[0] ? tempSdr[0].segment : null) ?? null,
+          temperatura: (Array.isArray(tempSdr) && tempSdr[0] ? tempSdr[0].lead_score : null) ?? null,
           temperaturaSdr: Array.isArray(tempSdr) && tempSdr[0] ? tempSdr[0].temperatura_sdr ?? null : null,
           status: quem.lead.status ?? null,
           dono: Array.isArray(dono) && dono[0] ? dono[0].name : null,

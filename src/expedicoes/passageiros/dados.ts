@@ -106,9 +106,17 @@ export const capacidade = (tipo: string) => CAPACIDADE_QUARTO[tipo] ?? 1;
 /** Põe o pax num quarto do trecho (tira dos outros quartos do MESMO trecho). Vazio = tira do trecho. */
 export async function alocarNoTrecho(paxId: string, trecho: Trecho, quartoId: string | null) {
   const doTrecho = trecho.quartos.map((q) => q.id);
-  const del = await supabase.from("passageiro_quarto").delete().eq("passageiro_id", paxId).in("quarto_id", doTrecho);
+  const del = await supabase.from("passageiro_quarto").delete().eq("passageiro_id", paxId).in("quarto_id", doTrecho).select("passageiro_id, quarto_id");
   if (del.error) throw new Error(traduzirErro(del.error.message));
-  if (quartoId) erroOuDados(await supabase.from("passageiro_quarto").insert({ passageiro_id: paxId, quarto_id: quartoId }));
+  if (!quartoId) return;
+  const ins = await supabase.from("passageiro_quarto").insert({ passageiro_id: paxId, quarto_id: quartoId });
+  if (ins.error) {
+    // 08/12: o quarto novo foi recusado (cheio, "viajam juntos"…) — devolve o quarto que a pessoa tinha,
+    // senão ela ficava sem quarto nenhum.
+    const antes = (del.data ?? []) as { passageiro_id: string; quarto_id: string }[];
+    if (antes.length) await supabase.from("passageiro_quarto").insert(antes);
+    throw new Error(traduzirErro(ins.error.message));
+  }
 }
 
 // ── Escrita (RPCs da 0166/0167) ─────────────────────────────────────────────

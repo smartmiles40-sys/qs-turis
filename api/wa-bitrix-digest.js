@@ -165,11 +165,18 @@ async function handler(req, res) {
   try {
     // 1) Quem conversou nesse dia. Traz lead_id de todas as mensagens da janela
     //    e reduz aqui — é uma leitura só, em vez de uma por lead.
-    const msgs = await rest(
-      `qs_wa_messages?select=lead_id,direction,content,attachments,sender_name,sent_at` +
-      `&sent_at=gte.${encodeURIComponent(de)}&sent_at=lte.${encodeURIComponent(ate)}` +
-      `&lead_id=not.is.null&deleted_at=is.null&order=sent_at.asc&limit=5000`
-    );
+    // 08/12: o PostgREST corta em 1000 por leitura — paginado (até 20 mil), com desempate por id.
+    const msgs = [];
+    for (let pg = 0; pg < 20; pg++) {
+      const parte = await rest(
+        `qs_wa_messages?select=lead_id,direction,content,attachments,sender_name,sent_at` +
+        `&sent_at=gte.${encodeURIComponent(de)}&sent_at=lte.${encodeURIComponent(ate)}` +
+        `&lead_id=not.is.null&deleted_at=is.null&order=sent_at.asc,id.asc&limit=1000&offset=${pg * 1000}`
+      );
+      if (!Array.isArray(parte) || !parte.length) break;
+      msgs.push(...parte);
+      if (parte.length < 1000) break;
+    }
     const porLead = new Map();
     for (const m of (msgs || [])) {
       if (!porLead.has(m.lead_id)) porLead.set(m.lead_id, []);

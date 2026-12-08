@@ -276,9 +276,10 @@ export default function PipelineIAPage({ onOpenLead }: { onOpenLead?: (leadId: s
     const t = setTimeout(async () => {
       try {
         const digitos = termo.replace(/\D/g, "");
+        const limpo = semAcento(termo).replace(/[,()"\\%_]/g, " ").trim(); // vírgula/parênteses quebram o or()
         const filtro = digitos.length >= 4
-          ? `full_name_busca.ilike.%${semAcento(termo)}%,phone.ilike.%${digitos}%`
-          : `full_name_busca.ilike.%${semAcento(termo)}%`;
+          ? `full_name_busca.ilike.%${limpo}%,phone.ilike.%${digitos}%`
+          : `full_name_busca.ilike.%${limpo}%`;
         const { data } = await supabase
           .from("qs_leads")
           .select("id, full_name, phone, segment")

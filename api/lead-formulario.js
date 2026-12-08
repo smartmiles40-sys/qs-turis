@@ -196,7 +196,7 @@ export async function rodadaInstagram({ limite = LOTE_INSTAGRAM, orcamentoMs = 4
   for (let i = 0; i < leads.length; i += 50) {
     if (Date.now() - inicio > orcamentoMs) break;
     const lote = leads.slice(i, i + 50);
-    const ids = [...new Set(lote.map((l) => String(l.bitrix_id)).filter((v) => /^d+$/.test(v)))];
+    const ids = [...new Set(lote.map((l) => String(l.bitrix_id)).filter((v) => /^\d+$/.test(v)))];
     const deals = ids.length
       ? await bx('crm.deal.list', { filter: { '@ID': ids }, select: ['ID', CAMPO_INSTAGRAM] }, 15_000)
       : [];

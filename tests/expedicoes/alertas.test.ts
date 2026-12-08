@@ -45,7 +45,7 @@ test("irmãs pelo viagem_grupo, mesmo com nomes diferentes", () => {
   assert.equal(a.length, 1);
   assert.equal(a[0].regra, "sem_valor");
   assert.match(a[0].titulo, /G1 e G2 em viagem com 49 passageiros sem valor lançado$/);
-  assert.equal(a[0].aba, "valores");
+  assert.equal(a[0].aba, "passageiros"); // 08/12: Financeiro virou "Em breve"; o valor se lança em Passageiros
 });
 
 test("preparação: aptos < 20% faltando menos de 60 dias é Atenção; com 60+ dias não", () => {
@@ -77,22 +77,16 @@ test("vendendo com ocupação < 30% e menos de 365 dias é Info (não conta no s
   assert.equal(contarAlertasAcionaveis(a), 0);
 });
 
-test("ações do roteiro: crítica nos próximos 3 dias e dia passado sem baixa", () => {
+// 08/12: o Roteiro do líder saiu do QS (Logística = só Rooming) — as ações do roteiro não geram mais alerta.
+test("ações do roteiro não geram alerta (tela removida em 08/12)", () => {
   const e = exp({
     nome: "Japão G1", data_embarque: "2026-10-26", data_retorno: "2026-11-12",
     acoes_roteiro: [
       { dia: 6, data: "2026-10-31", titulo: "Troca de líderes", severidade: "critico", baixada: false },
-      { dia: 9, data: "2026-11-03", titulo: "Longe ainda", severidade: "critico", baixada: false }, // 5 dias
       { dia: 2, data: "2026-10-27", titulo: "Transfer", severidade: "atencao", baixada: false },
-      { dia: 1, data: "2026-10-26", titulo: "Já resolvida", severidade: "critico", baixada: true },
-      { dia: 3, data: "2026-10-28", titulo: "Sem campo de baixa", severidade: "critico", baixada: null },
     ],
   });
-  const a = alertasDasExpedicoes([e], HOJE);
-  assert.deepEqual(a.map((x) => x.regra).sort(), ["acao_critica", "acao_sem_baixa"]);
-  const critica = a.find((x) => x.regra === "acao_critica")!;
-  assert.equal(critica.titulo, "Japão G1 · Troca de líderes no Dia 6 (31/10)");
-  assert.equal(critica.aba, "roteiro-lider");
+  assert.equal(alertasDasExpedicoes([e], HOJE).length, 0);
 });
 
 test("dado ausente não dispara regra; cancelada não alerta", () => {
