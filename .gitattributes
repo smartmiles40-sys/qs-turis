@@ -1,0 +1,18 @@
+# Binários nunca passam por conversão de fim de linha (07/12: as fontes do contrato foram corrompidas assim)
+*.ttf binary
+*.otf binary
+*.woff binary
+*.woff2 binary
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.webp binary
+*.gif binary
+*.ico binary
+*.pdf binary
+*.wasm binary
+*.mp3 binary
+*.mp4 binary
+*.zip binary
+*.xlsx binary
+*.docx binary
