@@ -724,19 +724,18 @@ export function chaveDoEspecialista(m: Meeting): string {
 // nele. Quem leva a reunião o sistema decide na hora de gravar, com os dados
 // buscados de novo (a grade pode ter envelhecido enquanto o SDR falava).
 //
-// A REGRA DE QUEM LEVA (a mesma ideia do rodízio da Glória/autoagendamento,
-// sem precisar gravar "de quem foi a vez" — o SDR não escreve em qs_settings):
+// A REGRA DE QUEM LEVA — RODÍZIO 1 PRA 1 (Bruno, 08/12/2026; 0505):
 //   1. só quem está livre nesse horário (mesma conferência do validarHorario);
-//   2. titulares antes da reserva (qs_settings.agenda_closers_reserva): a
-//      reserva só leva quando nenhum titular está livre;
-//   3. entre os livres, quem tem MENOS reuniões no MÊS do horário — o peso
-//      principal: "no final do mês tem que ter a mesma quantidade de reuniões
-//      realizadas" (Bruno, 02/12). Conta as realizadas + as que ainda vão
-//      acontecer (agendada/confirmada); cancelada, no-show, desistência e
-//      reagendada NÃO contam — quem perdeu reunião recebe mais pra compensar;
-//   4. empate → menos reuniões na semana; → no dia; → sorteio.
-// Contar a carga é o rodízio sem memória: quem recebeu agora tem uma a mais e
-// deixa de ser o primeiro da fila.
+//      titulares antes da reserva (qs_settings.agenda_closers_reserva);
+//   2. DUAS FILAS: expedição e pacote (pacote + "outros");
+//   3. a vez é de quem recebeu MENOS agendamentos da fila no mês (todo
+//      agendamento do SDR conta, mesmo que depois cancele); empate → quem NÃO
+//      recebeu o último. Com dois especialistas: um pra cada, alternando;
+//   4. o "da vez" já tem reunião nesse horário → vai pro próximo livre, e o da
+//      vez continua primeiro na fila (recebe o próximo).
+// Só entra na fila o que o SDR agenda no automático: o que closer e gestor
+// marcam (retorno, retomada…) e remarcação não contam. A conta antiga (mês da
+// reunião, só as que ocupam, desempate por semana/dia) saiu.
 
 export interface Especialista { id: string; name: string }
 
@@ -821,8 +820,78 @@ export function slotsDoTime(d: DadosDoTime, day: Date, opts: SlotOptions = {}): 
   return juntar(d.closers);
 }
 
-/** Quem leva a reunião deste horário (regra no topo da seção). null = ninguém livre. */
-export function escolherNoHorario(d: DadosDoTime, inicio: Date, duracaoMin: number, opts: { ignoreMeetingId?: string } = {}): Especialista | null {
+/** As duas filas do rodízio (0505). */
+export type FilaRodizio = "expedicao" | "pacote";
+export const ROTULO_FILA: Record<FilaRodizio, string> = { expedicao: "Expedição", pacote: "Pacote" };
+
+/** Expedição tem fila própria; pacote e "outros" dividem a outra. */
+export function filaDoProduto(produto: string | null | undefined): FilaRodizio {
+  return produto === "expedicao" ? "expedicao" : "pacote";
+}
+
+/** Um agendamento da fila (RPC qs_rodizio_fila). */
+export interface AgendamentoDaFila {
+  id: string;
+  criado_em: string;
+  fila: FilaRodizio;
+  closer_id: string | null;
+  closer_nome: string | null;
+  da_vez_id: string | null;
+  da_vez_nome: string | null;
+  motivo: string | null;
+  agendado_por: string | null;
+  lead_nome: string | null;
+  reuniao_em: string | null;
+  status: string | null;
+  /** Último da fila ANTES do mês — só decide o empate na virada. */
+  anterior: boolean;
+}
+
+/** Os agendamentos das filas desde o dia 1º do mês de `ref` (+ o último de antes). */
+export async function fetchFilaDoRodizio(ref: Date = new Date()): Promise<{ ok: true; linhas: AgendamentoDaFila[] } | { ok: false; error: string }> {
+  const { data, error } = await supabase.rpc("qs_rodizio_fila", { p_desde: inicioDoMesDe(ref).toISOString() });
+  if (error) return { ok: false, error: error.message };
+  return { ok: true, linhas: (data ?? []) as AgendamentoDaFila[] };
+}
+
+export interface PosicaoNaFila { id: string; name: string; recebidos: number; recebeuOUltimo: boolean }
+
+/**
+ * A ordem da fila agora: menos recebidos no mês primeiro; empate → quem não
+ * recebeu o último; ainda empatado → ordem alfabética (estável, sem sorteio,
+ * pra todo mundo ver a mesma coisa).
+ */
+export function ordemDaFila(closers: { id: string; name: string }[], linhas: AgendamentoDaFila[], fila: FilaRodizio): PosicaoNaFila[] {
+  const daFila = linhas.filter((l) => l.fila === fila);
+  const doMes = daFila.filter((l) => !l.anterior);
+  const ultimo = daFila.length ? daFila[daFila.length - 1].closer_id : null;
+  return closers
+    .map((c) => ({
+      id: c.id,
+      name: c.name,
+      recebidos: doMes.filter((l) => l.closer_id === c.id).length,
+      recebeuOUltimo: c.id === ultimo,
+    }))
+    .sort((a, b) => a.recebidos - b.recebidos || Number(a.recebeuOUltimo) - Number(b.recebeuOUltimo) || a.name.localeCompare(b.name, "pt-BR"));
+}
+
+/** Quem leva + o registro do rodízio (quem era a vez e por que pulou). */
+export interface EscolhaDoRodizio extends Especialista {
+  daVezId: string | null;
+  motivo: string;
+}
+
+/**
+ * Quem leva a reunião deste horário (regra no topo da seção). null = ninguém livre.
+ * `ordem` = ids na ordem da fila (ordemDaFila). Sem ela (prévia do clique na
+ * grade) vale a ordem da lista — a decisão de verdade é no escolherEspecialista.
+ */
+export function escolherNoHorario(
+  d: DadosDoTime,
+  inicio: Date,
+  duracaoMin: number,
+  opts: { ignoreMeetingId?: string; ordem?: string[] } = {}
+): EscolhaDoRodizio | null {
   // isSlotBookable não olha o expediente (agenda aberta desde 17/08), então
   // "livre" sozinho daria um horário da grade a quem nem trabalha nessa hora.
   // Primeiro quem ATENDE no horário; quem está só "sem reunião" fica de último
@@ -833,32 +902,35 @@ export function escolherNoHorario(d: DadosDoTime, inicio: Date, duracaoMin: numb
       if (a.closer_id !== closerId || a.weekday !== inicio.getDay()) return false;
       return atTime(inicio, a.start_time).getTime() <= inicio.getTime() && atTime(inicio, a.end_time).getTime() >= fim;
     });
-  const livres = (lista: SdrUser[]) => lista.filter((c) => isSlotBookable(entradaDo(c.id, d), inicio, duracaoMin, opts).ok);
+  const livre = (c: SdrUser) => isSlotBookable(entradaDo(c.id, d), inicio, duracaoMin, opts).ok;
   const titulares = titularesDe(d);
   const reservas = d.closers.filter((c) => !titulares.includes(c));
-  const lt = livres(titulares), lr = livres(reservas);
-  const candidatos = [lt.filter((c) => atende(c.id)), lr.filter((c) => atende(c.id)), lt, lr].find((g) => g.length) ?? [];
-  if (!candidatos.length) return null;
 
-  const semIni = inicioDaSemanaDe(inicio).getTime();
-  const semFim = addDays(new Date(semIni), 7).getTime();
-  const mesIni = inicioDoMesDe(inicio).getTime();
-  const mesFim = fimDoMesDe(inicio).getTime();
-  const diaIni = startOfDay(inicio).getTime();
-  const diaFim = addDays(new Date(diaIni), 1).getTime();
-  const carga = (closerId: string, de: number, ate: number) =>
-    d.meetings.filter((m) => {
-      if (m.closer_id !== closerId || !STATUS_QUE_OCUPA.includes(m.status)) return false;
-      if (opts.ignoreMeetingId && m.id === opts.ignoreMeetingId) return false;
-      const t = new Date(m.scheduled_at).getTime();
-      return t >= de && t < ate;
-    }).length;
+  // A fila: titulares na ordem do rodízio, depois a reserva.
+  const pos = (id: string) => {
+    const i = opts.ordem?.indexOf(id) ?? -1;
+    return i < 0 ? Number.MAX_SAFE_INTEGER : i;
+  };
+  const naOrdem = (lista: SdrUser[]) => [...lista].sort((a, b) => pos(a.id) - pos(b.id));
+  const fila = [...naOrdem(titulares), ...naOrdem(reservas)];
+  const daVez = fila[0] ?? null;
 
-  const ordenados = candidatos
-    .map((c) => ({ c, mes: carga(c.id, mesIni, mesFim), semana: carga(c.id, semIni, semFim), dia: carga(c.id, diaIni, diaFim), sorte: Math.random() }))
-    .sort((a, b) => a.mes - b.mes || a.semana - b.semana || a.dia - b.dia || a.sorte - b.sorte);
-  const v = ordenados[0].c;
-  return { id: v.id, name: v.name };
+  const grupos = [
+    naOrdem(titulares).filter((c) => livre(c) && atende(c.id)),
+    naOrdem(reservas).filter((c) => livre(c) && atende(c.id)),
+    naOrdem(titulares).filter(livre),
+    naOrdem(reservas).filter(livre),
+  ];
+  const v = grupos.find((g) => g.length)?.[0];
+  if (!v) return null;
+
+  let motivo = "Era a vez";
+  if (daVez && v.id !== daVez.id) {
+    motivo = livre(daVez)
+      ? `${daVez.name} não atende nesse horário`
+      : `${daVez.name} já tinha reunião nesse horário`;
+  }
+  return { id: v.id, name: v.name, daVezId: daVez?.id ?? null, motivo };
 }
 
 /** Busca a agenda do time no intervalo (closers do rodízio + o que os ocupa). */
@@ -875,29 +947,40 @@ export async function carregarDadosDoTime(de: Date, ate: Date): Promise<DadosDoT
 }
 
 /**
- * Na hora de GRAVAR: busca a semana e o mês do horário de novo e decide quem leva.
- * Devolve o especialista ou a mensagem pro SDR.
+ * Na hora de GRAVAR: busca a agenda do dia e a fila do mês de novo e decide
+ * quem leva. `fila` = agendamento do SDR (entra no rodízio); sem fila é só
+ * "quem está livre" (remarcação de reunião antiga sem especialista).
  */
 export async function escolherEspecialista(
   inicio: Date,
   duracaoMin: number,
-  opts: { ignoreMeetingId?: string } = {}
-): Promise<{ ok: true; especialista: Especialista } | { ok: false; error: string }> {
+  opts: { ignoreMeetingId?: string; fila?: FilaRodizio } = {}
+): Promise<
+  | { ok: true; especialista: Especialista; rodizio: { fila: FilaRodizio; daVezId: string | null; motivo: string } | null }
+  | { ok: false; error: string }
+> {
   if (Number.isNaN(inicio.getTime())) return { ok: false, error: "Data e hora inválidas." };
   if (inicio.getTime() < Date.now()) return { ok: false, error: "Esse horário já passou." };
-  // Semana E mês do horário (a semana pode atravessar a virada do mês).
-  const semIni = inicioDaSemanaDe(inicio);
-  const semFim = addDays(semIni, 7);
-  const mesIni = inicioDoMesDe(inicio), mesFim = fimDoMesDe(inicio);
-  const dados = await carregarDadosDoTime(
-    new Date(Math.min(semIni.getTime(), mesIni.getTime())),
-    new Date(Math.max(semFim.getTime(), mesFim.getTime()))
-  );
+  // O dia do horário (com folga pra reunião que atravessa a meia-noite).
+  const dia = startOfDay(inicio);
+  const [dados, filaLida] = await Promise.all([
+    carregarDadosDoTime(addDays(dia, -1), addDays(dia, 2)),
+    opts.fila ? fetchFilaDoRodizio(new Date()) : Promise.resolve(null),
+  ]);
   if (!dados.closers.length) {
     return { ok: false, error: "Nenhum especialista está aceitando agendamentos agora. Avise a gestão." };
   }
-  const v = escolherNoHorario(dados, inicio, duracaoMin, opts);
-  return v
-    ? { ok: true, especialista: v }
-    : { ok: false, error: "Nenhum especialista está livre nesse horário. Escolha outro horário na agenda." };
+  if (filaLida && !filaLida.ok) {
+    return { ok: false, error: "Não consegui ler a fila do rodízio. Tente de novo em instantes." };
+  }
+  const ordem = opts.fila && filaLida?.ok
+    ? ordemDaFila(titularesDe(dados), filaLida.linhas, opts.fila).map((p) => p.id)
+    : undefined;
+  const v = escolherNoHorario(dados, inicio, duracaoMin, { ignoreMeetingId: opts.ignoreMeetingId, ordem });
+  if (!v) return { ok: false, error: "Nenhum especialista está livre nesse horário. Escolha outro horário na agenda." };
+  return {
+    ok: true,
+    especialista: { id: v.id, name: v.name },
+    rodizio: opts.fila ? { fila: opts.fila, daVezId: v.daVezId, motivo: v.motivo } : null,
+  };
 }

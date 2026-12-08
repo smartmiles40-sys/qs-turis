@@ -454,6 +454,11 @@ export interface CreateMeetingInput {
   expedicao_id?: string | null;
   /** 'agendou' quando a reunião nasce do desfecho do SDR (0321). */
   desfecho_sdr?: "agendou" | "ganhou" | null;
+  /**
+   * RODÍZIO (0505): só quando o SDR agendou no automático. Fila, quem era a vez
+   * e por que foi pra outro — é o que a tela Rodízio mostra pro closer conferir.
+   */
+  rodizio?: { fila: "expedicao" | "pacote"; daVezId: string | null; motivo: string } | null;
 }
 
 export type MeetingResult =
@@ -747,9 +752,20 @@ export async function createMeeting(input: CreateMeetingInput): Promise<MeetingR
     ...(input.expedicao_id ? { expedicao_id: input.expedicao_id } : {}),
     ...(input.desfecho_sdr ? { desfecho_sdr: input.desfecho_sdr, desfecho_em: new Date().toISOString() } : {}),
     ...(pedido ? { aprovacao: "pendente", aprovacao_motivo: pedido } : {}),
+    ...(input.rodizio ? { rodizio_fila: input.rodizio.fila, rodizio_da_vez: input.rodizio.daVezId, rodizio_motivo: input.rodizio.motivo } : {}),
   };
 
   let { data, error } = await supabase.from("qs_meetings").insert(row).select().single();
+
+  // A 0505 ainda não foi aplicada? Grava sem o registro do rodízio (a reunião
+  // vale mais que a linha da fila).
+  if (error && /rodizio_/i.test(error.message ?? "") && isMissingSchema(error)) {
+    console.warn("[meetings] 0505 ainda não aplicada; gravando sem o rodízio:", error.message);
+    const { rodizio_fila: _f, rodizio_da_vez: _v, rodizio_motivo: _m, ...semRodizio } =
+      row as typeof row & { rodizio_fila?: string; rodizio_da_vez?: string | null; rodizio_motivo?: string };
+    row = semRodizio as typeof row;
+    ({ data, error } = await supabase.from("qs_meetings").insert(row).select().single());
+  }
 
   // A 0321 ainda não foi colada? Grava sem o produto: a métrica perde esta
   // reunião, mas impedir o agendamento seria pior (o título ainda leva o produto).

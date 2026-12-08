@@ -41,6 +41,8 @@ const LeadsPage = lazyPagina(() => import("@/components/sdr/leads/LeadsPage"));
 const LeadDetailPage = lazyPagina(() => import("@/components/sdr/leads/LeadDetailPage"));
 // 03/11: o desempenho do closer é dele (R.R., no-show, SAL, propostas, faturamento) — não mais o painel do SDR.
 const DesempenhoCloser = lazyPagina(() => import("./DesempenhoCloser"));
+// 08/12 (0505): o rodízio 1 pra 1 dos agendamentos do SDR, pro closer conferir a contagem.
+const RodizioPage = lazyPagina(() => import("./RodizioPage"));
 const SolicitacoesPage = lazyPagina(() => import("@/solicitacoes/SolicitacoesPage"));
 const PropostasPage = lazyPagina(() => import("@/propostas/PropostasPage"));
 const PropostaEditor = lazyPagina(() => import("@/propostas/PropostaEditor"));
@@ -63,7 +65,7 @@ html.dark { --rel-ink: #C4B5FD; --rel-soft: rgba(167, 139, 250, .16); }
 `;
 
 const PREFIXO = "closer";
-const TELAS = ["inicio", "pipeline", "agenda", "painel", "whatsapp", "reunioes", "leads", "lead", "desempenho", "solicitacoes", "propostas", "proposta-nova", "contrato", "comercial", "comissoes"] as const;
+const TELAS = ["inicio", "pipeline", "agenda", "painel", "whatsapp", "reunioes", "leads", "lead", "desempenho", "rodizio", "solicitacoes", "propostas", "proposta-nova", "contrato", "comercial", "comissoes"] as const;
 type Tela = (typeof TELAS)[number];
 interface Rota { tela: Tela; id?: string }
 
@@ -149,6 +151,7 @@ export default function CloserApp() {
     { id: "vendas", rotulo: "Vendas", icone: ICONES_AREA.dinheiro, itens: [
       { id: "pipeline", rotulo: "Pipeline" },
       { id: "agenda", rotulo: "Agenda" },
+      { id: "rodizio", rotulo: "Rodízio" },
       { id: "whatsapp", rotulo: "Conversas" },
     ] },
     { id: "demandas", rotulo: "Demandas", icone: ICONES_AREA.pedidos, itens: [
@@ -201,6 +204,7 @@ export default function CloserApp() {
           <Cerca nome="o lead"><LeadDetailPage leadId={rota.id} papel="closer" onBack={() => ir(origem.current)} /></Cerca>
         )}
         {tela === "desempenho" && <Cerca nome="o desempenho"><DesempenhoCloser /></Cerca>}
+        {tela === "rodizio" && <Cerca nome="o rodízio"><RodizioPage /></Cerca>}
         {tela === "comissoes" && <Cerca nome="as comissões"><MinhasComissoesPage moldura={false} /></Cerca>}
         {tela === "solicitacoes" && (
           <Cerca nome="as solicitações">

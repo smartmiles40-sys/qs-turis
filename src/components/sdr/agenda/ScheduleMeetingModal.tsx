@@ -15,7 +15,7 @@ import CampoBitrixId from "./CampoBitrixId";
 import TemperaturaSdrPicker from "./TemperaturaSdrPicker";
 import { normalizeTemperature, type LeadTemperature } from "@/lib/leadScore";
 import SlotPicker, { type SlotSelection } from "./SlotPicker";
-import { escolherEspecialista, precisaAprovacao, closerFixoLivre } from "@/lib/qs/closerAgenda";
+import { escolherEspecialista, precisaAprovacao, closerFixoLivre, filaDoProduto, type FilaRodizio } from "@/lib/qs/closerAgenda";
 import CampoIndicacao, { salvarIndicacaoNoLead, type Indicacao } from "./CampoIndicacao";
 import ProdutoGanhoPicker from "../produto/ProdutoGanhoPicker";
 import { ESCOLHA_VAZIA, ROTA_PADRAO, problemaDaEscolha, tituloDoProduto, type EscolhaProduto, type ExpedicaoAVenda, type ProdutoTipo, type Rota } from "@/lib/qs/produtoGanho";
@@ -221,6 +221,9 @@ export default function ScheduleMeetingModal({
     // Automático: quem atende é decidido de novo AGORA, com a agenda fresca — a
     // escolha feita no clique pode ter envelhecido enquanto o SDR preenchia o resto.
     let especialista = { closerId: pick.closerId, closerName: pick.closerName };
+    // RODÍZIO (0505): só a 1ª reunião que o SDR agenda entra na fila (expedição
+    // ou pacote). Remarcação segue com o mesmo especialista e não conta.
+    let rodizio: { fila: FilaRodizio; daVezId: string | null; motivo: string } | null = null;
     // Fora do horário: o motivo é conferido de novo aqui (não confia no efeito).
     const pedido = pedeAprovacao ? await precisaAprovacao(pick.start) : null;
     if (pedido && remarcando) {
@@ -238,7 +241,8 @@ export default function ScheduleMeetingModal({
       }
       especialista = { closerId: closerDaIndicacao, closerName: indicacao?.closerNome ?? pick.closerName };
     } else if (modoEspecialista === "automatico") {
-      const e = await escolherEspecialista(pick.start, pick.durationMin, { ignoreMeetingId: reschedule?.id });
+      const fila = !remarcando && tipo === "primeira" ? filaDoProduto(produtoEsc.tipo) : undefined;
+      const e = await escolherEspecialista(pick.start, pick.durationMin, { ignoreMeetingId: reschedule?.id, fila });
       if (!e.ok) {
         setSaving(false);
         setError(e.error);
@@ -246,6 +250,7 @@ export default function ScheduleMeetingModal({
         return;
       }
       especialista = { closerId: e.especialista.id, closerName: e.especialista.name };
+      rodizio = e.rodizio;
     }
 
     if (remarcando && reschedule) {
@@ -384,6 +389,7 @@ export default function ScheduleMeetingModal({
       tipo,
       temperatura_sdr: tipo === "primeira" ? temperaturaSdr || null : null,
       aguardandoAprovacao: pedido,
+      rodizio,
     });
 
     if (!res.ok) {

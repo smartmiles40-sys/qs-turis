@@ -14,7 +14,7 @@ import { notifyBitrix } from "@/lib/qs/bitrixSync";
 import { createMeeting, avisarBitrixDaSala, transferirLeadProCloser, vincularCardAoBitrix, somenteDigitos } from "@/lib/qs/meetings";
 import CampoBitrixId from "@/components/sdr/agenda/CampoBitrixId";
 import { criarCardNoBitrix } from "@/components/sdr/leads/cardBitrix";
-import { fetchClosers, fetchCloserConfigs, configFor, escolherEspecialista, precisaAprovacao, motivoDeAprovacao, closerFixoLivre } from "@/lib/qs/closerAgenda";
+import { fetchClosers, fetchCloserConfigs, configFor, escolherEspecialista, precisaAprovacao, motivoDeAprovacao, closerFixoLivre, filaDoProduto, type FilaRodizio } from "@/lib/qs/closerAgenda";
 import { getSetting } from "@/lib/qsSettings";
 import AgendaMiniatura from "@/components/sdr/agenda/AgendaMiniatura";
 import RespostasDoFormulario from "@/components/sdr/leads/RespostasDoFormulario";
@@ -1504,6 +1504,8 @@ export default function TasksPanel({ onOpenLead, ownerFilter: ownerFilterProp, o
     const pedeAprovacao = !coordena(currentUser, "comercial") && currentUser?.role !== "closer";
     const pedido = pedeAprovacao ? await precisaAprovacao(inicio) : null;
     let especialista: { id: string; name: string };
+    // RODÍZIO (0505): só o SDR entra na fila; o que closer/gestor marcam não conta.
+    let rodizio: { fila: FilaRodizio; daVezId: string | null; motivo: string } | null = null;
     if (indicacaoGanho?.closerId) {
       const livre = await closerFixoLivre(indicacaoGanho.closerId, inicio, meeting.duracaoMin);
       if (!livre.ok) {
@@ -1512,12 +1514,13 @@ export default function TasksPanel({ onOpenLead, ownerFilter: ownerFilterProp, o
       }
       especialista = { id: indicacaoGanho.closerId, name: indicacaoGanho.closerNome ?? "Especialista" };
     } else {
-      const escolha = await escolherEspecialista(inicio, meeting.duracaoMin);
+      const escolha = await escolherEspecialista(inicio, meeting.duracaoMin, { fila: pedeAprovacao ? filaDoProduto(produtoEsc.tipo) : undefined });
       if (!escolha.ok) {
         notifyError(`${escolha.error} (A reunião ocupa ${meeting.duracaoMin} min.)`);
         return;
       }
       especialista = escolha.especialista;
+      rodizio = escolha.rodizio;
     }
     setSavingMeeting(true);
     const { taskId, leadId, leadName } = meetingFor;
@@ -1567,6 +1570,7 @@ export default function TasksPanel({ onOpenLead, ownerFilter: ownerFilterProp, o
         booking_date: meeting.dataAgendamento || null,
         temperatura_sdr: meeting.temperaturaSdr || null,
         aguardandoAprovacao: pedido,
+        rodizio,
       });
       // A REUNIÃO É O FATO CENTRAL DO GANHO — se ela não gravou, nada mais pode
       // acontecer. Antes o erro só entrava numa lista de avisos e o fluxo seguia:
@@ -4868,8 +4872,8 @@ export default function TasksPanel({ onOpenLead, ownerFilter: ownerFilterProp, o
               {/* SEM "Responsável pela reunião" (Bruno, 02/12/2026): o SDR não
                   escolhe nem vê de quem é a reunião. Ele escolhe o HORÁRIO na
                   agenda do time; quem atende o sistema decide ao confirmar
-                  (escolherEspecialista: livre no horário + menos reuniões na
-                  semana; a reserva só entra quando os titulares estão cheios). */}
+                  (escolherEspecialista: livre no horário + rodízio 1 pra 1 da fila,
+                  expedição ou pacote — 0505; a reserva só entra quando os titulares estão cheios). */}
               <div>
                 <label className="text-xs font-medium text-gray-500 block mb-1">Horário da reunião *</label>
                 <p className="text-[10.5px] text-gray-400">
