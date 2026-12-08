@@ -486,7 +486,13 @@ export async function executarFerramenta(nome, args, ctx) {
       }
       ctx.estado = 'agendou';
       ctx.desfecho = { tipo: 'agendou', quando: op ? porExtenso(op.quando) : null, quando_iso: op?.quando?.toISOString?.() || null, email: email || null, simulado: ctx.modo === 'simulacao' };
-      return { ok: true, marcado: true, quando: ctx.desfecho.quando, sem_email: !email, observacao: ctx.modo === 'simulacao' ? 'Simulação: nada foi gravado na agenda real.' : undefined };
+      // 08/12 (Bruno): o link do Meet vai na confirmação do WhatsApp, não só no convite por e-mail.
+      const link = ctx.reuniao?.link || null;
+      return {
+        ok: true, marcado: true, quando: ctx.desfecho.quando, sem_email: !email,
+        ...(link ? { link_da_reuniao: link, recado: 'Confirme o dia e a hora e mande este link do Google Meet na mensagem (copie exatamente). Diga que o convite também foi pro e-mail.' } : {}),
+        observacao: ctx.modo === 'simulacao' ? 'Simulação: nada foi gravado na agenda real (no WhatsApp de verdade o link do Meet vai junto).' : undefined,
+      };
     }
     case 'passar_para_sdr':
       ctx.estado = 'transferiu';
@@ -667,6 +673,13 @@ export async function rodarAgente({ config, sdr, perfil, licoes, historico, ctx,
     // 08/12: se ela já disse "já já", não emenda o recado padrão (saía repetido).
     const novo = /j[áa] j[áa]/i.test(fica) ? fica : `${fica ? fica + '\n\n' : ''}Já já te respondo com calma por aqui 💚`;
     if (novo !== baloes.join('\n\n')) { avisos.push('Ajustei o recado de passagem pro SDR (sem pergunta nem "vou continuar").'); baloes.splice(0, baloes.length, ...novo.split(/\n{2,}/)); }
+  }
+  // Marcou e o link do Meet não saiu (o modelo esqueceu ou mexeu nele): vai no fim do último balão.
+  const linkMeet = ctx.estado === 'agendou' ? ctx.reuniao?.link : null;
+  if (linkMeet && !baloes.some((b) => b.includes(linkMeet))) {
+    if (baloes.length) baloes[baloes.length - 1] += `\n\nLink da reunião (Google Meet): ${linkMeet}`;
+    else baloes.push(`Link da reunião (Google Meet): ${linkMeet}`);
+    avisos.push('Coloquei o link do Meet na confirmação.');
   }
   if (!baloes.length) avisos.push('A IA não produziu resposta utilizável nesta vez.');
   return { baloes, ctx, chamadas, avisos, uso, ms: Date.now() - t0, prompt: sistema };
