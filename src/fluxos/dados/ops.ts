@@ -173,8 +173,8 @@ export const OPS: SetorFluxo = {
         {
           id: "ops-acessos-portal", titulo: "Log de acesso ao portal", quem: "Operações", tela: "Ops › Gestão › Acessos ao portal · Rel › Expedições › Acessos ao portal",
           oque: "Quem entrou no Portal do Viajante, quando, se abriu a viagem e se baixou PDF/voucher. Dá pra ver cada acesso ou por pessoa (último acesso, quantas entradas, quem foi liberado e nunca entrou), por período e por viagem.",
-          regras: ["Os acessos chegam do portal pela troca automática (a cada 2 min).", "Só CPF, evento e hora: sem IP nem aparelho.", "O login não diz a viagem: no filtro por viagem conta pelo CPF de quem está nela."],
-          status: "nao-testado", obs: "De volta ao menu em 09/12; falta testar logado.", arquivos: ["src/expedicoes/paginas/AcessosAmigo.tsx"],
+          regras: ["Os acessos chegam do portal pela troca automática (a cada 2 min).", "Só CPF, evento e hora: sem IP nem aparelho.", "O login não diz a viagem: no filtro por viagem conta pelo CPF de quem está nela.", "Páginas de 50: o banco manda só a página aberta (0516)."],
+          status: "nao-testado", obs: "De volta ao menu em 09/12; falta testar logado.", arquivos: ["src/expedicoes/paginas/AcessosAmigo.tsx", "supabase/migrations/0516_acessos_portal_paginado.sql"],
         },
         {
           id: "ops-app-api", titulo: "API do app novo", quem: "Sistema", tela: "(o app de celular ainda não existe)",

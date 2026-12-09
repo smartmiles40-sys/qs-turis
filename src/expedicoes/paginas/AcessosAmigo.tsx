@@ -1,7 +1,7 @@
 // src/expedicoes/paginas/AcessosAmigo.tsx
 // "Acessos ao ExpedAmigo" (app antigo: app/(app)/acessos-expedamigo + as ações de
 // senha por CPF e o link de 1º acesso /a/<codigo> do onboarding diário).
-// Aba 1 — registro de acessos (só leitura, como no antigo, sem o corte de 1000 nos nomes).
+// Aba 1 — registro de acessos (só leitura), paginado no banco desde 09/12 (0516).
 // Aba 2 — LINK MÁGICO (05/11, porte do f6326c6 do antigo): o 1º acesso e o reset são
 // por link /a/<codigo> — a pessoa abre e cria a própria senha. A senha provisória
 // aleatória foi aposentada (só aparece se ainda existir uma antiga). O código é gravado
@@ -11,10 +11,10 @@
 // acesso_senhas/acesso_links não têm policy: leitura pela exp_amigo_estado (0164).
 // O link aponta pro app ANTIGO (os portais ficaram lá) — ver PORTAL_ANTIGO_URL.
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Botao, Vazio, Aviso } from "@/rel/ui";
+import { Botao, Aviso } from "@/rel/ui";
 import { useExp } from "../contexto";
 import { Abas, Busca, Carregando, Cartao, Selo, type Tom } from "../ui";
-import { lerTudo, listarExpedicoes } from "../lib/banco";
+import { supabase, lerTudo, listarExpedicoes } from "../lib/banco";
 import { formatDate, formatDateTime } from "../lib/utils";
 import { formatarCpf, soDigitosCpf } from "../lib/cpf";
 import type { ExpedamigoAcessoRow, ExpedicaoRow } from "../lib/database";
@@ -46,30 +46,21 @@ export default function AcessosAmigo() {
   const ehAdmin = useEhAdminExp();
   const { podeDecidirInscricao } = useExp();
   const [aba, setAba] = useState<"registro" | "senha" | "masters">("registro");
-  const [acessos, setAcessos] = useState<ExpedamigoAcessoRow[] | null>(null);
-  const [pax, setPax] = useState<Pax[]>([]);
+  // 09/12: o registro pagina no banco (0516); os passageiros só carregam na aba do link.
+  const [pax, setPax] = useState<Pax[] | null>(null);
   const [exps, setExps] = useState<Map<string, ExpedicaoRow>>(new Map());
   const [erro, setErro] = useState<string | null>(null);
 
-  const carregar = useCallback(async () => {
+  useEffect(() => {
+    listarExpedicoes().then((ex) => setExps(new Map(ex.map((e) => [e.id, e])))).catch(() => { /* filtro fica só com "Todas" */ });
+  }, []);
+  const carregarPax = useCallback(async () => {
     try {
-      const [ac, ps, ex] = await Promise.all([
-        // 09/12: TUDO (antes só os 1000 últimos — contagens e busca ficavam cortadas). Pagina por id e ordena aqui.
-        lerTudo<ExpedamigoAcessoRow>("expedamigo_acessos").then((d) => ({ data: d.sort((x, y) => y.created_at.localeCompare(x.created_at)), error: null as null | { message: string } })),
-        lerTudo<Pax>("passageiros", (q) => q.not("cpf", "is", null), "id,cpf,nome_completo,expedicao_id,telefone,liberado_expedamigo,status_reserva,created_at"),
-        listarExpedicoes(),
-      ]);
-      if (ac.error) throw new Error(ac.error.message);
-      setAcessos((ac.data ?? []) as ExpedamigoAcessoRow[]);
-      setPax(ps);
-      setExps(new Map(ex.map((e) => [e.id, e])));
+      setPax(await lerTudo<Pax>("passageiros", (q) => q.not("cpf", "is", null), "id,cpf,nome_completo,expedicao_id,telefone,liberado_expedamigo,status_reserva,created_at"));
       setErro(null);
     } catch (e) { setErro(e instanceof Error ? e.message : "Erro ao carregar"); }
   }, []);
-  useEffect(() => { void carregar(); }, [carregar]);
-
-  if (erro) return <Aviso tom="erro">{erro}</Aviso>;
-  if (!acessos) return <Carregando />;
+  useEffect(() => { if (aba === "senha" && !pax) void carregarPax(); }, [aba, pax, carregarPax]);
 
   return (
     <div className="space-y-4">
@@ -80,17 +71,20 @@ export default function AcessosAmigo() {
         </p>
       </header>
       <Abas abas={[{ id: "registro", rotulo: "Registro de acessos" }, { id: "senha", rotulo: "Link de acesso (link mágico)" }, { id: "masters", rotulo: "Masters do portal" }]} ativa={aba} onTrocar={setAba} />
-      {aba === "registro" ? <Registro acessos={acessos} pax={pax} exps={exps} />
+      {aba === "registro" ? <Registro exps={exps} />
         : ehAdmin === null ? <Carregando />
         : aba === "masters" ? <MastersPortal podeEditar={ehAdmin} />
-        : ehAdmin || podeDecidirInscricao ? <SenhaELink pax={pax} exps={exps} ehAdmin={ehAdmin} onMudou={carregar} />
-        : <Aviso>Só admin das Expedições, Operações e Relacionamento geram o link de acesso do ExpedAmigo.</Aviso>}
+        : !(ehAdmin || podeDecidirInscricao) ? <Aviso>Só admin das Expedições, Operações e Relacionamento geram o link de acesso do ExpedAmigo.</Aviso>
+        : erro ? <Aviso tom="erro">{erro}</Aviso>
+        : !pax ? <Carregando />
+        : <SenhaELink pax={pax} exps={exps} ehAdmin={ehAdmin} onMudou={carregarPax} />}
     </div>
   );
 }
 
-// 09/12 (Bruno: "preciso do log de acesso ao portal do viajante"): histórico inteiro,
-// período, expedição e a visão POR PESSOA (último acesso, logins, quem foi liberado e nunca entrou).
+// 09/12 (Bruno: "tá demorando muito pra carregar tudo, tem que ter página 1 e etc."):
+// o banco devolve só a página (50) já com nome, viagem e as contagens — exp_acessos_pagina /
+// exp_acessos_pessoas (0516). Visões: cada acesso · por pessoa (quem foi liberado e não entrou).
 type Periodo = "hoje" | "7d" | "30d" | "tudo";
 const PERIODOS: { id: Periodo; rotulo: string }[] = [
   { id: "hoje", rotulo: "Hoje" }, { id: "7d", rotulo: "7 dias" }, { id: "30d", rotulo: "30 dias" }, { id: "tudo", rotulo: "Tudo" },
@@ -101,7 +95,12 @@ const desde = (p: Periodo): string | null => {
   if (p === "hoje") d.setHours(0, 0, 0, 0); else d.setDate(d.getDate() - (p === "7d" ? 7 : 30));
   return d.toISOString();
 };
-const MOSTRAR = 300;
+const POR_PAGINA = 50;
+
+type LinhaAcesso = { id: string; created_at: string; cpf: string; evento: string; expedicao_id: string | null; expedicao_nome: string | null; nome: string | null };
+type PaginaAcessos = { total: number; pessoas: number; acessos: number; contagem: Record<string, number>; linhas: LinhaAcesso[] };
+type LinhaPessoa = { cpf: string; nome: string | null; expedicao: string | null; liberado: boolean; primeiro: string | null; ultimo: string | null; logins: number; viagens: number; downloads: number; eventos: number };
+type PaginaPessoas = { total: number; nunca: number; linhas: LinhaPessoa[] };
 
 function Pilula({ on, onClick, children }: { on: boolean; onClick: () => void; children: React.ReactNode }) {
   return (
@@ -113,189 +112,158 @@ function Pilula({ on, onClick, children }: { on: boolean; onClick: () => void; c
   );
 }
 
-type LinhaPessoa = {
-  cpf: string; nome: string; expedicao: string; liberado: boolean;
-  primeiro: string | null; ultimo: string | null; logins: number; viagens: number; downloads: number; eventos: number;
-};
+function Paginacao({ pagina, total, onIr, carregando }: { pagina: number; total: number; onIr: (p: number) => void; carregando: boolean }) {
+  const paginas = Math.max(1, Math.ceil(total / POR_PAGINA));
+  if (paginas <= 1) return null;
+  const de = pagina * POR_PAGINA + 1, ate = Math.min(total, (pagina + 1) * POR_PAGINA);
+  return (
+    <div className="flex flex-wrap items-center justify-between gap-2 text-[12.5px]" style={{ color: "var(--ink3)" }}>
+      <span>{de}–{ate} de {total}</span>
+      <div className="flex items-center gap-1.5">
+        <Botao disabled={carregando || pagina === 0} onClick={() => onIr(0)} title="Primeira página">«</Botao>
+        <Botao disabled={carregando || pagina === 0} onClick={() => onIr(pagina - 1)}>‹ Anterior</Botao>
+        <span className="px-2" style={{ color: "var(--ink)" }}>Página {pagina + 1} de {paginas}</span>
+        <Botao disabled={carregando || pagina >= paginas - 1} onClick={() => onIr(pagina + 1)}>Próxima ›</Botao>
+        <Botao disabled={carregando || pagina >= paginas - 1} onClick={() => onIr(paginas - 1)} title="Última página">»</Botao>
+      </div>
+    </div>
+  );
+}
 
-function Registro({ acessos, pax, exps }: { acessos: ExpedamigoAcessoRow[]; pax: Pax[]; exps: Map<string, ExpedicaoRow> }) {
+function Registro({ exps }: { exps: Map<string, ExpedicaoRow> }) {
   const [visao, setVisao] = useState<"eventos" | "pessoas">("eventos");
+  const [buscaTxt, setBuscaTxt] = useState("");
   const [busca, setBusca] = useState("");
   const [evento, setEvento] = useState<string | null>(null);
   const [periodo, setPeriodo] = useState<Periodo>("7d");
   const [expId, setExpId] = useState<string>("");
   const [soNunca, setSoNunca] = useState(false);
-  const [limite, setLimite] = useState(MOSTRAR);
+  const [pagina, setPagina] = useState(0);
+  const [acessos, setAcessos] = useState<PaginaAcessos | null>(null);
+  const [pessoas, setPessoas] = useState<PaginaPessoas | null>(null);
+  const [carregando, setCarregando] = useState(false);
+  const [erro, setErro] = useState<string | null>(null);
 
-  const nomePorCpf = useMemo(() => {
-    const m = new Map<string, string>();
-    for (const p of [...pax].sort((a, b) => a.created_at.localeCompare(b.created_at))) {
-      const c = soDigitosCpf(p.cpf);
-      if (c && !m.has(c)) m.set(c, p.nome_completo);
-    }
-    return m;
-  }, [pax]);
+  // A busca espera a pessoa parar de digitar.
+  useEffect(() => {
+    const t = window.setTimeout(() => { setBusca(buscaTxt.trim()); setPagina(0); }, 350);
+    return () => window.clearTimeout(t);
+  }, [buscaTxt]);
 
-  // Expedições que aparecem no registro ou têm viajante liberado (pro filtro).
-  const expsDoFiltro = useMemo(() => {
-    const ids = new Set<string>();
-    for (const a of acessos) if (a.expedicao_id) ids.add(a.expedicao_id);
-    for (const p of pax) if (p.liberado_expedamigo && p.expedicao_id) ids.add(p.expedicao_id);
-    return [...ids].map((id) => exps.get(id)).filter((e): e is ExpedicaoRow => !!e)
-      .sort((a, b) => (b.data_embarque ?? "").localeCompare(a.data_embarque ?? ""));
-  }, [acessos, pax, exps]);
+  useEffect(() => {
+    let vivo = true;
+    setCarregando(true);
+    const comum = { p_desde: desde(periodo), p_exp: expId || null, p_busca: busca || null, p_de: pagina * POR_PAGINA, p_qtd: POR_PAGINA };
+    const pedido = visao === "eventos"
+      ? supabase.rpc("exp_acessos_pagina", { ...comum, p_evento: evento })
+      : supabase.rpc("exp_acessos_pessoas", { ...comum, p_so_nunca: soNunca });
+    void pedido.then(({ data, error }) => {
+      if (!vivo) return;
+      setCarregando(false);
+      if (error) { setErro(error.message); return; }
+      setErro(null);
+      if (visao === "eventos") setAcessos(data as PaginaAcessos); else setPessoas(data as PaginaPessoas);
+    });
+    return () => { vivo = false; };
+  }, [visao, periodo, expId, busca, evento, soNunca, pagina]);
 
-  // CPFs da expedição escolhida (o login não tem expedição: filtra pela pessoa).
-  const cpfsDaExp = useMemo(() => {
-    if (!expId) return null;
-    return new Set(pax.filter((p) => p.expedicao_id === expId).map((p) => soDigitosCpf(p.cpf)).filter(Boolean) as string[]);
-  }, [expId, pax]);
+  const mudar = <T,>(set: (v: T) => void) => (v: T) => { set(v); setPagina(0); };
 
-  const noPeriodo = useMemo(() => {
-    const d = desde(periodo);
-    return acessos.filter((a) => (!d || a.created_at >= d)
-      && (!expId || a.expedicao_id === expId || (!a.expedicao_id && cpfsDaExp?.has(soDigitosCpf(a.cpf)))));
-  }, [acessos, periodo, expId, cpfsDaExp]);
-
-  const contagem = useMemo(() => {
-    const c: Record<string, number> = {};
-    for (const a of noPeriodo) c[a.evento] = (c[a.evento] ?? 0) + 1;
-    return c;
-  }, [noPeriodo]);
-  const pessoasNoPeriodo = useMemo(() => new Set(noPeriodo.map((a) => soDigitosCpf(a.cpf))).size, [noPeriodo]);
-
-  const q = busca.trim().toLowerCase();
-  const linhas = useMemo(() => noPeriodo.filter((a) => {
-    if (evento && a.evento !== evento) return false;
-    if (!q) return true;
-    const nome = nomePorCpf.get(soDigitosCpf(a.cpf)) ?? "";
-    const exp = a.expedicao_id ? exps.get(a.expedicao_id)?.nome ?? "" : "";
-    return `${nome} ${a.cpf} ${formatarCpf(a.cpf)} ${exp}`.toLowerCase().includes(q);
-  }), [noPeriodo, evento, q, nomePorCpf, exps]);
-
-  // Por pessoa: todo viajante liberado (da expedição escolhida, se houver) + quem tem acesso no período.
-  const pessoas = useMemo(() => {
-    const m = new Map<string, LinhaPessoa>();
-    const base = (cpf: string): LinhaPessoa => {
-      let l = m.get(cpf);
-      if (!l) {
-        const p = pax.find((x) => soDigitosCpf(x.cpf) === cpf && (!expId || x.expedicao_id === expId));
-        l = { cpf, nome: nomePorCpf.get(cpf) ?? "—", expedicao: p?.expedicao_id ? exps.get(p.expedicao_id)?.nome ?? "—" : "—", liberado: !!p?.liberado_expedamigo,
-          primeiro: null, ultimo: null, logins: 0, viagens: 0, downloads: 0, eventos: 0 };
-        m.set(cpf, l);
-      }
-      return l;
-    };
-    for (const p of pax) {
-      if (!p.liberado_expedamigo || (expId && p.expedicao_id !== expId)) continue;
-      const c = soDigitosCpf(p.cpf); if (c) base(c).liberado = true;
-    }
-    for (const a of noPeriodo) {
-      const c = soDigitosCpf(a.cpf); if (!c) continue;
-      const l = base(c);
-      l.eventos++;
-      if (!l.ultimo || a.created_at > l.ultimo) l.ultimo = a.created_at;
-      if (!l.primeiro || a.created_at < l.primeiro) l.primeiro = a.created_at;
-      if (a.evento === "login" || a.evento === "primeiro_acesso") l.logins++;
-      else if (a.evento === "viagem_aberta") l.viagens++;
-      else if (a.evento === "download_pdf" || a.evento === "download_voucher") l.downloads++;
-    }
-    return [...m.values()]
-      .filter((l) => (!soNunca || l.eventos === 0) && (!q || `${l.nome} ${l.cpf} ${formatarCpf(l.cpf)} ${l.expedicao}`.toLowerCase().includes(q)))
-      .sort((a, b) => (b.ultimo ?? "").localeCompare(a.ultimo ?? "") || a.nome.localeCompare(b.nome));
-  }, [pax, noPeriodo, expId, soNunca, q, nomePorCpf, exps]);
-  const nuncaEntrou = useMemo(() => pessoas.filter((l) => l.liberado && l.eventos === 0).length, [pessoas]);
-
-  if (acessos.length === 0) return <Vazio titulo="Nenhum acesso registrado ainda" />;
+  // Expedições pro filtro: as com embarque mais recente primeiro.
+  const opcoesExp = useMemo(() => [...exps.values()].sort((a, b) => (b.data_embarque ?? "").localeCompare(a.data_embarque ?? "")), [exps]);
   const periodoTxt = PERIODOS.find((p) => p.id === periodo)!.rotulo.toLowerCase();
+  const dados = visao === "eventos" ? acessos : pessoas;
 
   return (
     <div className="space-y-3">
       <div className="flex flex-wrap items-center gap-2">
-        <Pilula on={visao === "eventos"} onClick={() => setVisao("eventos")}>Cada acesso</Pilula>
-        <Pilula on={visao === "pessoas"} onClick={() => setVisao("pessoas")}>Por pessoa</Pilula>
+        <Pilula on={visao === "eventos"} onClick={() => mudar(setVisao)("eventos")}>Cada acesso</Pilula>
+        <Pilula on={visao === "pessoas"} onClick={() => mudar(setVisao)("pessoas")}>Por pessoa</Pilula>
         <span className="mx-1" style={{ color: "var(--line)" }}>|</span>
-        {PERIODOS.map((p) => <Pilula key={p.id} on={periodo === p.id} onClick={() => { setPeriodo(p.id); setLimite(MOSTRAR); }}>{p.rotulo}</Pilula>)}
-        <select value={expId} onChange={(e) => { setExpId(e.target.value); setLimite(MOSTRAR); }} aria-label="Expedição"
+        {PERIODOS.map((p) => <Pilula key={p.id} on={periodo === p.id} onClick={() => mudar(setPeriodo)(p.id)}>{p.rotulo}</Pilula>)}
+        <select value={expId} onChange={(e) => mudar(setExpId)(e.target.value)} aria-label="Expedição"
           className="px-2.5 py-1 rounded-lg text-[12.5px] border" style={{ borderColor: "var(--line)", background: "var(--card)", color: "var(--ink)" }}>
           <option value="">Todas as viagens</option>
-          {expsDoFiltro.map((e) => <option key={e.id} value={e.id}>{e.nome}{e.data_embarque ? ` · ${formatDate(e.data_embarque)}` : ""}</option>)}
+          {opcoesExp.map((e) => <option key={e.id} value={e.id}>{e.nome}{e.data_embarque ? ` · ${formatDate(e.data_embarque)}` : ""}</option>)}
         </select>
       </div>
 
-      <div className="flex flex-wrap gap-2">
-        <Selo tom="neutro">{pessoasNoPeriodo} pessoas · {noPeriodo.length} acessos ({periodoTxt})</Selo>
-        {EVENTOS.map((e) => <Selo key={e.id} tom={e.tom}>{e.rotulo}: {contagem[e.id] ?? 0}</Selo>)}
-      </div>
-      <Busca valor={busca} onMudar={(v) => { setBusca(v); setLimite(MOSTRAR); }} placeholder="Buscar por nome, CPF ou expedição…" />
+      {acessos && visao === "eventos" && (
+        <div className="flex flex-wrap gap-2">
+          <Selo tom="neutro">{acessos.pessoas} pessoas · {acessos.acessos} acessos ({periodoTxt})</Selo>
+          {EVENTOS.map((e) => <Selo key={e.id} tom={e.tom}>{e.rotulo}: {acessos.contagem?.[e.id] ?? 0}</Selo>)}
+        </div>
+      )}
+      <Busca valor={buscaTxt} onMudar={setBuscaTxt} placeholder="Buscar por nome, CPF ou expedição…" />
 
       {visao === "eventos" ? (
-        <>
-          <div className="flex flex-wrap gap-1.5">
-            {[{ id: null as string | null, rotulo: "Todos" }, ...EVENTOS].map((e) => (
-              <Pilula key={e.id ?? "todos"} on={evento === e.id} onClick={() => setEvento(e.id)}>{e.rotulo}</Pilula>
-            ))}
-          </div>
-          {linhas.length === 0 ? <p className="text-[13px] py-6 text-center" style={{ color: "var(--ink3)" }}>Nenhum acesso no filtro atual.</p> : (
-            <div className="rel-card overflow-x-auto">
-              <table className="w-full text-[12.5px]">
-                <thead><tr className="text-left" style={{ color: "var(--ink3)" }}>
-                  {["Data / hora", "Pessoa", "Evento", "Expedição"].map((h) => <th key={h} className="px-3 py-2 font-semibold">{h}</th>)}
-                </tr></thead>
-                <tbody>
-                  {linhas.slice(0, limite).map((a) => {
-                    const ev = EVENTOS.find((e) => e.id === a.evento);
-                    return (
-                      <tr key={a.id} className="border-t" style={{ borderColor: "var(--line)" }}>
-                        <td className="px-3 py-1.5 whitespace-nowrap">{formatDateTime(a.created_at)}</td>
-                        <td className="px-3 py-1.5">
-                          <div style={{ color: "var(--ink)" }}>{nomePorCpf.get(soDigitosCpf(a.cpf)) ?? "—"}</div>
-                          <div className="text-[11px]" style={{ color: "var(--ink3)" }}>{formatarCpf(a.cpf)}</div>
-                        </td>
-                        <td className="px-3 py-1.5"><Selo tom={ev?.tom ?? "neutro"}>{ev?.rotulo ?? a.evento}</Selo></td>
-                        <td className="px-3 py-1.5">{a.expedicao_id ? exps.get(a.expedicao_id)?.nome ?? "—" : "—"}</td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
-          )}
-          {linhas.length > limite && <div className="text-center"><Botao variante="secundario" onClick={() => setLimite((l) => l + MOSTRAR)}>Mostrar mais ({linhas.length - limite} restantes)</Botao></div>}
-        </>
+        <div className="flex flex-wrap gap-1.5">
+          {[{ id: null as string | null, rotulo: "Todos" }, ...EVENTOS].map((e) => (
+            <Pilula key={e.id ?? "todos"} on={evento === e.id} onClick={() => mudar(setEvento)(e.id)}>{e.rotulo}</Pilula>
+          ))}
+        </div>
       ) : (
-        <>
-          <label className="flex items-center gap-2 text-[12.5px]" style={{ color: "var(--ink2)" }}>
-            <input type="checkbox" checked={soNunca} onChange={(e) => setSoNunca(e.target.checked)} />
-            Só quem foi liberado e não entrou {periodo === "tudo" ? "nenhuma vez" : `nos últimos ${periodoTxt}`} ({nuncaEntrou})
-          </label>
-          {pessoas.length === 0 ? <p className="text-[13px] py-6 text-center" style={{ color: "var(--ink3)" }}>Ninguém no filtro atual.</p> : (
-            <div className="rel-card overflow-x-auto">
-              <table className="w-full text-[12.5px]">
-                <thead><tr className="text-left" style={{ color: "var(--ink3)" }}>
-                  {["Pessoa", "Expedição", "Último acesso", "Primeiro no período", "Entradas", "Abriu viagem", "Downloads"].map((h) => <th key={h} className="px-3 py-2 font-semibold">{h}</th>)}
-                </tr></thead>
-                <tbody>
-                  {pessoas.slice(0, limite).map((l) => (
-                    <tr key={l.cpf} className="border-t" style={{ borderColor: "var(--line)" }}>
-                      <td className="px-3 py-1.5">
-                        <div style={{ color: "var(--ink)" }}>{l.nome}</div>
-                        <div className="text-[11px]" style={{ color: "var(--ink3)" }}>{formatarCpf(l.cpf)}{l.liberado ? "" : " · não liberado"}</div>
-                      </td>
-                      <td className="px-3 py-1.5">{l.expedicao}</td>
-                      <td className="px-3 py-1.5 whitespace-nowrap">{l.ultimo ? formatDateTime(l.ultimo) : <Selo tom="aviso">Não entrou</Selo>}</td>
-                      <td className="px-3 py-1.5 whitespace-nowrap">{l.primeiro ? formatDateTime(l.primeiro) : "—"}</td>
-                      <td className="px-3 py-1.5">{l.logins}</td>
-                      <td className="px-3 py-1.5">{l.viagens}</td>
-                      <td className="px-3 py-1.5">{l.downloads}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )}
-          {pessoas.length > limite && <div className="text-center"><Botao variante="secundario" onClick={() => setLimite((l) => l + MOSTRAR)}>Mostrar mais ({pessoas.length - limite} restantes)</Botao></div>}
-        </>
+        <label className="flex items-center gap-2 text-[12.5px]" style={{ color: "var(--ink2)" }}>
+          <input type="checkbox" checked={soNunca} onChange={(e) => mudar(setSoNunca)(e.target.checked)} />
+          Só quem foi liberado e não entrou {periodo === "tudo" ? "nenhuma vez" : `nos últimos ${periodoTxt}`}{pessoas ? ` (${pessoas.nunca})` : ""}
+        </label>
+      )}
+
+      {erro && <Aviso tom="erro">{erro}</Aviso>}
+      {!dados && !erro ? <Carregando /> : dados && (
+        <div style={{ opacity: carregando ? 0.55 : 1, transition: "opacity .12s" }} aria-busy={carregando}>
+          {dados.linhas.length === 0 ? <p className="text-[13px] py-6 text-center" style={{ color: "var(--ink3)" }}>{visao === "eventos" ? "Nenhum acesso no filtro atual." : "Ninguém no filtro atual."}</p>
+            : visao === "eventos" ? (
+              <div className="rel-card overflow-x-auto">
+                <table className="w-full text-[12.5px]">
+                  <thead><tr className="text-left" style={{ color: "var(--ink3)" }}>
+                    {["Data / hora", "Pessoa", "Evento", "Expedição"].map((h) => <th key={h} className="px-3 py-2 font-semibold">{h}</th>)}
+                  </tr></thead>
+                  <tbody>
+                    {(dados as PaginaAcessos).linhas.map((a) => {
+                      const ev = EVENTOS.find((e) => e.id === a.evento);
+                      return (
+                        <tr key={a.id} className="border-t" style={{ borderColor: "var(--line)" }}>
+                          <td className="px-3 py-1.5 whitespace-nowrap">{formatDateTime(a.created_at)}</td>
+                          <td className="px-3 py-1.5">
+                            <div style={{ color: "var(--ink)" }}>{a.nome ?? "—"}</div>
+                            <div className="text-[11px]" style={{ color: "var(--ink3)" }}>{formatarCpf(a.cpf)}</div>
+                          </td>
+                          <td className="px-3 py-1.5"><Selo tom={ev?.tom ?? "neutro"}>{ev?.rotulo ?? a.evento}</Selo></td>
+                          <td className="px-3 py-1.5">{a.expedicao_nome ?? "—"}</td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            ) : (
+              <div className="rel-card overflow-x-auto">
+                <table className="w-full text-[12.5px]">
+                  <thead><tr className="text-left" style={{ color: "var(--ink3)" }}>
+                    {["Pessoa", "Expedição", "Último acesso", "Primeiro no período", "Entradas", "Abriu viagem", "Downloads"].map((h) => <th key={h} className="px-3 py-2 font-semibold">{h}</th>)}
+                  </tr></thead>
+                  <tbody>
+                    {(dados as PaginaPessoas).linhas.map((l) => (
+                      <tr key={l.cpf} className="border-t" style={{ borderColor: "var(--line)" }}>
+                        <td className="px-3 py-1.5">
+                          <div style={{ color: "var(--ink)" }}>{l.nome ?? "—"}</div>
+                          <div className="text-[11px]" style={{ color: "var(--ink3)" }}>{formatarCpf(l.cpf)}{l.liberado ? "" : " · não liberado"}</div>
+                        </td>
+                        <td className="px-3 py-1.5">{l.expedicao ?? "—"}</td>
+                        <td className="px-3 py-1.5 whitespace-nowrap">{l.ultimo ? formatDateTime(l.ultimo) : <Selo tom="aviso">Não entrou</Selo>}</td>
+                        <td className="px-3 py-1.5 whitespace-nowrap">{l.primeiro ? formatDateTime(l.primeiro) : "—"}</td>
+                        <td className="px-3 py-1.5">{l.logins}</td>
+                        <td className="px-3 py-1.5">{l.viagens}</td>
+                        <td className="px-3 py-1.5">{l.downloads}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          <div className="mt-3"><Paginacao pagina={pagina} total={dados.total} onIr={setPagina} carregando={carregando} /></div>
+        </div>
       )}
     </div>
   );
