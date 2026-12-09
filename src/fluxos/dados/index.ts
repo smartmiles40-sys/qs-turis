@@ -1,0 +1,31 @@
+// Fluxos do QS — índice dos dados.
+// REGRA (Bruno, 09/12/2026): mudou o QS → muda o fluxo no MESMO commit
+// e escreve uma linha no topo de MUDANCAS (o mais novo em cima).
+import type { Mudanca, SetorFluxo } from "../tipos";
+import { COMERCIAL } from "./comercial";
+import { CLOSER, FIN } from "./closer";
+import { OPS } from "./ops";
+import { REL, MKT, APOIO } from "./rel";
+
+/** Ordem das abas = ordem do caminho do cliente. */
+export const SETORES: SetorFluxo[] = [COMERCIAL, CLOSER, FIN, OPS, REL, MKT, APOIO];
+
+/** A corrente da Visão geral: o caminho de uma pessoa de ponta a ponta. */
+export const VISAO_GERAL: { setor: string; titulo: string; texto: string }[] = [
+  { setor: "marketing", titulo: "Atrair", texto: "Conteúdo, tráfego e links rastreados trazem a pessoa (formulário, WhatsApp, Instagram, live)." },
+  { setor: "comercial", titulo: "Lead chega e é distribuído", texto: "Entra pelo Bitrix, formulário ou WhatsApp. O QS confere se já existe, escolhe o SDR e cria o card no Bitrix." },
+  { setor: "comercial", titulo: "Atendimento: IA ou SDR", texto: "A IA responde no WhatsApp do SDR e qualifica; o SDR segue a cadência (ligação, WhatsApp). Sem resposta → perda ou resgate." },
+  { setor: "comercial", titulo: "Reunião marcada", texto: "SDR, IA ou o próprio cliente marcam. O sistema escolhe o closer pelo rodízio, cria o Meet e move o card no Bitrix." },
+  { setor: "closer", titulo: "Reunião e negociação", texto: "O closer registra o desfecho (realizada, no-show, reagendou, desistiu) e negocia no pipeline espelhado no Bitrix." },
+  { setor: "closer", titulo: "Subir venda", texto: "Pix de entrada (reserva a vaga) → contrato no ZapSign → consolidar. Ou perdido / cancelamento." },
+  { setor: "financeiro", titulo: "Dinheiro", texto: "Contas a receber nascem da consolidação; links de pagamento, reembolso de cancelamento e comissões." },
+  { setor: "operacoes", titulo: "Preparar a viagem", texto: "Passageiros, líderes, documentos, quartos, saúde, checklist e acesso ao portal/app do viajante." },
+  { setor: "relacionamento", titulo: "Acompanhar o cliente", texto: "A viagem nasce no Rel: revisão, checagens D-30/D-7/D-3, check-in, em viagem e atendimento no WhatsApp." },
+  { setor: "relacionamento", titulo: "Depois da viagem", texto: "Retorno, pesquisa de satisfação e recompra no pipeline do Rel — e a indicação volta pro começo." },
+];
+
+export const MUDANCAS: Mudanca[] = [
+  { data: "09/12/2026", setor: "apoio", texto: "Fluxos do QS criados: 7 setores mapeados a partir do código (Lead/SDR, Closer, Financeiro, Operações, Relacionamento, Marketing e ferramentas de todos)." },
+];
+
+export { COMERCIAL, CLOSER, FIN, OPS, REL, MKT, APOIO };

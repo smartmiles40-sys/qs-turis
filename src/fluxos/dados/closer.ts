@@ -1,0 +1,244 @@
+// Fluxo do CLOSER e da VENDA: da reunião marcada até a venda consolidada.
+// Ids começam com "clo-".
+import type { SetorFluxo } from "../tipos";
+
+export const CLOSER: SetorFluxo = {
+  id: "closer",
+  nome: "Closer e venda",
+  cor: "#1D4ED8",
+  resumo: "Da reunião marcada até a venda consolidada: desfecho, pipeline espelhado no Bitrix e o Subir venda em 3 passos (Pix → contrato → consolidar).",
+  blocos: [
+    {
+      nome: "Reunião",
+      etapas: [
+        {
+          id: "clo-cartao-nasce", titulo: "Cartão nasce com a reunião", quem: "Sistema", tela: "automático (Closer › Pipeline › Aguardando reunião)",
+          oque: "Quando o SDR agenda, o rodízio 1 pra 1 escolhe o closer e abre um cartão no pipeline dele. Se for expedição, já nasce com tipo Expedições e o preço da call por pessoa.",
+          regras: ["Duas filas no rodízio: expedição e pacote. Só conta agendamento feito por SDR.", "O SDR não vê nem escolhe o closer.", "Pacote nasce com tipo Pacotes e sem valor.", "Uma pessoa só pode ter um cartão aberto.", "Cliente com card antigo no Bitrix entra por \"Trazer do Bitrix\"."],
+          proximos: [{ id: "clo-agenda" }],
+          status: "nao-testado", obs: "Rodízio no ar desde 08/12, sem teste logado como SDR.",
+          arquivos: ["supabase/migrations/0450_forecast_do_cartao.sql", "src/closer/RodizioPage.tsx"],
+        },
+        {
+          id: "clo-agenda", titulo: "Agenda e desfechos", quem: "Closer", tela: "Closer › Agenda (Agenda do dia, Reuniões, Mês, Meus desfechos, Falta agendar)",
+          oque: "O closer vê as reuniões, entra no Meet e registra o desfecho de cada uma. \"Falta agendar\" lista quem está sem horário.",
+          regras: ["Agenda trancada: reunião de dia anterior sem desfecho bloqueia as outras.", "Reunião sem link tem o botão \"Criar sala do Meet\"."],
+          proximos: [{ id: "clo-realizada", quando: "aconteceu" }, { id: "clo-no-show", quando: "faltou" }, { id: "clo-reagendar", quando: "mudou horário" }, { id: "clo-nao-sal", quando: "desistiu" }],
+          status: "no-ar", arquivos: ["src/closer/ReunioesCloser.tsx", "src/components/sdr/agenda/MeetingDetailModal.tsx"],
+        },
+        {
+          id: "clo-realizada", titulo: "Reunião realizada", quem: "Closer", tela: "janela da reunião › Reunião realizada",
+          oque: "O closer confirma valor previsto, o que o cliente quer e se é SAL (qualificado). O cartão anda sozinho e o Bitrix recebe os campos e muda de etapa.",
+          regras: ["Valor e tipo obrigatórios (já vêm preenchidos).", "SAL obrigatório na 1ª reunião.", "Expedição → Em negociação; outro tipo → Em cotação.", "Falhou o envio pro Bitrix: aparece \"Reenviar pro Bitrix\"."],
+          proximos: [{ id: "clo-pipeline" }, { id: "clo-nao-sal", quando: "não é SAL" }],
+          status: "no-ar", arquivos: ["src/components/sdr/agenda/DesfechoVenda.tsx", "api/_etapaRealizada.js"],
+        },
+        {
+          id: "clo-no-show", titulo: "Cliente não compareceu", quem: "Closer", tela: "janela da reunião › Não compareceu",
+          oque: "O cartão vai pra No-show, o evento do Google Agenda é cancelado e o cliente aparece em \"Falta agendar\".",
+          regras: ["Não pergunta SAL.", "Bitrix: \"No Show? = Sim\" e etapa No-Show."],
+          proximos: [{ id: "clo-reagendar", quando: "marcou de novo" }, { id: "clo-perdido", quando: "desistiu" }],
+          status: "no-ar", arquivos: ["src/lib/qs/meetings.ts"],
+        },
+        {
+          id: "clo-reagendar", titulo: "Reagendar a reunião", quem: "Closer", tela: "janela da reunião ou Agenda › Falta agendar",
+          oque: "Nova reunião ligada à anterior; o cartão vai pra Reagendamento e o desfecho é registrado de novo quando acontecer.",
+          regras: ["Bitrix: data de reagendamento e etapa Reagendamento."],
+          proximos: [{ id: "clo-agenda" }], status: "no-ar", arquivos: ["src/closer/ReunioesCloser.tsx"],
+        },
+        {
+          id: "clo-nao-sal", titulo: "Não é SAL / desistiu", quem: "Closer", tela: "janela da reunião",
+          oque: "\"Não é SAL\" ou \"Desistência\" (com motivo) marcam o lead como perdido e encerram as atividades abertas.",
+          regras: ["Motivo obrigatório.", "Desistência vai pra coluna Cancelamento/Desistência do Bitrix."],
+          status: "no-ar", arquivos: ["src/lib/qs/meetings.ts"],
+        },
+      ],
+    },
+    {
+      nome: "Negociação",
+      etapas: [
+        {
+          id: "clo-pipeline", titulo: "Pipeline espelhado no Bitrix", quem: "Closer", tela: "Closer › Pipeline (10 colunas, arrastar move)",
+          oque: "Cada cliente é um cartão; toda mudança de etapa vai pro Bitrix na hora. A cada 10 min reenvia o que ficou pendente.",
+          regras: ["Em cotação / Em negociação exigem tipo e valor.", "Proposta, contrato ou link de pagamento levam o cartão sozinho de Cotação pra Negociação.", "Aguardando emissão, Venda realizada e Venda cancelada só depois do Subir venda.", "Nunca puxa de volta card que já foi pra venda no Bitrix.", "Vai pro Bitrix: etapa, valor, tipo, motivo, responsável, pax/destino/datas."],
+          proximos: [{ id: "clo-perfil" }, { id: "clo-perdido", quando: "moveu pra Perdido" }],
+          status: "no-ar", arquivos: ["src/closer/PipelinePage.tsx", "api/closer.js", "api/_closerBitrixPlano.js"],
+        },
+        {
+          id: "clo-perfil", titulo: "Perfil do cliente", quem: "Closer", tela: "Pipeline › cartão aberto (Fechamento · Informações · Histórico)",
+          oque: "Tudo do cliente numa tela: Ligar, WhatsApp, Abrir no Bitrix, os 3 passos da venda, contrato, próximo contato, ficha SPIN, conversa, propostas e reuniões.",
+          regras: ["Mudar etapa pelo topo respeita as travas do pipeline.", "Trocar o responsável vai pro Bitrix."],
+          proximos: [{ id: "clo-info-venda" }, { id: "clo-quem-vai" }, { id: "clo-proposta" }, { id: "clo-pix" }],
+          status: "no-ar", arquivos: ["src/closer/NegocioPainel.tsx"],
+        },
+        {
+          id: "clo-info-venda", titulo: "Informações da venda", quem: "Closer", tela: "cartão › Fechamento › coluna direita",
+          oque: "Pax, valor, tipo, destino, datas e observações, salvos sozinhos 1 s depois de digitar.",
+          regras: ["Tipo e valor são o forecast e vão pro Bitrix.", "Campo vazio não apaga o que está no Bitrix.", "Trava depois de consolidar, perder ou cancelar."],
+          status: "no-ar", arquivos: ["src/closer/InfoDaVenda.tsx"],
+        },
+        {
+          id: "clo-quem-vai", titulo: "Quem vai junto", quem: "Closer", tela: "cartão › Mais detalhes › Quem vai",
+          oque: "Cadastra acompanhantes com vínculo (busca no QS e no Bitrix). Cada um ganha um card filho no Bitrix, na mesma coluna do principal.",
+          regras: ["O pai fica só com o valor que sobra (o Dashboard não conta em dobro).", "Pai muda de etapa → filhos mudam juntos.", "Quem sai da venda libera a vaga."],
+          status: "no-ar", arquivos: ["src/venda/EditarQuemVai.tsx", "api/_closerBitrixFamilia.js"],
+        },
+        {
+          id: "clo-proposta", titulo: "Proposta / cotação", quem: "Closer", tela: "Closer › Propostas (\"Em breve\")",
+          oque: "Gerar proposta pelo QS (com IA) está desligado. Hoje a proposta é feita por fora e anexada, se quiser, no Subir venda.",
+          regras: ["Anexar proposta nunca bloqueia a venda."],
+          status: "desligado", obs: "PROPOSTAS_NO_QS=false; a IA depende de PROPOSTAS_IA_LIGADA e migrations 0280/0290.",
+          arquivos: ["src/propostas/disponivel.ts", "api/_propostaIa.js"],
+        },
+        {
+          id: "clo-perdido", titulo: "Perdido (com motivo)", quem: "Closer", tela: "pipeline ou cartão › Perdido",
+          oque: "O cliente não seguiu. O motivo vira a opção mais parecida do \"Motivo de perda\" no Bitrix.",
+          regras: ["Se houve compromisso (vaga reservada, Pix ou parcela paga), vira cancelamento de venda.", "Bitrix: LOSE + motivo."],
+          proximos: [{ id: "clo-cancelar", quando: "tinha compromisso" }],
+          status: "no-ar", arquivos: ["supabase/migrations/0466_perdido_so_cancela_com_compromisso.sql"],
+        },
+      ],
+    },
+    {
+      nome: "Subir venda (3 passos)",
+      etapas: [
+        {
+          id: "clo-pix", titulo: "1. Pix de entrada", quem: "Closer", tela: "cartão › Como subir a venda › Lançar o Pix",
+          oque: "O closer informa o que vendeu e o valor/data do Pix. Na expedição, lançar o Pix já reserva a vaga. A venda passa a contar no Dashboard e o Bitrix vai pra \"Em Emissão / Pix Expedição\".",
+          regras: ["Pix \"lançado\", não \"recebido\": ninguém confere se o dinheiro entrou.", "Faltou algo pra reservar: salva e avisa \"vaga ainda NÃO reservada\".", "Bitrix: comentário \"⚡ VAGA RESERVADA\"."],
+          proximos: [{ id: "clo-reserva", quando: "expedição" }, { id: "clo-contrato" }, { id: "clo-pix-nao-caiu", quando: "dinheiro não entrou" }],
+          status: "nao-testado", obs: "No ar desde 04/12; nenhuma venda consolidada de verdade ainda.",
+          arquivos: ["src/venda/SubirVenda.tsx", "src/venda/passosDaVenda.ts"],
+        },
+        {
+          id: "clo-reserva", titulo: "Reserva: expedição × pacote", quem: "Sistema", tela: "automático (Ops › Vendas novas)",
+          oque: "Expedição: cada pessoa vira passageiro em Pré-reserva e ocupa a vaga. Pacote não tem vaga: lançar o Pix só salva a venda.",
+          regras: ["Tipo de quarto obrigatório.", "A reserva não expira; só sai cancelando.", "Pacote só conta no Dashboard ao consolidar."],
+          proximos: [{ id: "ops-venda-vira-passageiro" }, { id: "clo-contrato" }],
+          status: "no-ar", arquivos: ["supabase/migrations/0496_venda_qs_vira_passageiro.sql"],
+        },
+        {
+          id: "clo-contrato", titulo: "2. Enviar o contrato", quem: "Closer", tela: "cartão › Contrato › Enviar para todos",
+          oque: "O QS gera o PDF e manda pelo ZapSign, um por pessoa. O cliente assina no celular e o ZapSign avisa o QS.",
+          regras: ["Menor: o responsável assina.", "Contrato assinado não pode ser cancelado.", "Dados corrigidos no contrato voltam pra ficha.", "Modo manual pra contrato feito por fora.", "Rel e Ops também mandam contrato."],
+          proximos: [{ id: "clo-consolidar" }],
+          status: "no-ar", obs: "Precisa de ZAPSIGN_API_TOKEN na Vercel; sem ele, só modo manual.",
+          arquivos: ["src/closer/ContratoBloco.tsx", "api/_contrato.js"],
+        },
+        {
+          id: "clo-consolidar", titulo: "3. Consolidar a venda", quem: "Closer", tela: "cartão › Consolidar a venda",
+          oque: "O sistema confere tudo. Completo: a viagem nasce no Rel, as contas a receber nascem no Financeiro e o cartão vai pra Aguardando emissão.",
+          regras: ["Bloqueia sem: CPF e nascimento de todos, telefone ou e-mail do comprador, passaporte em viagem internacional, valor em cada item, vaga reservada (expedição).", "Soma dos pagamentos tem que fechar com o total (até R$ 0,05).", "Contrato assinado NÃO é exigido.", "Consolidar de novo é seguro.", "Bitrix: Em Emissão com valor e resumo."],
+          proximos: [{ id: "clo-passagem" }, { id: "fin-contas-receber" }, { id: "clo-venda-realizada", quando: "depois de emitir" }],
+          status: "nao-testado", obs: "Nunca consolidada de verdade até 04/12.",
+          arquivos: ["src/venda/SubirVenda.tsx", "src/venda/vendaFinal.ts"],
+        },
+        {
+          id: "clo-passagem", titulo: "Venda passa a Rel e Ops", quem: "Sistema", tela: "automático",
+          oque: "A viagem nasce no Rel com quem cuida, datas, destino e viajantes. Cada viajante ganha acesso ao app. O Ops vê a venda pra revisar.",
+          regras: ["Sem dono escolhido, cai na fila \"sem dono\" do Rel.", "Mudanças depois de consolidar não mexem em parcelas; o Financeiro é avisado."],
+          proximos: [{ id: "rel-venda-vira-viagem" }, { id: "ops-acesso-app-automatico" }, { id: "ops-revisar-venda" }],
+          status: "nao-testado", arquivos: ["supabase/migrations/0388_ponte_venda_pos_consolidacao.sql"],
+        },
+        {
+          id: "clo-venda-realizada", titulo: "Marcar venda realizada", quem: "Closer", tela: "cartão › seletor de etapa",
+          oque: "Depois da emissão, o closer move à mão de Aguardando emissão pra Venda realizada. O Bitrix vai pra WON.",
+          regras: ["Só com a venda consolidada.", "Nada faz essa mudança sozinho."],
+          status: "no-ar",
+        },
+      ],
+    },
+    {
+      nome: "Exceções",
+      etapas: [
+        {
+          id: "clo-pix-nao-caiu", titulo: "Pix não caiu", quem: "Closer", tela: "cartão › Subir venda › Corrigir",
+          oque: "Não há conferência automática. O closer corrige o lançamento, pede o link ao Financeiro ou cancela a venda.",
+          regras: ["A vaga continua presa até alguém cancelar.", "Com o gateway ligado, a confirmação vai ser automática."],
+          proximos: [{ id: "fin-pedidos-pagamento" }, { id: "clo-cancelar" }],
+          status: "parcial", obs: "Só manual; depende do gateway desligado.",
+        },
+        {
+          id: "clo-cancelar", titulo: "Cancelar venda", quem: "Closer", tela: "janela Cancelar venda (cartão, Rel, Ops ou Financeiro)",
+          oque: "Um botão igual em todas as áreas. Tira de tudo: vaga, viagem do Rel, parcelas, comissão, portal e app. O Bitrix vai pra Cancelamento/Desistência.",
+          regras: ["Motivo obrigatório. SDR não cancela.", "Valor já pago vai pro Financeiro decidir.", "O closer dono pode reabrir."],
+          proximos: [{ id: "fin-cancelamento", quando: "havia valor pago" }],
+          status: "no-ar", arquivos: ["src/cancelamento/CancelarVendaModal.tsx", "api/_closerCancelamento.js"],
+        },
+      ],
+    },
+  ],
+};
+
+export const FIN: SetorFluxo = {
+  id: "financeiro",
+  nome: "Financeiro",
+  cor: "#3730A3",
+  resumo: "O dinheiro da venda: contas a receber, links de pagamento, reembolso de cancelamento e comissões.",
+  blocos: [
+    {
+      nome: "Receber",
+      etapas: [
+        {
+          id: "fin-vendas-reservadas", titulo: "Vendas reservadas", quem: "Financeiro", tela: "Financeiro › Contas a receber › Vendas reservadas",
+          oque: "O que já reservou mas ainda não tem parcelas, com o recado do vendedor e o que fazer (criar link, cadastrar recorrência).",
+          regras: ["Só leitura.", "As parcelas só nascem na consolidação."],
+          proximos: [{ id: "fin-contas-receber", quando: "consolidou" }], status: "no-ar", arquivos: ["src/fin/receber/VendasReservadas.tsx"],
+        },
+        {
+          id: "fin-contas-receber", titulo: "Contas a receber e baixa", quem: "Financeiro", tela: "Financeiro › Contas a receber",
+          oque: "Parcelas de cada venda consolidada por vencimento. O Financeiro dá baixa com data, valor e observação.",
+          regras: ["\"Atrasado\" = vencido e não pago.", "Só o Financeiro dá ou desfaz baixa.", "Parcelas pagas aparecem no cartão do closer."],
+          proximos: [{ id: "fin-planos-divergentes" }],
+          status: "no-ar", arquivos: ["src/fin/receber/ContasReceberPage.tsx"],
+        },
+        {
+          id: "fin-planos-divergentes", titulo: "Planos que não batem", quem: "Financeiro", tela: "Contas a receber › Planos divergentes",
+          oque: "Avisa quando o plano de pagamento não bate mais com a venda depois de alguma mudança.",
+          regras: ["Nada de dinheiro muda sozinho: o Financeiro ajusta."], status: "no-ar",
+        },
+        {
+          id: "fin-pedidos-pagamento", titulo: "Pedidos de link/Pix/cartão", quem: "Financeiro", tela: "Financeiro › Pagamentos ← cartão do closer",
+          oque: "O closer pede o link ao Financeiro; o Financeiro assume, cola o link e ele aparece no cartão do closer.",
+          regras: ["Tudo manual, sem gateway."], proximos: [{ id: "fin-contas-receber" }], status: "no-ar",
+          arquivos: ["src/fin/pagamentos/PagamentosPage.tsx"],
+        },
+        {
+          id: "fin-atendimento", titulo: "Cliente mandado ao Financeiro", quem: "Financeiro", tela: "Financeiro › Atendimentos ← \"Enviar ao Financeiro\"",
+          oque: "Qualquer área manda o cliente pro Financeiro, que conversa pelo WhatsApp do Rel.",
+          regras: ["Enquanto está com o Financeiro, sai da fila do Rel.", "Resolver devolve a conversa ao Rel."],
+          proximos: [{ id: "fin-pedidos-pagamento" }], status: "nao-testado", arquivos: ["src/fin/atendimentos/AtendimentosPage.tsx"],
+        },
+        {
+          id: "fin-gateway", titulo: "Cobrança Asaas/Pagar.me", quem: "Sistema", tela: "nenhuma ainda",
+          oque: "Estrutura pronta pra gerar Pix, boleto e link dentro do QS e dar baixa automática (inclusive o passo 1 do closer).",
+          regras: ["Chaves só na Vercel.", "Nunca cobrar em dobro."],
+          status: "desligado", obs: "Só as tabelas (0494); telas e webhook não feitos.", arquivos: ["docs/PAGAMENTOS-GATEWAY-FISCAL.md"],
+        },
+      ],
+    },
+    {
+      nome: "Cancelamentos, comissões e gastos",
+      etapas: [
+        {
+          id: "fin-cancelamento", titulo: "Decide o reembolso", quem: "Financeiro", tela: "Financeiro › Cancelamentos",
+          oque: "Pra cada cancelamento com valor pago: reembolso total, parcial, reter multa, virar crédito ou sem reembolso.",
+          regras: ["Parcial, multa e crédito pedem valor.", "O Ops vê a lista, mas não decide."],
+          status: "no-ar", arquivos: ["src/cancelamento/CancelamentosPage.tsx"],
+        },
+        {
+          id: "fin-comissoes", titulo: "Comissões SDR e closer", quem: "Financeiro", tela: "Financeiro › Comissões; \"Minhas comissões\" pro time",
+          oque: "Planilha card a card: reuniões, vendas, faixas e bônus. O Financeiro ajusta, digita o lucro, fecha o mês e marca pago.",
+          regras: ["Closer: R$ 500/250/150 por expedição + % do lucro (regra de cada closer na aba Regras).", "Sem lucro digitado, comissão R$ 0.", "Venda cancelada sai.", "O Rel não tem comissão."],
+          status: "parcial", obs: "A atualização automática depende das envs do Dashboard.", arquivos: ["src/fin/comissoes/ComissoesPage.tsx"],
+        },
+        {
+          id: "fin-cartoes", titulo: "Cartões da empresa", quem: "Financeiro", tela: "Financeiro › Cartões / Gastos",
+          oque: "Cartões da empresa com limite, usado e disponível, e as compras feitas neles.",
+          regras: ["Só os 4 últimos dígitos.", "Só gestor do Financeiro ou admin cadastra."],
+          status: "no-ar", obs: "Fora de foco (\"etapa 2\").",
+        },
+      ],
+    },
+  ],
+};

@@ -34,6 +34,9 @@ import { ehHashDaGestao, podeAbrirGestao } from "@/gestao/acesso";
 // aberta pelo item "Kanban" do menu ou por #kanban/<funil>. Ver src/kanban.
 const KanbanApp = lazy(() => import("@/kanban/KanbanApp"));
 import { ehHashDoKanban } from "@/kanban/entrada";
+// Fluxos do QS (09/12/2026): o mapa de tudo que existe no QS, pra todos os setores. Ver src/fluxos.
+const FluxosApp = lazy(() => import("@/fluxos/FluxosApp"));
+import { ehHashDosFluxos } from "@/fluxos/entrada";
 import type { Setor } from "@/components/sdr/types";
 import { rotaDoPortal } from "@/portal/rota";
 
@@ -149,8 +152,9 @@ function AppContent() {
   const [hashCloser, setHashCloser] = useState(ehHashDoCloser);
   const [hashGestao, setHashGestao] = useState(ehHashDaGestao);
   const [hashKanban, setHashKanban] = useState(ehHashDoKanban);
+  const [hashFluxos, setHashFluxos] = useState(ehHashDosFluxos);
   useEffect(() => {
-    const on = () => { setHashCloser(ehHashDoCloser()); setHashGestao(ehHashDaGestao()); setHashKanban(ehHashDoKanban()); };
+    const on = () => { setHashCloser(ehHashDoCloser()); setHashGestao(ehHashDaGestao()); setHashKanban(ehHashDoKanban()); setHashFluxos(ehHashDosFluxos()); };
     window.addEventListener("hashchange", on);
     return () => window.removeEventListener("hashchange", on);
   }, []);
@@ -231,6 +235,14 @@ function AppContent() {
   return <AvisosProvider>{areaLogada()}</AvisosProvider>;
 
   function areaLogada() {
+    // Fluxos do QS: todo mundo logado vê (é documentação, sem dado de cliente).
+    if (hashFluxos) {
+      return (
+        <Suspense fallback={<div className="min-h-screen" style={{ background: "var(--bg)" }} />}>
+          <FluxosApp />
+        </Suspense>
+      );
+    }
     // Kanban: vale pra todos os setores (o banco filtra os funis de cada um).
     if (hashKanban && currentUser) {
       return (
@@ -293,6 +305,10 @@ export default function App() {
         </Suspense>
       </ThemeProvider>
     );
+  }
+  // Fluxos em DEMONSTRAÇÃO (só `vite dev`, ?fluxosDemo=1): sem login, pra conferir o desenho. Some do build.
+  if (import.meta.env.DEV && new URLSearchParams(window.location.search).get("fluxosDemo") === "1") {
+    return <ThemeProvider><Suspense fallback={null}><FluxosApp /></Suspense></ThemeProvider>;
   }
   const publica = paginaPublica();
   if (publica) return <ErrorBoundary>{publica}</ErrorBoundary>;
