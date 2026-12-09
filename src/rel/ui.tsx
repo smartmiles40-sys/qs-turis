@@ -7,7 +7,7 @@
 // então o modo noturno funciona sozinho, e acrescenta a cor própria da área
 // (--rel, verde-petróleo) pra ninguém confundir em qual porta entrou.
 // -----------------------------------------------------------------------------
-import { useEffect, type ReactNode, type ButtonHTMLAttributes, type InputHTMLAttributes } from "react";
+import { useEffect, type CSSProperties, type ReactNode, type ButtonHTMLAttributes, type InputHTMLAttributes } from "react";
 import { iniciaisDe } from "@/components/ui/nomeCliente";
 
 export const REL_CSS = `
@@ -173,4 +173,27 @@ export function Aviso({ tom = "aviso", children }: { tom?: "aviso" | "erro" | "o
     ok: { background: "var(--rel-soft)", color: "var(--rel-ink)", borderColor: "transparent" },
   }[tom];
   return <div className="text-[13px] leading-snug px-3 py-2.5 rounded-lg border" style={c}>{children}</div>;
+}
+
+/** Rodapé de páginas (09/12, Bruno: "tem que ter página 1 e etc."):
+ *  "1–50 de 812 · ‹ Anterior · Página 1 de 17 · Próxima ›". Mesma ideia do
+ *  Acessos ao portal; `pagina` começa em 0. Some quando só tem uma página. */
+export function Paginacao({ pagina, total, porPagina, onIr, carregando = false, className = "", style }: {
+  pagina: number; total: number; porPagina: number; onIr: (p: number) => void; carregando?: boolean;
+  className?: string; style?: CSSProperties;
+}) {
+  const paginas = Math.max(1, Math.ceil(total / porPagina));
+  if (paginas <= 1) return null;
+  const de = pagina * porPagina + 1, ate = Math.min(total, (pagina + 1) * porPagina);
+  const btn = "h-7 px-2 rounded-md text-[12.5px] font-semibold disabled:opacity-40 disabled:cursor-not-allowed hover:opacity-80";
+  return (
+    <nav aria-label="Páginas" className={`flex flex-wrap items-center justify-between gap-x-2 gap-y-1 text-[12.5px] tabular-nums ${className}`} style={{ color: "var(--ink3)", ...style }}>
+      <span>{de}–{ate} de {total}</span>
+      <span className="flex items-center gap-1">
+        <button type="button" className={btn} disabled={carregando || pagina === 0} onClick={() => onIr(pagina - 1)}>‹ Anterior</button>
+        <span className="px-1" style={{ color: "var(--ink)" }} aria-live="polite">Página {pagina + 1} de {paginas}</span>
+        <button type="button" className={btn} disabled={carregando || pagina >= paginas - 1} onClick={() => onIr(pagina + 1)}>Próxima ›</button>
+      </span>
+    </nav>
+  );
 }

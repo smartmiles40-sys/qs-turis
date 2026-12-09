@@ -137,16 +137,104 @@ export async function listarConversas(filtro: Filtro, meuId: string, busca = "",
   else if (filtro === "abertas") q = q.neq("estado", "resolvida").order("atualizado_em", { ascending: false });
   else if (filtro === "resolvidas") q = q.eq("estado", "resolvida").order("atualizado_em", { ascending: false });
   else q = q.order("atualizado_em", { ascending: false });
-  const t = busca.replace(/[,()*%\\:"']/g, " ").trim();
-  if (t) {
-    const d = t.replace(/\D/g, "");
-    q = d.length >= 4 && d.length === t.replace(/[\s.\-()+]/g, "").length
-      ? q.ilike("telefone", `*${d}*`)
-      : q.or(`nome_contato.ilike.*${t}*,cliente_nome.ilike.*${t}*,ultima_mensagem.ilike.*${t}*`);
-  }
+  const { texto: t, fone: d } = separarBusca(busca);
+  if (d) q = q.ilike("telefone", `*${d}*`);
+  else if (t) q = q.or(`nome_contato.ilike.*${t}*,cliente_nome.ilike.*${t}*,ultima_mensagem.ilike.*${t}*`);
   const { data, error } = await q;
   if (error) throw error;
   return (data ?? []) as Conversa[];
+}
+
+/** Busca da lista: só dígitos (4+) = telefone; senão nome/ficha/última mensagem. */
+export function separarBusca(busca: string): { texto: string | null; fone: string | null } {
+  const t = busca.replace(/[,()*%\\:"']/g, " ").trim();
+  if (!t) return { texto: null, fone: null };
+  const d = t.replace(/\D/g, "");
+  return d.length >= 4 && d.length === t.replace(/[\s.\-()+]/g, "").length ? { texto: null, fone: d } : { texto: t, fone: null };
+}
+
+// ── Lista paginada (0517, 09/12) ────────────────────────────────────────────
+// Bruno: "tá demorando muito pra carregar; tem que ter página 1 e etc.".
+// O banco filtra, ordena e conta; a tela baixa só a página (50).
+
+export type ChipConversas = "tudo" | "pendentes" | "nao_lidas" | "no_fin";
+
+export interface PedidoPagina {
+  setor: "relacionamento" | "financeiro";
+  chip: ChipConversas;
+  arquivadas: boolean;
+  emViagem: boolean;
+  /** cliente_id de quem está viajando agora (clientesEmViagem). */
+  viajantes: string[];
+  busca: string;
+  pagina: number;
+  porPagina: number;
+}
+
+export interface PaginaConversas {
+  total: number;
+  linhas: Conversa[];
+  contagens: {
+    pendentes: number; nao_lidas: number; atrasadas: number; arquivadas: number; arquivadas_nao_lidas: number;
+    /** As 3 mais recentes além do prazo (pro alerta do topo). */
+    atrasadas_nomes: Pick<Conversa, "cliente_nome" | "nome_contato" | "telefone" | "atendente_nome">[];
+  };
+  /** Pras bolinhas das abas do topo (sem a busca). */
+  abas: { esperando: number; viagem_pendentes: number; lidas_conversas: number; lidas_viagem: number };
+}
+
+export async function paginaDeConversas(p: PedidoPagina): Promise<PaginaConversas> {
+  const { texto, fone } = separarBusca(p.busca);
+  const { data, error } = await supabase.rpc("rel_conversas_pagina", {
+    p_setor: p.setor, p_chip: p.chip, p_arquivadas: p.arquivadas, p_em_viagem: p.emViagem,
+    p_viajantes: p.setor === "relacionamento" ? p.viajantes : [],
+    p_busca: texto, p_fone: fone, p_de: p.pagina * p.porPagina, p_qtd: p.porPagina,
+  });
+  // Função ainda não está no banco (0517 não aplicada): faz do jeito antigo, aqui na tela.
+  if (error && (error.code === "PGRST202" || error.code === "42883")) return paginaNaTela(p);
+  if (error) throw error;
+  return data as PaginaConversas;
+}
+
+/** Reserva enquanto a 0517 não roda: mesmas regras, sobre as 500 de sempre. */
+async function paginaNaTela(p: PedidoPagina): Promise<PaginaConversas> {
+  const todas = await listarConversas("todas", "", p.busca, p.setor === "financeiro" ? "financeiro" : undefined);
+  const viaja = new Set(p.viajantes);
+  const nl = (c: Conversa) => c.nao_lidas > 0 || !!c.marcada_nao_lida;
+  const pend = (c: Conversa) => c.estado !== "resolvida" && !c.sem_sla;
+  const atras = (c: Conversa) => !!c.aguardando_desde && !c.sem_sla && c.minutos_esperando > c.meta_min;
+  const doSetor = (c: Conversa) => p.setor === "financeiro" || c.setor !== "financeiro";
+  const viajando = (c: Conversa) => !!c.cliente_id && viaja.has(c.cliente_id);
+  let lista = todas.filter((c) => {
+    if (p.arquivadas) return !!c.arquivada && (!p.emViagem || viajando(c));
+    if (c.arquivada) return false;
+    if (p.setor === "relacionamento" && p.chip === "no_fin") return c.setor === "financeiro";
+    if (!doSetor(c) || (p.emViagem && !viajando(c))) return false;
+    return p.chip === "pendentes" ? pend(c) : p.chip === "nao_lidas" ? nl(c) : true;
+  });
+  lista = p.emViagem && !p.arquivadas
+    ? [...lista].sort((a, b) => (a.aguardando_desde ? 0 : 1) - (b.aguardando_desde ? 0 : 1) || (a.aguardando_desde || "").localeCompare(b.aguardando_desde || ""))
+    : [...lista].sort((a, b) => (b.fixada_em || "").localeCompare(a.fixada_em || ""));
+  const cont = todas.filter((c) => !p.emViagem || viajando(c));
+  const ativas = cont.filter((c) => !c.arquivada && doSetor(c));
+  const atrasadas = ativas.filter(atras);
+  const semBusca = p.busca.trim() ? await listarConversas("todas", "", "", p.setor === "financeiro" ? "financeiro" : undefined) : todas;
+  const abas = semBusca.filter((c) => !c.arquivada && c.setor !== "financeiro");
+  return {
+    total: lista.length,
+    linhas: lista.slice(p.pagina * p.porPagina, (p.pagina + 1) * p.porPagina),
+    contagens: {
+      pendentes: ativas.filter(pend).length, nao_lidas: ativas.filter(nl).length, atrasadas: atrasadas.length,
+      arquivadas: cont.filter((c) => c.arquivada).length, arquivadas_nao_lidas: cont.filter((c) => c.arquivada && nl(c)).length,
+      atrasadas_nomes: atrasadas.slice(0, 3),
+    },
+    abas: {
+      esperando: semBusca.filter((c) => !c.arquivada && doSetor(c) && c.aguardando_desde).length,
+      viagem_pendentes: abas.filter((c) => viajando(c) && pend(c)).length,
+      lidas_conversas: abas.filter((c) => !c.silenciada && nl(c)).length,
+      lidas_viagem: abas.filter((c) => !c.silenciada && nl(c) && viajando(c)).length,
+    },
+  };
 }
 
 export async function carregarConversa(id: string): Promise<Conversa | null> {

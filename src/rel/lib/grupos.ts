@@ -85,6 +85,37 @@ export async function listarGrupos(): Promise<Grupo[]> {
   return ordenarGrupos((data || []) as unknown as Grupo[]);
 }
 
+export type FiltroGrupos = "todos" | "naolidas" | "semviagem" | "comviagem";
+
+/** Uma página de grupos (09/12, Bruno: "tem que ter página 1 e etc."): o banco
+ *  filtra (nome, não lidas, com/sem viagem), ordena (fixados em cima, depois a
+ *  última mensagem) e conta. A tela baixa só a página aberta. */
+export async function paginaDeGrupos(p: { busca: string; filtro: FiltroGrupos; pagina: number; porPagina: number }): Promise<{ total: number; grupos: Grupo[]; tem0219: boolean }> {
+  const t = p.busca.replace(/[%_\\]/g, " ").trim();
+  const ler = (com0219: boolean) => {
+    let q = supabase.from("rel_wa_grupos").select(com0219 ? COLS_GRUPO_0219 : COLS_GRUPO, { count: "exact" }).is("saiu_em", null);
+    if (t) q = q.ilike("nome", `%${t}%`);
+    if (p.filtro === "naolidas") q = q.or("nao_lidas.gt.0,mencionado_em.not.is.null");
+    else if (com0219 && p.filtro === "comviagem") q = q.or("expedicao_id.not.is.null,viagem_id.not.is.null");
+    else if (com0219 && p.filtro === "semviagem") q = q.is("expedicao_id", null).is("viagem_id", null);
+    if (com0219) q = q.order("fixado_em", { ascending: false, nullsFirst: false });
+    const de = p.pagina * p.porPagina;
+    return q.order("ultima_msg_em", { ascending: false, nullsFirst: false }).order("jid").range(de, de + p.porPagina - 1);
+  };
+  let { data, error, count } = await ler(tem0219 !== false);
+  if (error && colunaFaltando(error)) { tem0219 = false; ({ data, error, count } = await ler(false)); }
+  else if (!error && tem0219 === null) tem0219 = true;
+  if (error) throw error;
+  return { total: count ?? 0, grupos: ordenarGrupos((data || []) as unknown as Grupo[]), tem0219: tem0219 !== false };
+}
+
+/** Um grupo só (o aberto pode não estar na página). */
+export async function carregarGrupo(jid: string): Promise<Grupo | null> {
+  const { data, error } = await supabase.from("rel_wa_grupos").select(tem0219 === false ? COLS_GRUPO : COLS_GRUPO_0219).eq("jid", jid).maybeSingle();
+  if (error) return null;
+  return (data as unknown as Grupo) ?? null;
+}
+
 export async function mensagensDoGrupo(jid: string, limite = 200): Promise<MensagemGrupo[]> {
   const { data, error } = await supabase
     .from("rel_wa_grupo_mensagens")
@@ -119,9 +150,10 @@ export async function marcarGrupoLido(jid: string) {
 
 /** Pro menu da esquerda: quantos grupos têm mensagem nova e se alguém marcou o número. */
 export async function contarGruposNovos(): Promise<{ grupos: number; mencoes: number }> {
-  const { data } = await supabase.from("rel_wa_grupos").select("nao_lidas,mencionado_em").gt("nao_lidas", 0).is("saiu_em", null).limit(1000);
-  const l = (data ?? []) as { nao_lidas: number; mencionado_em: string | null }[];
-  return { grupos: l.length, mencoes: l.filter((x) => x.mencionado_em).length };
+  // 09/12: só conta (head) — não baixa as linhas.
+  const base = () => supabase.from("rel_wa_grupos").select("jid", { count: "exact", head: true }).gt("nao_lidas", 0).is("saiu_em", null);
+  const [g, m] = await Promise.all([base(), base().not("mencionado_em", "is", null)]);
+  return { grupos: g.count ?? 0, mencoes: m.count ?? 0 };
 }
 
 /** Celular BR com e sem o nono dígito (o WhatsApp às vezes guarda sem). */

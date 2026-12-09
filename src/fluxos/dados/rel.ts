@@ -124,14 +124,14 @@ export const REL: SetorFluxo = {
         {
           id: "rel-conversas", titulo: "WhatsApp do Rel", quem: "Relacionamento", tela: "Atendimento (Em viagem · Conversas · Grupos · Chamados)",
           oque: "O WhatsApp oficial do Rel dentro do QS. Cada vez que o cliente escreve abre um atendimento, que só fecha com Concluir e motivo.",
-          regras: ["Volta em até 24h: reabre o mesmo atendimento.", "3 dias úteis sem resposta do cliente: fecha como \"sem retorno\".", "Mensagem nesse número nunca vira lead do Comercial.", "Botão ↗ abre solicitação a partir da conversa."],
+          regras: ["Volta em até 24h: reabre o mesmo atendimento.", "3 dias úteis sem resposta do cliente: fecha como \"sem retorno\".", "Mensagem nesse número nunca vira lead do Comercial.", "Botão ↗ abre solicitação a partir da conversa.", "Lista em páginas de 50 (Anterior/Próxima): o banco filtra e conta (Tudo, Pendentes, Não lidas, No Financeiro, Arquivadas, Em viagem e a busca); a cada 10 s atualiza só a página aberta."],
           proximos: [{ id: "rel-chamados", quando: "problema" }, { id: "apo-solicitacoes", quando: "pedido a outro setor" }, { id: "fin-atendimento", quando: "assunto de dinheiro" }],
-          status: "no-ar", arquivos: ["src/rel/atendimento/AtendimentoPage.tsx", "api/_relEntrada.js"],
+          status: "no-ar", obs: "Páginas de 50 (09/12, 0517): não testado logado.", arquivos: ["src/rel/atendimento/AtendimentoPage.tsx", "api/_relEntrada.js", "supabase/migrations/0517_rel_conversas_paginadas.sql"],
         },
         {
           id: "rel-grupos", titulo: "Grupos de WhatsApp", quem: "Relacionamento", tela: "Atendimento › Grupos; card da viagem",
           oque: "Os grupos do número do Rel (ligação Evolution só de grupos): ler, responder, mandar mídia, administrar e ligar à viagem.",
-          regras: ["Por essa ligação nunca sai mensagem pra uma pessoa.", "\"Conversar no privado\" abre o número oficial."],
+          regras: ["Por essa ligação nunca sai mensagem pra uma pessoa.", "\"Conversar no privado\" abre o número oficial.", "Lista em páginas de 50, filtro e busca feitos no banco (09/12)."],
           status: "parcial", obs: "Leitura no ar; envio pelos grupos nunca confirmado; em 16/11 nenhum dos 194 grupos ligado a viagem.",
           arquivos: ["api/rel-grupos.js"],
         },

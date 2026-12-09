@@ -39,13 +39,14 @@ import {
   assumirConversa, carregarConversa, carregarMensagens, duracao, enviarArquivo, enviarFigurinha, enviarTexto,
   favoritarMensagem, fixarMensagem, guardarMensagemNasNotas, ligarAoCliente, listarConversas, listarEtiquetas, listarListas,
   listarRespostas, marcarLida, marcarSemSla, minhasFavoritas, mudarPreferencia, MOTIVOS_SEM_SLA, preencherResposta, reabrirConversa,
-  contarFixadas, limiteArquivoMB, reagir, salvarFigurinha, salvarTranscricao, statusDoNumero,
-  type Conversa, type Etiqueta, type Filtro, type Lista, type Mensagem, type NumeroRel, type PrefConversa, type Resposta,
+  contarFixadas, limiteArquivoMB, paginaDeConversas, reagir, salvarFigurinha, salvarTranscricao, statusDoNumero,
+  type ChipConversas, type Conversa, type Etiqueta, type Filtro, type Lista, type Mensagem, type NumeroRel, type PaginaConversas,
+  type PrefConversa, type Resposta,
 } from "../lib/whatsapp";
 import { buscarClientes, formatarTelefone, type Cliente } from "../lib/clientes";
 import { clientesEmViagem, type EmViagem } from "../lib/viagens";
 import { contarGruposNovos } from "../lib/grupos";
-import { Aviso, Botao, Entrada, Etiqueta as EtiquetaUi, Modal } from "../ui";
+import { Aviso, Botao, Entrada, Etiqueta as EtiquetaUi, Modal, Paginacao } from "../ui";
 import BotaoWhatsApp from "../whatsapp/BotaoWhatsApp";
 import ModeloModal from "./ModeloModal";
 import ChamadoModal from "../chamados/ChamadoModal";
@@ -160,37 +161,44 @@ const ESTRELA = <svg width="13" height="13" viewBox="0 0 24 24" fill="currentCol
 // 01/12 (Bruno): só o que o time usa — Tudo, Pendentes e No Financeiro.
 // "Em viagem" virou aba do topo. Etiquetas/listas seguem no menu da conversa.
 // 02/12 (Bruno): volta "Não lidas", com o número de conversas por ler.
-type Chip = "tudo" | "pendentes" | "nao_lidas" | "no_fin";
+// 09/12 (0517): pendentes / não lidas / fora do prazo / arquivadas são contados
+// NO BANCO (rel_conversas_pagina) — a tela só baixa a página que mostra.
+type Chip = ChipConversas;
+/** Conversas por página (09/12, Bruno: "tem que ter página 1 e etc."). */
+const POR_PAGINA = 50;
 
-/** Pendente = atendimento não concluído (0145). "Não conta no prazo" fica fora. */
-const pendente = (c: Conversa) => c.estado !== "resolvida" && !c.sem_sla;
-const foraDoPrazo = (c: Conversa) => !!c.aguardando_desde && !c.sem_sla && c.minutos_esperando > c.meta_min;
-
-function Lista({ setor, todas, busca, setBusca, buscaRef, conversas, selecionada, abrir, carregando, chip, setChip, etiquetas, arquivadas, verArquivadas, setVerArquivadas, onMenu, onNova, onNotas, notasAbertas, onAtalhos, onListas, emViagem, titulo }: {
+function Lista({ setor, cont, busca, setBusca, buscaRef, conversas, selecionada, abrir, carregando, chip, setChip, etiquetas, verArquivadas, setVerArquivadas, onMenu, onNova, onNotas, notasAbertas, onAtalhos, onListas, emViagem, titulo, pagina, total, onIrPagina }: {
   setor: SetorAtendimento;
   /** cliente_id → viagem em andamento (pra prioridade de quem está viajando). */
   emViagem: Map<string, EmViagem>;
   /** Título da lista ("Conversas" ou "Em viagem"). */
   titulo: string;
-  /** A lista inteira (sem o chip) — pros contadores. */
-  todas: Conversa[];
+  /** Contadores do banco (com a busca, dentro da aba). */
+  cont: PaginaConversas["contagens"] | null;
   busca: string; setBusca: (s: string) => void; buscaRef: React.RefObject<HTMLInputElement>;
+  /** Só a página aberta (50). */
   conversas: Conversa[]; selecionada: string | null; abrir: (id: string) => void; carregando: boolean;
   chip: Chip; setChip: (c: Chip) => void; etiquetas: Map<string, Etiqueta>;
-  arquivadas: Conversa[]; verArquivadas: boolean; setVerArquivadas: (v: boolean) => void;
+  verArquivadas: boolean; setVerArquivadas: (v: boolean) => void;
   onMenu: (c: Conversa, pos: PosicaoMenu) => void;
   onNova: (() => void) | null; onNotas: () => void; notasAbertas: boolean; onAtalhos: () => void; onListas: () => void;
+  /** Página aberta (começa em 0) e quantas conversas o filtro tem no total. */
+  pagina: number; total: number; onIrPagina: (p: number) => void;
 }) {
-  const doSetor = todas.filter((c) => !c.arquivada && (setor === "financeiro" || c.setor !== "financeiro"));
-  const nPend = doSetor.filter(pendente).length;
-  const nNaoLidas = doSetor.filter(naoLida).length;
-  const atrasadas = doSetor.filter(foraDoPrazo);
+  const nPend = cont?.pendentes ?? 0;
+  const nNaoLidas = cont?.nao_lidas ?? 0;
+  const nAtrasadas = cont?.atrasadas ?? 0;
+  const nomesAtrasadas = cont?.atrasadas_nomes ?? [];
+  const nArquivadas = cont?.arquivadas ?? 0;
+  // Trocou de página: volta pro topo da lista.
+  const ulRef = useRef<HTMLUListElement>(null);
+  useEffect(() => { ulRef.current?.scrollTo({ top: 0 }); }, [pagina]);
   const chips: [Chip, ReactNode][] = [
     ["tudo", "Tudo"], ["pendentes", <>Pendentes{nPend > 0 && <b>{nPend}</b>}</>],
     ["nao_lidas", <>Não lidas{nNaoLidas > 0 && <BolinhaNaoLidas n={nNaoLidas} />}</>],
     ...(setor === "relacionamento" ? [["no_fin", "💰 No Financeiro"] as [Chip, ReactNode]] : []),
   ];
-  const arqNaoLidas = arquivadas.filter(naoLida).length;
+  const arqNaoLidas = cont?.arquivadas_nao_lidas ?? 0;
   return (
     <div className="flex flex-col h-full min-h-0 wa-lista">
       {/* Barra do topo da lista: igual ao WhatsApp Web */}
@@ -218,13 +226,13 @@ function Lista({ setor, todas, busca, setBusca, buscaRef, conversas, selecionada
         </label>
       </div>
       {/* Alerta pro time todo: quem está esperando além do prazo (0145). */}
-      {!verArquivadas && atrasadas.length > 0 && (
+      {!verArquivadas && nAtrasadas > 0 && (
         <button onClick={() => setChip("pendentes")} className="mx-3 mb-2 px-3 py-2 rounded-lg text-left text-[13px] flex items-center gap-2 flex-shrink-0"
           style={{ background: "var(--err-bg)", color: "var(--err-ink)" }}>
           <span aria-hidden>⏱</span>
           <span className="flex-1 min-w-0">
-            <b>{atrasadas.length} {atrasadas.length === 1 ? "cliente esperando" : "clientes esperando"} além do prazo</b>
-            <span className="block truncate text-[12px]">{atrasadas.slice(0, 3).map((c) => `${nomeDa(c).split(" ")[0]}${c.atendente_nome ? ` (${c.atendente_nome.split(" ")[0]})` : ""}`).join(" · ")}{atrasadas.length > 3 ? " …" : ""}</span>
+            <b>{nAtrasadas} {nAtrasadas === 1 ? "cliente esperando" : "clientes esperando"} além do prazo</b>
+            <span className="block truncate text-[12px]">{nomesAtrasadas.slice(0, 3).map((c) => `${nomeDa(c as Conversa).split(" ")[0]}${c.atendente_nome ? ` (${c.atendente_nome.split(" ")[0]})` : ""}`).join(" · ")}{nAtrasadas > 3 ? " …" : ""}</span>
           </span>
           <span className="text-[12px] font-semibold underline">ver</span>
         </button>
@@ -237,15 +245,15 @@ function Lista({ setor, todas, busca, setBusca, buscaRef, conversas, selecionada
           ))}
         </div>
       )}
-      <ul className="flex-1 overflow-y-auto min-h-0" aria-busy={carregando && conversas.length === 0}>
+      <ul ref={ulRef} className="flex-1 overflow-y-auto min-h-0" aria-busy={carregando && conversas.length === 0}>
         {/* Arquivadas: a linha do topo, igual ao WhatsApp */}
-        {(verArquivadas || arquivadas.length > 0) && (
+        {(verArquivadas || nArquivadas > 0) && (
           <li>
             <button onClick={() => setVerArquivadas(!verArquivadas)} className="wa-item w-full text-left pl-6 pr-4 h-[49px] flex items-center gap-6" style={{ color: "var(--wa-green-ink)" }}>
               {verArquivadas
                 ? <><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round"><polyline points="15 18 9 12 15 6" /></svg><span className="text-[15px] font-semibold">Voltar às conversas</span></>
                 : <><span aria-hidden>{ICO.arquivar}</span><span className="flex-1 text-[16px]" style={{ color: "var(--wa-txt)" }}>Arquivadas</span>
-                  <span className="text-[12px] font-semibold">{arqNaoLidas || arquivadas.length}</span></>}
+                  <span className="text-[12px] font-semibold">{arqNaoLidas || nArquivadas}</span></>}
             </button>
           </li>
         )}
@@ -335,6 +343,8 @@ function Lista({ setor, todas, busca, setBusca, buscaRef, conversas, selecionada
           );
         })}
       </ul>
+      <Paginacao pagina={pagina} total={total} porPagina={POR_PAGINA} onIr={onIrPagina} carregando={carregando}
+        className="px-3 py-1.5 flex-shrink-0" style={{ borderTop: "1px solid var(--wa-line)", color: "var(--wa-meta)" }} />
     </div>
   );
 }
@@ -558,10 +568,11 @@ function Icone({ rotulo, onClick, ativo, children }: { rotulo: string; onClick: 
 
 // ── Conversa ────────────────────────────────────────────────────────────────
 
-function Painel({ setor, extraCabecalho, id, meuId, meuNome, conversas, onVoltar, onMudou, onAbrirCliente, onAbrirViagem, onAbrirConversa, onMenuConversa, onLigarFicha, onNotaGuardada, onEnviarFin, avisar }: {
+function Painel({ setor, extraCabecalho, id, meuId, meuNome, carregarTodas, onVoltar, onMudou, onAbrirCliente, onAbrirViagem, onAbrirConversa, onMenuConversa, onLigarFicha, onNotaGuardada, onEnviarFin, avisar }: {
   setor: SetorAtendimento; extraCabecalho?: (c: Conversa, recarregar: () => void) => ReactNode;
   onEnviarFin: (c: Conversa) => void;
-  id: string; meuId: string; meuNome: string; conversas: Conversa[];
+  /** Lista inteira só quando precisa (Encaminhar) — a tela só tem a página aberta (09/12). */
+  id: string; meuId: string; meuNome: string; carregarTodas: () => Promise<Conversa[]>;
   onVoltar: () => void; onMudou: () => void; onAbrirCliente: (id: string) => void;
   onAbrirViagem?: (id: string) => void; onAbrirConversa: (id: string) => void;
   onMenuConversa: (c: Conversa, pos: PosicaoMenu) => void; onLigarFicha: (c: Conversa) => void;
@@ -596,6 +607,8 @@ function Painel({ setor, extraCabecalho, id, meuId, meuNome, conversas, onVoltar
   const [menuMsg, setMenuMsg] = useState<{ m: Mensagem; pos: PosicaoMenu } | null>(null);
   const [reagirMais, setReagirMais] = useState<{ m: Mensagem; pos: PosicaoMenu } | null>(null);
   const [encaminhando, setEncaminhando] = useState<Mensagem | null>(null);
+  const [paraEncaminhar, setParaEncaminhar] = useState<Conversa[]>([]);
+  useEffect(() => { if (encaminhando) void carregarTodas().then(setParaEncaminhar); }, [encaminhando, carregarTodas]);
   const [buscaAberta, setBuscaAberta] = useState(false);
   const [buscaMsg, setBuscaMsg] = useState("");
   const [achadaIdx, setAchadaIdx] = useState(0);
@@ -1202,7 +1215,7 @@ function Painel({ setor, extraCabecalho, id, meuId, meuNome, conversas, onVoltar
           </div>
         </div>
       )}
-      <EncaminharModal mensagem={encaminhando} conversas={conversas} onFechar={() => setEncaminhando(null)}
+      <EncaminharModal mensagem={encaminhando} conversas={paraEncaminhar} onFechar={() => setEncaminhando(null)}
         onFeito={(t) => { setEncaminhando(null); avisar(t); onMudou(); }} />
       {foto !== null && fotos.length > 0 && <Visualizador fotos={fotos} indice={Math.min(foto, fotos.length - 1)} onFechar={() => setFoto(null)} onTrocar={setFoto} />}
       {dadosContato && (
@@ -1329,9 +1342,15 @@ export default function AtendimentoPage({ setor = "relacionamento", extraCabecal
     if ((v === "chamados" || v === "grupos") && conversaId) abrir(null);
     onTrocarVisao?.(v);
   }
-  const filtro = FILTRO_UNICO;
+  // O que a pessoa digita (buscaTxt) e o que vai pro banco (busca), depois de parar de digitar.
+  const [buscaTxt, setBuscaTxt] = useState("");
   const [busca, setBusca] = useState("");
+  /** Só a página aberta (50) — o banco filtra, ordena e conta (0517, 09/12). */
   const [conversas, setConversas] = useState<Conversa[]>([]);
+  const [total, setTotal] = useState(0);
+  const [cont, setCont] = useState<PaginaConversas["contagens"] | null>(null);
+  const [contAbas, setContAbas] = useState<PaginaConversas["abas"] | null>(null);
+  const [viagensProntas, setViagensProntas] = useState(false);
   const [carregando, setCarregando] = useState(true);
   const [numero, setNumero] = useState<NumeroRel | null>(null);
   const [chip, setChip] = useState<Chip>("tudo");
@@ -1356,11 +1375,42 @@ export default function AtendimentoPage({ setor = "relacionamento", extraCabecal
   const meuId = currentUser?.id ?? "";
   const meuNome = currentUser?.name ?? "";
 
+  // A busca espera a pessoa parar de digitar (350 ms).
+  useEffect(() => {
+    const t = setTimeout(() => setBusca(buscaTxt.trim()), 350);
+    return () => clearTimeout(t);
+  }, [buscaTxt]);
+
+  // Página (09/12): mudou qualquer filtro → volta pra página 1. Abrir uma conversa
+  // e voltar não mexe no filtro, então a página fica.
+  const chaveFiltro = [setor, visao, chip, verArquivadas ? "arq" : "", busca].join("|");
+  const [pag, setPag] = useState({ chave: chaveFiltro, n: 0 });
+  const pagina = pag.chave === chaveFiltro ? pag.n : 0;
+  const irPagina = useCallback((n: number) => setPag({ chave: chaveFiltro, n: Math.max(0, n) }), [chaveFiltro]);
+
+  // Quem está viajando vai pro banco como lista de cliente_id (só muda quando a lista muda).
+  const chaveViajantes = useMemo(() => [...emViagem.keys()].sort().join(","), [emViagem]);
+  const viajantes = useMemo(() => (chaveViajantes ? chaveViajantes.split(",") : []), [chaveViajantes]);
+
+  // Cada pedido tem um número: resposta de um filtro antigo que chega atrasada é descartada.
+  const pedidoRef = useRef(0);
   const carregar = useCallback(async () => {
-    try { setConversas(await listarConversas(filtro, meuId, busca, setor === "financeiro" ? "financeiro" : undefined)); }
-    catch { /* mantém a lista anterior; tenta de novo no próximo ciclo */ }
-    finally { setCarregando(false); }
-  }, [filtro, meuId, busca, setor]);
+    // Aba Em viagem sem a lista de viajantes ainda: espera (senão pisca "nenhuma conversa").
+    if (visao === "em_viagem" && !viagensProntas) return;
+    const meu = ++pedidoRef.current;
+    try {
+      const r = await paginaDeConversas({
+        setor, chip, arquivadas: verArquivadas, emViagem: visao === "em_viagem", viajantes,
+        busca, pagina, porPagina: POR_PAGINA,
+      });
+      if (meu !== pedidoRef.current) return;
+      setConversas(r.linhas ?? []); setTotal(r.total ?? 0); setCont(r.contagens ?? null); setContAbas(r.abas ?? null);
+      // A página ficou além do fim (ex.: concluiu/arquivou as últimas): vai pra última que existe.
+      const ultima = Math.max(0, Math.ceil((r.total ?? 0) / POR_PAGINA) - 1);
+      if (pagina > ultima) irPagina(ultima);
+    } catch { /* mantém a lista anterior; tenta de novo no próximo ciclo */ }
+    finally { if (meu === pedidoRef.current) setCarregando(false); }
+  }, [setor, chip, verArquivadas, visao, viajantes, viagensProntas, busca, pagina, irPagina]);
   const carregarOrganizacao = useCallback(() => {
     listarEtiquetas().then(setEtiquetas).catch(() => undefined);
     listarListas().then(setListas).catch(() => undefined);
@@ -1368,12 +1418,30 @@ export default function AtendimentoPage({ setor = "relacionamento", extraCabecal
 
   useEffect(() => {
     setCarregando(true);
-    const t = setTimeout(() => { void carregar(); }, busca ? 300 : 0);
-    return () => clearTimeout(t);
-  }, [carregar, busca]);
+    void carregar();
+  }, [carregar]);
+  // De 10 em 10 s atualiza SÓ a página aberta e as contagens.
   useRepetir(carregar, 10_000);
+
+  // Lista inteira (até 500, como antes) só pra Nova conversa e Encaminhar — sob demanda, guardada 1 min.
+  const todasRef = useRef<{ em: number; p: Promise<Conversa[]> } | null>(null);
+  const carregarTodas = useCallback(() => {
+    if (!todasRef.current || Date.now() - todasRef.current.em > 60_000) {
+      todasRef.current = {
+        em: Date.now(),
+        p: listarConversas(FILTRO_UNICO, meuId, "", setor === "financeiro" ? "financeiro" : undefined)
+          .catch(() => { todasRef.current = null; return [] as Conversa[]; }),
+      };
+    }
+    return todasRef.current.p;
+  }, [meuId, setor]);
+  const [todasNova, setTodasNova] = useState<Conversa[] | null>(null);
+  useEffect(() => { if (nova) void carregarTodas().then(setTodasNova); }, [nova, carregarTodas]);
+
   // Quem está viajando muda pouco: carrega ao abrir e a cada 5 min.
-  const carregarViagens = useCallback(() => { clientesEmViagem().then(setEmViagem).catch(() => undefined); }, []);
+  const carregarViagens = useCallback(() => {
+    clientesEmViagem().then(setEmViagem).catch(() => undefined).finally(() => setViagensProntas(true));
+  }, []);
   useEffect(() => { carregarViagens(); }, [carregarViagens]);
   useRepetir(carregarViagens, 300_000);
   useEffect(() => { statusDoNumero().then(setNumero).catch(() => setNumero(null)); carregarOrganizacao(); }, [carregarOrganizacao]);
@@ -1381,32 +1449,24 @@ export default function AtendimentoPage({ setor = "relacionamento", extraCabecal
   useEffect(() => { if (!aviso) return; const t = setTimeout(() => setAviso(null), 3200); return () => clearTimeout(t); }, [aviso]);
 
   const mudou = () => { void carregar(); onMudou(); };
-  const esperando = conversas.filter((c) => c.aguardando_desde && !c.arquivada && (setor === "financeiro" || c.setor !== "financeiro")).length;
+  const esperando = contAbas?.esperando ?? 0;
   const mapaEtq = useMemo(() => new Map(etiquetas.map((e) => [e.id, e])), [etiquetas]);
 
-  // O que aparece na lista: arquivadas à parte, chip do topo, fixadas em cima.
-  const arquivadas = useMemo(() => conversas.filter((c) => c.arquivada), [conversas]);
-  const visiveis = useMemo(() => {
-    const base = conversas.filter((c) => (verArquivadas ? c.arquivada : !c.arquivada)).filter((c) => {
-      // No Relacionamento, o que está com o Financeiro só aparece no chip dele.
-      if (setor === "relacionamento" && !verArquivadas) {
-        if (chip === "no_fin") return c.setor === "financeiro";
-        if (c.setor === "financeiro") return false;
-      }
-      // Aba Em viagem: só quem está viajando agora (titular ou passageiro).
-      if (visao === "em_viagem" && !(c.cliente_id && emViagem.has(c.cliente_id))) return false;
-      if (verArquivadas || chip === "tudo") return true;
-      if (chip === "pendentes") return pendente(c);
-      if (chip === "nao_lidas") return naoLida(c);
-      return true;
-    });
-    // Em viagem: quem está esperando resposta há mais tempo vem primeiro.
-    if (visao === "em_viagem" && !verArquivadas) {
-      return [...base].sort((a, b) => (a.aguardando_desde ? 0 : 1) - (b.aguardando_desde ? 0 : 1)
-        || (a.aguardando_desde || "").localeCompare(b.aguardando_desde || ""));
-    }
-    return [...base].sort((a, b) => (b.fixada_em || "").localeCompare(a.fixada_em || ""));
-  }, [conversas, verArquivadas, chip, setor, emViagem, visao]);
+  // O que aparece na lista já vem pronto do banco (0517): arquivadas à parte, chip do topo,
+  // "No Financeiro", aba Em viagem (quem espera há mais tempo primeiro), fixadas em cima.
+  const visiveis = conversas;
+
+  // A conversa aberta pode não estar na página (veio por link, busca, outra página).
+  const naPagina = conversas.find((c) => c.id === conversaId) || null;
+  const estaNaPagina = !!naPagina;
+  const [atualFora, setAtualFora] = useState<Conversa | null>(null);
+  useEffect(() => {
+    if (!conversaId || estaNaPagina) return;
+    let vivo = true;
+    carregarConversa(conversaId).then((c) => { if (vivo) setAtualFora(c); }).catch(() => undefined);
+    return () => { vivo = false; };
+  }, [conversaId, estaNaPagina]);
+  const conversaAtual = naPagina ?? (atualFora && atualFora.id === conversaId ? atualFora : null);
 
   async function pref(c: Conversa, campos: PrefConversa, msg?: string) {
     if (campos.fixada_em && (await contarFixadas(meuId)) >= MAX_FIXADAS) {
@@ -1465,7 +1525,7 @@ export default function AtendimentoPage({ setor = "relacionamento", extraCabecal
     if (document.querySelector('[aria-modal="true"]') && a !== "ajuda") return;
     e.preventDefault();
     e.stopPropagation();
-    const atual = conversas.find((c) => c.id === conversaId) || null;
+    const atual = conversaAtual;
     switch (a) {
       case "nova": if (setor === "relacionamento") setNova(true); break;
       case "buscar": setVerArquivadas(false); buscaRef.current?.focus(); buscaRef.current?.select(); break;
@@ -1491,13 +1551,11 @@ export default function AtendimentoPage({ setor = "relacionamento", extraCabecal
     return () => window.removeEventListener("keydown", ouvir, true);
   }, []);
 
-  const conversaAtual = conversas.find((c) => c.id === conversaId) || null;
-
-  const nViagem = conversas.filter((c) => !c.arquivada && c.setor !== "financeiro" && c.cliente_id && emViagem.has(c.cliente_id) && pendente(c)).length;
+  // Números das abas: contados no banco, sem a busca (0517).
+  const nViagem = contAbas?.viagem_pendentes ?? 0;
   // Não lidas pras abas: igual ao WhatsApp, silenciada não entra na conta.
-  const porLer = conversas.filter((c) => !c.arquivada && !c.silenciada && c.setor !== "financeiro" && naoLida(c));
-  const lidasConversas = porLer.length;
-  const lidasViagem = porLer.filter((c) => c.cliente_id && emViagem.has(c.cliente_id)).length;
+  const lidasConversas = contAbas?.lidas_conversas ?? 0;
+  const lidasViagem = contAbas?.lidas_viagem ?? 0;
   const abas = setor === "financeiro" ? null : (
     <AbasAtendimento visao={visao} trocar={trocarVisao} nViagem={nViagem} nEsperando={esperando} lidasViagem={lidasViagem} lidasConversas={lidasConversas}
       direita={onAbrirWhatsApp ? <BotaoWhatsApp abrir={onAbrirWhatsApp} /> : undefined} />
@@ -1532,12 +1590,13 @@ export default function AtendimentoPage({ setor = "relacionamento", extraCabecal
           className={`${conversaId ? "hidden lg:flex" : "flex"} flex-col w-full lg:w-[380px] xl:w-[420px] lg:flex-shrink-0 border-r min-h-0 wa-lista`}
           style={{ borderColor: "var(--wa-line)" }}
         >
-          <Lista setor={setor} todas={conversas}
-            busca={busca} setBusca={setBusca} buscaRef={buscaRef}
+          <Lista setor={setor} cont={cont}
+            busca={buscaTxt} setBusca={setBuscaTxt} buscaRef={buscaRef}
             conversas={visiveis} selecionada={conversaId} abrir={abrirConversa} carregando={carregando}
             chip={chip} setChip={setChip} etiquetas={mapaEtq} emViagem={emViagem}
             titulo={visao === "em_viagem" ? "Em viagem" : "Conversas"}
-            arquivadas={arquivadas} verArquivadas={verArquivadas} setVerArquivadas={setVerArquivadas}
+            verArquivadas={verArquivadas} setVerArquivadas={setVerArquivadas}
+            pagina={pagina} total={total} onIrPagina={irPagina}
             onMenu={(c, pos) => setMenuConv({ c, pos })}
             onNova={setor === "relacionamento" ? () => setNova(true) : null} onNotas={() => setNotas((v) => !v)} notasAbertas={notas}
             onAtalhos={() => setVerAtalhos(true)} onListas={() => setListando({ c: null })}
@@ -1545,7 +1604,7 @@ export default function AtendimentoPage({ setor = "relacionamento", extraCabecal
         </aside>
         <section className={`${conversaId ? "flex" : "hidden lg:flex"} flex-1 flex-col min-w-0 min-h-0`}>
           {conversaId ? (
-            <Painel key={conversaId} setor={setor} extraCabecalho={extraCabecalho} onEnviarFin={setEnviandoFin} id={conversaId} meuId={meuId} meuNome={meuNome} conversas={conversas}
+            <Painel key={conversaId} setor={setor} extraCabecalho={extraCabecalho} onEnviarFin={setEnviandoFin} id={conversaId} meuId={meuId} meuNome={meuNome} carregarTodas={carregarTodas}
               onVoltar={() => abrir(null)} onMudou={mudou} onAbrirCliente={onAbrirCliente}
               onAbrirViagem={onAbrirViagem} onAbrirConversa={(id) => abrirConversa(id)}
               onMenuConversa={(c, pos) => setMenuConv({ c, pos })} onLigarFicha={setLigando}
@@ -1597,7 +1656,7 @@ export default function AtendimentoPage({ setor = "relacionamento", extraCabecal
           setAviso("Contato salvo e ligado à conversa.");
         }}
         onAbrirFicha={onAbrirCliente} />
-      <NovaConversaModal aberto={nova} conversas={conversas} onFechar={() => setNova(false)}
+      <NovaConversaModal aberto={nova} conversas={todasNova ?? conversas}onFechar={() => setNova(false)}
         onAbrir={(id) => { setNova(false); setVerArquivadas(false); abrirConversa(id); }}
         onModelo={(fone) => { setNova(false); setModeloPara(fone); }} />
       <ModeloModal aberto={!!modeloPara} alvo={{ telefone: modeloPara ?? undefined }} nomeCliente={null}

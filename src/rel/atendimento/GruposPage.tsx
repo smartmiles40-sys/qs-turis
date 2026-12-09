@@ -9,7 +9,7 @@
 // 28/10 (0219): foto do grupo, fixar no topo, marcar como lida/não lida (botão
 // direito), filtros (não lidas / sem viagem) e "Ligar às viagens" (sugestões).
 // -----------------------------------------------------------------------------
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import ConversaGrupo from "./ConversaGrupo";
 import { WA_CSS, horaDaLista } from "./waUi";
 import { FotoGrupo } from "./GrupoExtras";
@@ -17,7 +17,8 @@ import { VincularGruposModal } from "./VinculoGrupo";
 import MenuContexto, { ICO, posicaoDoEvento, type ItemMenu, type PosicaoMenu } from "./MenuContexto";
 import ModeloModal from "./ModeloModal";
 import { variantesBr } from "./Organizar";
-import { estadoDosGrupos, fixarGrupo, listarGrupos, marcarGrupo, marcarGrupoLido, ordenarGrupos, sincronizarGrupos, type Grupo } from "../lib/grupos";
+import { carregarGrupo, estadoDosGrupos, fixarGrupo, listarGrupos, marcarGrupo, marcarGrupoLido, ordenarGrupos, paginaDeGrupos, sincronizarGrupos, type FiltroGrupos, type Grupo } from "../lib/grupos";
+import { Paginacao } from "../ui";
 import { supabase } from "@/lib/supabase";
 
 /** Enquanto a aba está visível, roda `fn` a cada `ms` (e ao voltar pra aba). Uma de cada vez:
@@ -39,6 +40,8 @@ function useRepetir(fn: () => unknown, ms: number) {
 }
 
 const nomeDoGrupo = (g: Grupo) => g.nome?.trim() || "Grupo sem nome";
+/** Grupos por página (09/12, Bruno: "tem que ter página 1 e etc."). */
+const POR_PAGINA = 50;
 
 export default function GruposPage({ grupoJid, abrir, abrirConversa, abas }: {
   grupoJid: string | null; abrir: (jid: string | null) => void;
@@ -62,19 +65,46 @@ export default function GruposPage({ grupoJid, abrir, abrirConversa, abas }: {
   };
   const [carregando, setCarregando] = useState(true);
   const [busca, setBusca] = useState("");
+  const [buscaBanco, setBuscaBanco] = useState("");
+  const [total, setTotal] = useState(0);
+  const [temVinculo, setTemVinculo] = useState(false); // 0219 já rodou no banco?
   const [estado, setEstado] = useState<{ conectado: boolean; estado: string; agendadas?: boolean } | null>(null);
-  const [filtro, setFiltro] = useState<"todos" | "naolidas" | "semviagem" | "comviagem">("todos");
+  const [filtro, setFiltro] = useState<FiltroGrupos>("todos");
   const [menuGrupo, setMenuGrupo] = useState<{ g: Grupo; pos: PosicaoMenu } | null>(null);
   const [vinculando, setVinculando] = useState(false);
   const [sincronizando, setSincronizando] = useState(false);
   const [aviso, setAviso] = useState<string | null>(null);
 
+  // A busca espera a pessoa parar de digitar (350 ms).
+  useEffect(() => { const t = setTimeout(() => setBuscaBanco(busca.trim()), 350); return () => clearTimeout(t); }, [busca]);
+  // Página (09/12): mudou o filtro ou a busca → volta pra página 1.
+  const chaveFiltro = `${filtro}|${buscaBanco}`;
+  const [pag, setPag] = useState({ chave: chaveFiltro, n: 0 });
+  const pagina = pag.chave === chaveFiltro ? pag.n : 0;
+  const irPagina = useCallback((n: number) => setPag({ chave: chaveFiltro, n: Math.max(0, n) }), [chaveFiltro]);
+
+  // Só a página aberta (50) — o banco filtra, ordena e conta. Resposta atrasada de filtro antigo é descartada.
+  const pedidoRef = useRef(0);
   const carregar = useCallback(async () => {
-    try { setGrupos(await listarGrupos()); } catch { /* mantém a lista */ }
-    setCarregando(false);
-  }, []);
-  useEffect(() => { void carregar(); }, [carregar]);
+    const meu = ++pedidoRef.current;
+    try {
+      const r = await paginaDeGrupos({ busca: buscaBanco, filtro, pagina, porPagina: POR_PAGINA });
+      if (meu !== pedidoRef.current) return;
+      setGrupos(r.grupos); setTotal(r.total); setTemVinculo(r.tem0219);
+      const ultima = Math.max(0, Math.ceil(r.total / POR_PAGINA) - 1);
+      if (pagina > ultima) irPagina(ultima);
+    } catch { /* mantém a lista */ }
+    if (meu === pedidoRef.current) setCarregando(false);
+  }, [buscaBanco, filtro, pagina, irPagina]);
+  useEffect(() => { setCarregando(true); void carregar(); }, [carregar]);
+  // Trocou de página: volta pro topo da lista.
+  const listaRef = useRef<HTMLDivElement>(null);
+  useEffect(() => { listaRef.current?.scrollTo({ top: 0 }); }, [pagina]);
   useRepetir(carregar, 10000);
+
+  // "Ligar às viagens" precisa de todos os grupos: lê só quando abre.
+  const [todosGrupos, setTodosGrupos] = useState<Grupo[]>([]);
+  useEffect(() => { if (vinculando) listarGrupos().then(setTodosGrupos).catch(() => undefined); }, [vinculando]);
 
   const conferirEstado = useCallback(async () => {
     try { setEstado(await estadoDosGrupos()); } catch { setEstado({ conectado: false, estado: "erro" }); }
@@ -92,13 +122,8 @@ export default function GruposPage({ grupoJid, abrir, abrirConversa, abas }: {
     setSincronizando(false);
   };
 
-  const temVinculo = grupos.some((g) => "expedicao_id" in g); // 0219 já rodou no banco?
-  const visiveis = useMemo(() => {
-    const q = busca.trim().toLowerCase();
-    return grupos.filter((g) => (!q || nomeDoGrupo(g).toLowerCase().includes(q))
-      && (filtro === "todos" || (filtro === "naolidas" ? (g.nao_lidas ?? 0) > 0 || !!g.mencionado_em
-        : filtro === "semviagem" ? !g.expedicao_id && !g.viagem_id : !!(g.expedicao_id || g.viagem_id))));
-  }, [grupos, busca, filtro]);
+  // Filtro e busca já vêm feitos do banco (09/12).
+  const visiveis = grupos;
 
   // fixar / lida / não lida (só no QS — o celular não muda). Otimista: mexe na lista e confirma no servidor.
   const mexer = async (jid: string, mudanca: Partial<Grupo>, fn: () => Promise<unknown>) => {
@@ -115,7 +140,17 @@ export default function GruposPage({ grupoJid, abrir, abrirConversa, abas }: {
         : { rotulo: "Marcar como lida", icone: ICO.lida, onClick: () => void mexer(g.jid, { nao_lidas: 0, mencionado_em: null }, () => marcarGrupo(g.jid, true)) },
     ];
   };
-  const aberto = grupos.find((g) => g.jid === grupoJid) || null;
+  // O grupo aberto pode não estar na página (link, outra página): busca ele sozinho.
+  const naPagina = grupos.find((g) => g.jid === grupoJid) || null;
+  const [grupoFora, setGrupoFora] = useState<Grupo | null>(null);
+  const estaNaPagina = !!naPagina;
+  useEffect(() => {
+    if (!grupoJid || estaNaPagina) return;
+    let vivo = true;
+    void carregarGrupo(grupoJid).then((g) => { if (vivo) setGrupoFora(g); });
+    return () => { vivo = false; };
+  }, [grupoJid, estaNaPagina]);
+  const aberto = naPagina ?? (grupoFora && grupoFora.jid === grupoJid ? grupoFora : null);
   // abriu o grupo = leu (zera a bolinha e o @)
   useEffect(() => {
     if (!aberto || (!(aberto.nao_lidas ?? 0) && !aberto.mencionado_em)) return;
@@ -158,8 +193,8 @@ export default function GruposPage({ grupoJid, abrir, abrirConversa, abas }: {
             ))}
           </div>
           {aviso && <p className="px-4 pb-2 text-[12.5px]" style={{ color: "var(--wa-meta)" }}>{aviso}</p>}
-          <div className="flex-1 overflow-y-auto min-h-0">
-            {carregando && <p className="px-4 py-6 text-[13px]" style={{ color: "var(--wa-meta)" }}>Carregando…</p>}
+          <div ref={listaRef} className="flex-1 overflow-y-auto min-h-0">
+            {carregando && visiveis.length === 0 && <p className="px-4 py-6 text-[13px]" style={{ color: "var(--wa-meta)" }}>Carregando…</p>}
             {!carregando && visiveis.length === 0 && (
               <div className="px-6 py-10 text-center text-[13.5px]" style={{ color: "var(--wa-meta)" }}>
                 {busca ? "Nenhum grupo com esse nome." : <>Nenhum grupo ainda. Clique em <strong>Atualizar lista</strong> para buscar os grupos do número.</>}
@@ -188,6 +223,8 @@ export default function GruposPage({ grupoJid, abrir, abrirConversa, abas }: {
               </button>
             ))}
           </div>
+          <Paginacao pagina={pagina} total={total} porPagina={POR_PAGINA} onIr={irPagina} carregando={carregando}
+            className="px-3 py-1.5 flex-shrink-0" style={{ borderTop: "1px solid var(--wa-line)", color: "var(--wa-meta)" }} />
         </aside>
         <section className={`${grupoJid ? "flex" : "hidden lg:flex"} flex-1 flex-col min-w-0 min-h-0`}>
           {aberto ? <ConversaGrupo key={aberto.jid} grupo={aberto} onVoltar={() => abrir(null)} onMudou={carregar} onPrivado={(t, n) => void chamarNoPrivado(t, n)} onAbrirConversa={abrirConversa} agendadasLigadas={estado?.agendadas ?? null} />
@@ -201,7 +238,7 @@ export default function GruposPage({ grupoJid, abrir, abrirConversa, abas }: {
         </section>
       </div>
       <MenuContexto pos={menuGrupo?.pos ?? null} itens={menuGrupo ? itensDoGrupo(menuGrupo.g) : []} onFechar={() => setMenuGrupo(null)} rotulo="Opções do grupo" />
-      <VincularGruposModal aberto={vinculando} grupos={grupos} onFechar={() => setVinculando(false)} onMudou={() => void carregar()} />
+      <VincularGruposModal aberto={vinculando} grupos={todosGrupos.length ? todosGrupos : grupos} onFechar={() => setVinculando(false)} onMudou={() => void carregar()} />
       <ModeloModal aberto={!!modeloPara} alvo={{ telefone: modeloPara?.telefone }} nomeCliente={modeloPara?.nome ?? null}
         onFechar={() => setModeloPara(null)}
         onEnviado={(id) => { setModeloPara(null); if (id) abrirConversa(id); else setAviso("Modelo enviado. Quando a pessoa responder, a conversa libera."); }} />
