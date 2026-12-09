@@ -35,7 +35,7 @@ import WaDesconhecidos from "./WaDesconhecidos";
 // import { countDesconhecidos } from "@/lib/qs/waDesconhecidos"; // 16/11: triagem "sem lead" desligada
 import { WaAvatar } from "./WaBits";
 import BriefingDoLead from "../agenda/BriefingDoLead";
-import { useIgThreads, igTitulo, igDono, igJanelaAberta, type IgThread } from "../instagram/IgThreadList";
+import { buscarIgPorId, buscarIgDoLead, igTitulo, igDono, igJanelaAberta, type IgThread } from "../instagram/IgThreadList";
 import IgConversa, { IgIcone, IG_GRADIENTE, restanteJanelaIg } from "../instagram/IgConversa";
 import { urlDoInstagram } from "@/lib/instagram";
 import {
@@ -89,10 +89,29 @@ export default function WaPage({ onOpenLead }: Props) {
   // canal é a conversa aberta no meio da tela.
   const [canal, setCanal] = useState<"whatsapp" | "instagram">("whatsapp");
   const [igSel, setIgSel] = useState<IgThread | null>(null);
-  const ig = useIgThreads();
-  // A linha aberta acompanha a lista recarregada (não lidas, janela, prévia).
-  const igAtual = igSel ? (ig.threads.find((x) => x.id === igSel.id) ?? igSel) : null;
-  const igDoLeadAberto = sel ? ig.threads.find((x) => x.lead_id === sel.leadId) ?? null : null;
+  // 09/12: a lista é paginada no banco — não existe mais "todos os Directs" na
+  // memória. A conversa aberta se atualiza sozinha (a lista avisa quando a
+  // página traz a linha dela; ou relê só ela quando algo muda na conversa).
+  const igAtual = igSel;
+  const [igDoLeadAberto, setIgDoLeadAberto] = useState<IgThread | null>(null);
+  // Muda o número = a lista relê a página atual (ex.: respondeu um Direct).
+  const [sinalLista, setSinalLista] = useState(0);
+  const selLeadId = sel?.leadId ?? null;
+  useEffect(() => {
+    setIgDoLeadAberto(null);
+    if (!selLeadId) return;
+    let vivo = true;
+    void buscarIgDoLead(selLeadId).then((x) => { if (vivo) setIgDoLeadAberto(x); });
+    return () => { vivo = false; };
+  }, [selLeadId]);
+  const igMudou = useCallback(async (id: string) => {
+    setSinalLista((n) => n + 1);
+    const x = await buscarIgPorId(id);
+    if (x) setIgSel((prev) => (prev && prev.id === x.id ? x : prev));
+  }, []);
+  const igDaLista = useCallback((x: IgThread) => {
+    setIgSel((prev) => (prev && prev.id === x.id ? x : prev));
+  }, []);
   const aberto = canal === "instagram" ? igAtual : sel;
 
   const [transferindo, setTransferindo] = useState(false);
@@ -237,7 +256,8 @@ export default function WaPage({ onOpenLead }: Props) {
         <div className={`${aberto ? "hidden lg:block" : "block"} w-full lg:w-[360px] shrink-0 min-h-0`}
              style={{ borderRight: "1px solid var(--line)" }}>
           <WaThreadList selectedLeadId={canal === "whatsapp" ? sel?.leadId ?? null : null} onPick={escolher} onOpenLead={onOpenLead}
-                        igThreads={ig.threads} igSelecionadaId={canal === "instagram" ? igSel?.id ?? null : null}
+                        comInstagram igSelecionadaId={canal === "instagram" ? igSel?.id ?? null : null}
+                        onIgAtualizada={igDaLista} recarregarSinal={sinalLista}
                         onPickIg={(x) => { setIgSel(x); setCanal("instagram"); setTransferindo(false); }} />
         </div>
 
@@ -288,7 +308,7 @@ export default function WaPage({ onOpenLead }: Props) {
                 <div className="flex-1 min-h-0">
                   <IgConversa key={igAtual.id} leadId={null} conversaId={igAtual.id}
                               instagram={igAtual.username ?? igAtual.qs_leads?.instagram ?? null}
-                              onMudou={() => void ig.recarregar()} />
+                              onMudou={() => void igMudou(igAtual.id)} />
                 </div>
               </>
           ) : sel ? (

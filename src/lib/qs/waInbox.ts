@@ -13,6 +13,7 @@
 
 import { supabase } from "@/lib/supabase";
 import { notifyError } from "@/lib/qs/notify";
+import type { IgThread } from "@/components/sdr/instagram/IgThreadList";
 
 /** Uma reação numa mensagem. `autor` é 'lead' ou o uuid do usuário que reagiu. */
 export interface WaReacao {
@@ -327,15 +328,6 @@ export function humanizarEspera(iso: string): string {
   return `${Math.round(h / 24)}d`;
 }
 
-/**
- * Conversas visíveis pra quem está logado (a RLS já corta as dos outros).
- *
- * O teto era 100 e cortava calado: com mais de mil conversas, "Equipe" e
- * "Todos" mostravam só as cem mais recentes e o resto simplesmente não existia
- * na tela (Bruno, 18/08: "tire o limitador de 100"). Agora vem tudo, e quem
- * enxuga a lista é o filtro de quem está esperando resposta — que a tela liga
- * sozinha nessas duas abas.
- */
 /** O PostgREST devolve o embed como objeto ou array de 1 conforme a relação. */
 function mapearThreads(rows: unknown[]): WaThread[] {
   return rows.map((r) => {
@@ -345,94 +337,80 @@ function mapearThreads(rows: unknown[]): WaThread[] {
   });
 }
 
-export async function listMyThreads(limit = 20000): Promise<WaThread[]> {
-  // PAGINADO — o `.limit(2000)` de antes mentia. O PostgREST corta TODA
-  // resposta em 1000 linhas (max-rows do Supabase) e não avisa: voltava
-  // 200 OK com "Content-Range: 0-999" e o resto da lista simplesmente não
-  // existia na tela. Com 2.593 conversas ordenadas por last_at, sumia tudo
-  // que parou de falar há mais de ~5 dias — 1.593 delas — e a busca da
-  // lista, que filtra em MEMÓRIA, não achava nem por nome nem por telefone
-  // (Bruno, 01/09: um lead com comprovante pago estava invisível assim).
-  // Mesmo teto que já tinha mordido o LeadsPage e as views da 0043 em 13/08.
-  //
-  // O desempate por lead_id (a PK) é obrigatório: sem ele, duas conversas
-  // com o mesmo last_at podem trocar de lugar entre uma página e outra, e aí
-  // a paginação repete uma e PULA a outra.
-  const linhas: unknown[] = [];
-  for (let page = 0; linhas.length < limit; page++) {
-    const de = page * 1000;
-    const { data, error } = await supabase
-      .from("qs_wa_threads")
-      .select(THREAD_COLS)
-      .order("last_at", { ascending: false, nullsFirst: false })
-      .order("lead_id")
-      .range(de, Math.min(de + 999, limit - 1));
-    if (error) {
-      console.warn("[wa] listMyThreads:", error.message);
-      // Meia lista é melhor que lista nenhuma: quem já veio, fica.
-      return mapearThreads(linhas);
-    }
-    const rows = data ?? [];
-    linhas.push(...rows);
-    if (rows.length < 1000) break;
+// ── LISTA PAGINADA NO BANCO (09/12/2026) ────────────────────────────────────
+// Bruno: "tá demorando muito pra carregar; tem que ter página 1 e etc." A lista
+// leve de 03/12 ainda baixava os últimos 30 dias + TODA conversa com não lida ou
+// esperando resposta (de 1.000 em 1.000) e os 300 Directs, e filtrava tudo no
+// navegador. Agora o banco (qs_conversas_pagina, 0518) devolve só a página de
+// 50 já filtrada — WhatsApp e Instagram juntos, na ordem da última mensagem —
+// com o total e as contagens das abas. A RLS vale igual (SECURITY INVOKER).
+
+export type AbaConversas = "meus" | "closers" | "todos";
+export type CanalConversas = "todos" | "whatsapp" | "instagram";
+export const POR_PAGINA_CONVERSAS = 50;
+
+export interface FiltroConversas {
+  aba: AbaConversas;
+  /** Gestão/closer: "meus" vira "da equipe" (tudo que não está com closer). */
+  equipe: boolean;
+  /** Filtro de atendente (só a visão de equipe manda). */
+  dono: string | null;
+  soEsperando: boolean;
+  canal: CanalConversas;
+  busca: string;
+}
+
+export type ItemConversa = { tipo: "wa"; t: WaThread } | { tipo: "ig"; t: IgThread };
+
+export interface PaginaConversas {
+  total: number;
+  contagens: Record<AbaConversas, number>;
+  /** Esperando resposta na aba/atendente/canal escolhidos (sem a busca). */
+  esperando: number;
+  itens: ItemConversa[];
+}
+
+export async function listarConversasPagina(
+  f: FiltroConversas,
+  pagina: number,
+  qtd = POR_PAGINA_CONVERSAS,
+): Promise<{ dados: PaginaConversas | null; erro: string | null }> {
+  const { data, error } = await supabase.rpc("qs_conversas_pagina" as never, {
+    p_aba: f.aba,
+    p_equipe: f.equipe,
+    p_dono: f.dono,
+    p_so_esperando: f.soEsperando,
+    p_canal: f.canal,
+    p_busca: f.busca.trim() || null,
+    p_de: Math.max(0, pagina) * qtd,
+    p_qtd: qtd,
+  } as never);
+  if (error) {
+    console.warn("[wa] conversas (página):", error.message);
+    const falta = /qs_conversas_pagina/.test(error.message) || error.code === "PGRST202";
+    return { dados: null, erro: falta ? "A lista nova ainda não está no banco (falta a migration 0518)." : "Não consegui carregar as conversas." };
   }
-  return mapearThreads(linhas);
+  const d = (data ?? {}) as {
+    total?: number; esperando?: number;
+    contagens?: Partial<Record<AbaConversas, number>>;
+    linhas?: { tipo: "wa" | "ig"; t: unknown }[];
+  };
+  const itens: ItemConversa[] = (d.linhas ?? []).map((l) =>
+    l.tipo === "wa"
+      ? { tipo: "wa", t: mapearThreads([l.t])[0] }
+      : { tipo: "ig", t: l.t as IgThread });
+  return {
+    erro: null,
+    dados: {
+      total: Number(d.total ?? 0),
+      esperando: Number(d.esperando ?? 0),
+      contagens: { meus: Number(d.contagens?.meus ?? 0), closers: Number(d.contagens?.closers ?? 0), todos: Number(d.contagens?.todos ?? 0) },
+      itens,
+    },
+  };
 }
 
-// ── LISTA LEVE (03/12/2026) ─────────────────────────────────────────────────
-// Bruno: "aquela porrada de conversas abertas acaba travando". Eram 5.447
-// conversas (6 páginas com o lead junto) baixadas ao abrir, a CADA mensagem de
-// qualquer conversa, ao voltar o foco e a cada 60 s. Agora a tela carrega só o
-// que é trabalho de verdade e o resto vem sob demanda:
-//   • base: quem falou nos últimos DIAS_RECENTES + toda conversa com não lida
-//     ou com o cliente falando por último (esperando resposta), de qualquer data;
-//   • mais antigas: botão no fim da lista, de PAGINA_ANTIGAS em PAGINA_ANTIGAS;
-//   • busca: vai ao banco (nome/telefone) — acha conversa de qualquer época;
-//   • tempo real: só a conversa que mudou (listThreadsPorIds / listThreadsMudadas).
-
-export const DIAS_RECENTES = 30;
-export const PAGINA_ANTIGAS = 300;
-
-/** Paginado com um filtro `or` (PostgREST corta em 1000 calado; desempate pela PK). */
-async function paginar(orFiltro: string, teto = 10000): Promise<WaThread[]> {
-  const linhas: unknown[] = [];
-  for (let page = 0; linhas.length < teto; page++) {
-    const de = page * 1000;
-    const { data, error } = await supabase
-      .from("qs_wa_threads")
-      .select(THREAD_COLS)
-      .or(orFiltro)
-      .order("last_at", { ascending: false, nullsFirst: false })
-      .order("lead_id")
-      .range(de, de + 999);
-    if (error) { console.warn("[wa] lista:", error.message); break; }
-    const rows = data ?? [];
-    linhas.push(...rows);
-    if (rows.length < 1000) break;
-  }
-  return mapearThreads(linhas);
-}
-
-/** A base da tela: recentes + não lidas + esperando resposta. */
-export function listThreadsAtivas(dias = DIAS_RECENTES): Promise<WaThread[]> {
-  const desde = new Date(Date.now() - dias * 86_400_000).toISOString();
-  return paginar(`last_at.gte."${desde}",unread.gt.0,last_direction.eq.in`);
-}
-
-/** Próxima página de conversas mais antigas que `antesDe` (last_at). */
-export async function listThreadsAntigas(antesDe: string, n = PAGINA_ANTIGAS): Promise<WaThread[]> {
-  const { data, error } = await supabase
-    .from("qs_wa_threads")
-    .select(THREAD_COLS)
-    .lt("last_at", antesDe)
-    .order("last_at", { ascending: false, nullsFirst: false })
-    .order("lead_id")
-    .limit(n);
-  if (error) { console.warn("[wa] antigas:", error.message); return []; }
-  return mapearThreads(data ?? []);
-}
-
-/** Conversas específicas (as que o tempo real avisou que mudaram, as fixadas). */
+/** Conversas específicas (por lead). */
 export async function listThreadsPorIds(ids: string[]): Promise<WaThread[]> {
   const u = [...new Set(ids)].filter(Boolean);
   if (!u.length) return [];
@@ -445,28 +423,6 @@ export async function listThreadsPorIds(ids: string[]): Promise<WaThread[]> {
   return out;
 }
 
-/** O que mudou desde `desde` — a rede de segurança quando o websocket cai. */
-export function listThreadsMudadas(desde: string): Promise<WaThread[]> {
-  return paginar(`updated_at.gte."${desde}",last_at.gte."${desde}"`, 3000);
-}
-
-/** Busca no BANCO por nome ou telefone — acha conversa de qualquer época. */
-export async function buscarThreads(termo: string, n = 100): Promise<WaThread[]> {
-  const q = termo.trim().replace(/[,()*%]/g, " ").trim();
-  if (q.length < 2) return [];
-  const dig = q.replace(/\D/g, "");
-  const filtros = [`full_name.ilike.*${q}*`, `first_name.ilike.*${q}*`];
-  if (dig.length >= 3) filtros.push(`phone.ilike.*${dig}*`);
-  const { data, error } = await supabase
-    .from("qs_wa_threads")
-    .select("*,lead:qs_leads!inner(id,full_name,first_name,phone,status,owner_id)")
-    .or(filtros.join(","), { referencedTable: "lead" })
-    .order("last_at", { ascending: false, nullsFirst: false })
-    .limit(n);
-  if (error) { console.warn("[wa] busca:", error.message); return []; }
-  return mapearThreads(data ?? []);
-}
-
 /**
  * Total de não lidas do usuário logado (badge do botão flutuante).
  *
@@ -477,6 +433,11 @@ export async function buscarThreads(termo: string, n = 100): Promise<WaThread[]>
  * ampla; o que se estreita é só a cobrança de atenção.
  */
 export async function countUnread(): Promise<number> {
+  // 09/12: a soma sai pronta do banco (0518) — antes eram todas as linhas com
+  // não lida baixadas a cada aviso. Sem a função no banco, cai na leitura antiga.
+  const r = await supabase.rpc("qs_wa_nao_lidas_minhas" as never);
+  if (!r.error && typeof r.data === "number") return r.data;
+
   const { data: sessao } = await supabase.auth.getUser();
   const eu = sessao?.user?.id ?? null;
   if (!eu) return 0;

@@ -181,6 +181,14 @@ window.fetch = (async (entrada: RequestInfo | URL, init?: RequestInit) => {
     return json(IG_MENSAGENS.filter((m) => m.conversa_id === c));
   }
   if (u.pathname.includes("/rest/v1/qs_users")) return json(umSo ? USERS[0] : USERS);
+  // Lista paginada (0518): a página inteira de mentira, sem filtro — só o canal.
+  if (u.pathname.includes("/rest/v1/rpc/qs_conversas_pagina")) {
+    const corpo = JSON.parse(String(init?.body ?? "{}")) as { p_canal?: string };
+    const wa = corpo.p_canal === "instagram" ? [] : THREADS.map((t) => ({ tipo: "wa", t, q: t.last_at }));
+    const ig = corpo.p_canal === "whatsapp" ? [] : IG_CONVERSAS.map((t) => ({ tipo: "ig", t, q: t.ultima_mensagem_em }));
+    const linhas = [...wa, ...ig].sort((a, b) => b.q.localeCompare(a.q)).map(({ tipo, t }) => ({ tipo, t }));
+    return json({ total: linhas.length, esperando: 2, contagens: { meus: linhas.length, closers: 0, todos: linhas.length }, linhas });
+  }
   if (u.pathname.includes("/rest/v1/rpc/")) return json(null);
   return json(umSo ? null : []);
 }) as typeof window.fetch;

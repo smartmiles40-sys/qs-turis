@@ -18,36 +18,39 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
-  listThreadsAtivas, listThreadsAntigas, listThreadsPorIds, listThreadsMudadas, buscarThreads,
-  DIAS_RECENTES, PAGINA_ANTIGAS, listPinnedLeadIds, listUsersLite, togglePin,
-  shortWhen, subscribeToThreads, threadTitle, isCloser, userName,
+  listarConversasPagina, POR_PAGINA_CONVERSAS, listPinnedLeadIds, listUsersLite, togglePin,
+  shortWhen, subscribeToThreads, threadTitle, userName,
   esperandoDesde, humanizarEspera,
   markThreadRead, markThreadUnread, exportarConversaTxt,
-  type WaThread, type UserLite,
+  type WaThread, type UserLite, type AbaConversas, type CanalConversas,
+  type FiltroConversas, type PaginaConversas,
 } from "@/lib/qs/waInbox";
 import { formatPhoneDisplay } from "@/lib/whatsapp";
 import { useQsAuth, coordena } from "@/contexts/QsAuthContext";
 import { WaAvatar, WaLinhaEsqueleto } from "./WaBits";
 import { waPlain } from "./waFormat";
 import WaMenuContexto, { IconeMenu, PATHS, useToqueLongo, type ItemMenu, type PosMenu } from "./WaMenuContexto";
+import WaPaginacao from "./WaPaginacao";
 import { notifyError, notifySuccess } from "@/lib/qs/notify";
 import { igTitulo, igDono, igEsperando, type IgThread } from "../instagram/IgThreadList";
 
-type CanalFiltro = "todos" | "whatsapp" | "instagram";
-/** Uma linha da lista: as conversas de WhatsApp e de Instagram andam juntas (01/12). */
-type Item = { tipo: "wa"; t: WaThread; quando: number } | { tipo: "ig"; t: IgThread; quando: number };
-
-type Aba = "meus" | "closers" | "todos";
+type CanalFiltro = CanalConversas;
+type Aba = AbaConversas;
 
 interface Props {
   selectedLeadId?: string | null;
   onPick: (t: WaThread) => void;
   /** Abrir o card do cliente — vira um item do menu do botão direito. */
   onOpenLead?: (leadId: string) => void;
-  /** Directs do Instagram, misturados na mesma lista (01/12). */
-  igThreads?: IgThread[];
+  /** Directs do Instagram misturados na mesma lista (01/12). Sem isto (o dock
+   *  lateral), a lista é só de WhatsApp e o seletor de canal some. */
+  comInstagram?: boolean;
   igSelecionadaId?: string | null;
   onPickIg?: (t: IgThread) => void;
+  /** A página trouxe a linha do Direct aberto: entrega a versão fresca. */
+  onIgAtualizada?: (t: IgThread) => void;
+  /** Mudou o número = reler a página atual (ex.: respondeu um Direct). */
+  recarregarSinal?: number;
 }
 
 function IconPin({ size = 13, filled = false }: { size?: number; filled?: boolean }) {
@@ -59,7 +62,20 @@ function IconPin({ size = 13, filled = false }: { size?: number; filled?: boolea
   );
 }
 
-export default function WaThreadList({ selectedLeadId, onPick, onOpenLead, igThreads = [], igSelecionadaId = null, onPickIg }: Props) {
+// Aba, filtros e PÁGINA sobrevivem a abrir uma conversa e voltar — no celular
+// e no dock estreito a lista é desmontada quando a conversa abre. Fica na
+// memória da aba do navegador (some no F5) e só vale pro mesmo usuário.
+interface Memoria {
+  userId: string | null;
+  aba: Aba; buscaTxt: string; soNaoRespondidas: boolean;
+  donoFiltro: string; canalFiltro: CanalFiltro; pagina: number;
+}
+let memoria: Memoria | null = null;
+
+export default function WaThreadList({
+  selectedLeadId, onPick, onOpenLead, comInstagram = false, igSelecionadaId = null, onPickIg,
+  onIgAtualizada, recarregarSinal = 0,
+}: Props) {
   const { currentUser } = useQsAuth();
   const ehGestor = coordena(currentUser, "comercial");
   // O closer atende a empresa inteira (0050): pra ele "Meus" nunca teve
@@ -68,109 +84,137 @@ export default function WaThreadList({ selectedLeadId, onPick, onOpenLead, igThr
   const ehCloser = currentUser?.role === "closer";
   const visaoDeEquipe = ehGestor || ehCloser;
 
-  const [threads, setThreads] = useState<WaThread[]>([]);
+  const lembrado = memoria && memoria.userId === (currentUser?.id ?? null) ? memoria : null;
+
   const [users, setUsers] = useState<UserLite[]>([]);
   const [fixadas, setFixadas] = useState<Set<string>>(new Set());
-  const [loading, setLoading] = useState(true);
 
   const [aba, setAba] = useState<Aba>(
     // O closer não tem leads próprios: abrir em "Meus" era abrir vazio.
-    currentUser?.role === "closer" ? "todos" : "meus"
+    lembrado?.aba ?? (currentUser?.role === "closer" ? "todos" : "meus")
   );
-  const [busca, setBusca] = useState("");
-  const [soNaoRespondidas, setSoNaoRespondidas] = useState(false);
-  const [donoFiltro, setDonoFiltro] = useState<string>("todos");   // só gestor
-  const [canalFiltro, setCanalFiltro] = useState<CanalFiltro>("todos");
+  const [buscaTxt, setBuscaTxt] = useState(lembrado?.buscaTxt ?? "");
+  const [busca, setBusca] = useState((lembrado?.buscaTxt ?? "").trim());
+  const [soNaoRespondidas, setSoNaoRespondidas] = useState(lembrado?.soNaoRespondidas ?? false);
+  const [donoFiltro, setDonoFiltro] = useState<string>(lembrado?.donoFiltro ?? "todos");   // só gestor
+  const [canalFiltro, setCanalFiltro] = useState<CanalFiltro>(lembrado?.canalFiltro ?? "todos");
+  const [pagina, setPagina] = useState(lembrado?.pagina ?? 0);
 
-  // ── Carga leve (03/12/2026) ──────────────────────────────────────────────
-  // Antes: as 5 mil conversas inteiras a cada mensagem de qualquer conversa.
-  // Agora: a base (recentes + não lidas + esperando) uma vez; depois só o que
-  // mudou, mesclado por lead_id. Ver listThreadsAtivas em waInbox.ts.
-  const ultimaSync = useRef<number>(0);
-  const [temMaisAntigas, setTemMaisAntigas] = useState(true);
-  const [carregandoAntigas, setCarregandoAntigas] = useState(false);
+  useEffect(() => {
+    memoria = { userId: currentUser?.id ?? null, aba, buscaTxt, soNaoRespondidas, donoFiltro, canalFiltro, pagina };
+  }, [currentUser?.id, aba, buscaTxt, soNaoRespondidas, donoFiltro, canalFiltro, pagina]);
 
-  const mesclar = useCallback((novas: WaThread[], removidos: string[] = []) => {
-    if (!novas.length && !removidos.length) return;
-    setThreads((prev) => {
-      const mapa = new Map(prev.map((t) => [t.lead_id, t]));
-      for (const id of removidos) mapa.delete(id);
-      for (const t of novas) mapa.set(t.lead_id, t);
-      return [...mapa.values()];
-    });
-  }, []);
+  // A busca espera a pessoa parar de digitar (350 ms) e volta pra página 1.
+  useEffect(() => {
+    const q = buscaTxt.trim();
+    if (q === busca) return;
+    const t = window.setTimeout(() => { setBusca(q); setPagina(0); }, 350);
+    return () => window.clearTimeout(t);
+  }, [buscaTxt, busca]);
+
+  // ── Página do banco (09/12/2026) ─────────────────────────────────────────
+  // Antes: milhares de conversas baixadas e filtradas aqui. Agora o banco
+  // (qs_conversas_pagina, 0518) devolve só a página de 50, já filtrada e na
+  // ordem certa entre WhatsApp e Instagram, com o total e as contagens das abas.
+  const filtro = useMemo<FiltroConversas>(() => ({
+    aba,
+    equipe: visaoDeEquipe,
+    dono: visaoDeEquipe && donoFiltro !== "todos" ? donoFiltro : null,
+    soEsperando: soNaoRespondidas,
+    canal: comInstagram ? canalFiltro : "whatsapp",
+    busca,
+  }), [aba, visaoDeEquipe, donoFiltro, soNaoRespondidas, comInstagram, canalFiltro, busca]);
+
+  const [dados, setDados] = useState<PaginaConversas | null>(null);
+  const [erro, setErro] = useState<string | null>(null);
+  const [carregando, setCarregando] = useState(false);
+  const loading = !dados && !erro;
+
+  // O tempo real e o relógio chamam `carregar` sem saber do filtro: ele lê o
+  // filtro e a página da vez por esta ref. A última resposta pedida é a que vale.
+  const atual = useRef({ filtro, pagina });
+  useEffect(() => { atual.current = { filtro, pagina }; }, [filtro, pagina]);
+  const seq = useRef(0);
+  const listaRef = useRef<HTMLDivElement>(null);
 
   const carregar = useCallback(async () => {
-    const inicio = Date.now();
-    const [ts, ps] = await Promise.all([listThreadsAtivas(), listPinnedLeadIds()]);
-    // Fixada antiga também aparece, mesmo fora da janela de dias.
-    const faltam = [...ps].filter((id) => !ts.some((t) => t.lead_id === id));
-    const extras = faltam.length ? await listThreadsPorIds(faltam) : [];
-    setThreads([...ts, ...extras]);
-    setFixadas(ps);
-    ultimaSync.current = inicio;
-    setLoading(false);
+    const meu = ++seq.current;
+    const { filtro: f, pagina: p } = atual.current;
+    setCarregando(true);
+    const r = await listarConversasPagina(f, p);
+    if (meu !== seq.current) return;
+    setCarregando(false);
+    if (!r.dados) { setErro(r.erro); return; }   // a página de antes fica na tela
+    setErro(null);
+    // A lista encolheu (alguém respondeu, filtro novo) e a página sumiu: vai pra última.
+    const ultima = Math.max(0, Math.ceil(r.dados.total / POR_PAGINA_CONVERSAS) - 1);
+    if (p > ultima) { setPagina(ultima); return; }
+    setDados(r.dados);
   }, []);
 
-  // Só o que mudou desde a última conferência (com 1 min de folga).
-  const sincronizar = useCallback(async () => {
-    if (!ultimaSync.current) return;
-    const inicio = Date.now();
-    const desde = new Date(ultimaSync.current - 60_000).toISOString();
-    const mudadas = await listThreadsMudadas(desde);
-    mesclar(mudadas);
-    ultimaSync.current = inicio;
-  }, [mesclar]);
+  // Declarado DEPOIS do efeito que atualiza a ref: os dois rodam na ordem, então
+  // aqui o filtro/página já são os novos.
+  useEffect(() => { void carregar(); }, [filtro, pagina, carregar]);
+  // Página nova começa do topo.
+  useEffect(() => { listaRef.current?.scrollTo({ top: 0 }); }, [pagina, filtro]);
 
-  useEffect(() => { carregar(); }, [carregar]);
-  useEffect(() => subscribeToThreads(async ({ ids, removidos }) => {
-    if (!ids.length) { mesclar([], removidos); return; }
-    mesclar(await listThreadsPorIds(ids), removidos);
-  }), [mesclar]);
-
-  const carregarAntigas = useCallback(async () => {
-    const maisVelha = threads.reduce<string | null>((m, t) => (t.last_at && (!m || t.last_at < m) ? t.last_at : m), null);
-    if (!maisVelha) { setTemMaisAntigas(false); return; }
-    setCarregandoAntigas(true);
-    const r = await listThreadsAntigas(maisVelha);
-    mesclar(r);
-    if (r.length < PAGINA_ANTIGAS) setTemMaisAntigas(false);
-    setCarregandoAntigas(false);
-  }, [threads, mesclar]);
-
-  // Busca no banco: conversa antiga que não está carregada também aparece.
-  const [buscando, setBuscando] = useState(false);
+  // Quem está de fora mandou reler (respondeu um Direct).
+  const sinalVisto = useRef(recarregarSinal);
   useEffect(() => {
-    const q = busca.trim();
-    if (q.length < 2) return;
-    let vivo = true;
-    const t = window.setTimeout(async () => {
-      setBuscando(true);
-      const r = await buscarThreads(q);
-      if (vivo) { mesclar(r); setBuscando(false); }
-    }, 350);
-    return () => { vivo = false; window.clearTimeout(t); };
-  }, [busca, mesclar]);
+    if (sinalVisto.current === recarregarSinal) return;
+    sinalVisto.current = recarregarSinal;
+    void carregar();
+  }, [recarregarSinal, carregar]);
+
+  // Tempo real: qualquer mexida em qs_wa_threads relê SÓ a página atual + as
+  // contagens (uma chamada). O aviso já vem agrupado de 1,5 s; aqui ainda segura
+  // no máximo uma releitura a cada 3 s — o closer vê a empresa inteira e, sem
+  // isso, cada mensagem do time era uma ida ao banco.
+  const ultimoRt = useRef(0);
+  const rtTimer = useRef<number | null>(null);
+  useEffect(() => {
+    const desliga = subscribeToThreads(() => {
+      if (rtTimer.current != null) return;
+      const espera = Math.max(0, ultimoRt.current + 3_000 - Date.now());
+      rtTimer.current = window.setTimeout(() => {
+        rtTimer.current = null;
+        ultimoRt.current = Date.now();
+        void carregar();
+      }, espera);
+    });
+    return () => {
+      desliga();
+      if (rtTimer.current != null) { window.clearTimeout(rtTimer.current); rtTimer.current = null; }
+    };
+  }, [carregar]);
 
   // Rede de segurança do tempo real: o websocket cai (notebook dorme, wi-fi
-  // troca, proxy derruba conexão ociosa) e volta SEM reenviar o que perdeu — uma
-  // conversa nova ficaria fora da lista até um F5. Recarrega ao voltar o foco e
-  // a cada 60s com a aba visível. Barato, e é o que faz "sumiu uma conversa"
-  // virar "apareceu um minuto depois".
+  // troca, proxy derruba conexão ociosa) e volta SEM reenviar o que perdeu.
+  // Relê a página atual ao voltar o foco e a cada 30 s com a aba visível — o
+  // Instagram não tem tempo real, então este relógio é também o dele.
   useEffect(() => {
-    const aoVoltar = () => { if (!document.hidden) void sincronizar(); };
+    const aoVoltar = () => { if (!document.hidden) void carregar(); };
     document.addEventListener("visibilitychange", aoVoltar);
     window.addEventListener("focus", aoVoltar);
-    const t = setInterval(aoVoltar, 60_000);
+    const t = setInterval(aoVoltar, 30_000);
     return () => {
       clearInterval(t);
       document.removeEventListener("visibilitychange", aoVoltar);
       window.removeEventListener("focus", aoVoltar);
     };
-  }, [sincronizar]);
+  }, [carregar]);
+
   useEffect(() => {
     listUsersLite().then(setUsers);
+    listPinnedLeadIds().then(setFixadas);
   }, []);
+
+  // O Direct aberto na tela acompanha a página relida (não lidas, janela, prévia).
+  useEffect(() => {
+    if (!igSelecionadaId || !onIgAtualizada || !dados) return;
+    const it = dados.itens.find((i) => i.tipo === "ig" && i.t.id === igSelecionadaId);
+    if (it && it.tipo === "ig") onIgAtualizada(it.t);
+  }, [dados, igSelecionadaId, onIgAtualizada]);
 
   const alternarFixar = useCallback(async (leadId: string) => {
     const novo = await togglePin(leadId);
@@ -180,7 +224,9 @@ export default function WaThreadList({ selectedLeadId, onPick, onOpenLead, igThr
       if (novo) s.add(leadId); else s.delete(leadId);
       return s;
     });
-  }, []);
+    // Fixar muda a ordem (fixadas no topo da página 1): relê.
+    void carregar();
+  }, [carregar]);
 
   // ── Menu do botão direito na conversa ─────────────────────────────────────
   const [menu, setMenu] = useState<{ pos: PosMenu; t: WaThread } | null>(null);
@@ -197,9 +243,13 @@ export default function WaThreadList({ selectedLeadId, onPick, onOpenLead, igThr
     }
     // Otimista: a lista recarrega sozinha pelo realtime, mas o retorno visual
     // imediato é o que faz o clique parecer que funcionou.
-    setThreads((prev) => prev.map((x) =>
-      x.lead_id === t.lead_id ? { ...x, unread: temNaoLida ? 0 : Math.max(1, x.unread || 0) } : x
-    ));
+    setDados((prev) => prev && {
+      ...prev,
+      itens: prev.itens.map((i) =>
+        i.tipo === "wa" && i.t.lead_id === t.lead_id
+          ? { tipo: "wa" as const, t: { ...i.t, unread: temNaoLida ? 0 : Math.max(1, i.t.unread || 0) } }
+          : i),
+    });
     notifySuccess(temNaoLida ? "Conversa marcada como lida." : "Conversa marcada como não lida.");
   }, []);
 
@@ -242,101 +292,12 @@ export default function WaThreadList({ selectedLeadId, onPick, onOpenLead, igThr
     if (alvoToque.current) setMenu({ pos, t: alvoToque.current });
   }, []));
 
-  const lista = useMemo(() => {
-    const q = busca.trim().toLowerCase();
-    const soDigitos = q.replace(/\D/g, "");
-
-    const out = threads.filter((t) => {
-      const dono = t.lead?.owner_id ?? null;
-
-      if (aba === "meus") {
-        // Gestor não tem carteira própria: pra ele a primeira aba é "a equipe",
-        // ou seja, tudo que NÃO está com um closer.
-        if (visaoDeEquipe ? isCloser(users, dono) : dono !== currentUser?.id) return false;
-      } else if (aba === "closers") {
-        if (!isCloser(users, dono)) return false;
-      }
-
-      if (visaoDeEquipe && donoFiltro !== "todos" && dono !== donoFiltro) return false;
-      if (soNaoRespondidas && !esperandoDesde(t)) return false;
-
-      if (q) {
-        const nome = threadTitle(t).toLowerCase();
-        const fone = (t.lead?.phone || "").replace(/\D/g, "");
-        if (!nome.includes(q) && !(soDigitos.length >= 3 && fone.includes(soDigitos))) return false;
-      }
-      return true;
-    });
-
-    // Fixadas no topo; dentro de cada grupo, a mais recente primeiro.
-    return [...out].sort((a, b) => {
-      const fa = fixadas.has(a.lead_id) ? 1 : 0;
-      const fb = fixadas.has(b.lead_id) ? 1 : 0;
-      if (fa !== fb) return fb - fa;
-      return new Date(b.last_at || 0).getTime() - new Date(a.last_at || 0).getTime();
-    });
-  }, [threads, aba, busca, soNaoRespondidas, donoFiltro, fixadas, users, visaoDeEquipe, currentUser?.id]);
-
-  // Instagram: mesmas abas e filtros, com o dono = dono do lead ou dona da conta.
-  const listaIg = useMemo(() => {
-    const q = busca.trim().toLowerCase().replace(/^@/, "");
-    return igThreads.filter((t) => {
-      const dono = igDono(t);
-      if (aba === "meus") {
-        if (visaoDeEquipe ? isCloser(users, dono) : dono !== currentUser?.id) return false;
-      } else if (aba === "closers") {
-        if (!isCloser(users, dono)) return false;
-      }
-      if (visaoDeEquipe && donoFiltro !== "todos" && dono !== donoFiltro) return false;
-      if (soNaoRespondidas && !igEsperando(t)) return false;
-      if (q && ![igTitulo(t), t.username, t.nome].some((x) => (x ?? "").toLowerCase().includes(q))) return false;
-      return true;
-    });
-  }, [igThreads, aba, busca, soNaoRespondidas, donoFiltro, users, visaoDeEquipe, currentUser?.id]);
-
-  // As duas listas viram uma só: fixadas (WhatsApp) no topo, o resto pela
-  // mensagem mais recente — não importa por onde o cliente escreveu.
-  const itens = useMemo<Item[]>(() => {
-    const wa: Item[] = canalFiltro === "instagram" ? [] : lista.map((t) => ({ tipo: "wa", t, quando: new Date(t.last_at || 0).getTime() }));
-    const ig: Item[] = canalFiltro === "whatsapp" ? [] : listaIg.map((t) => ({ tipo: "ig", t, quando: Date.parse(t.ultima_mensagem_em || "") || 0 }));
-    const topo = wa.filter((i) => i.tipo === "wa" && fixadas.has(i.t.lead_id));
-    const resto = [...wa.filter((i) => !(i.tipo === "wa" && fixadas.has(i.t.lead_id))), ...ig].sort((a, b) => b.quando - a.quando);
-    return [...topo, ...resto];
-  }, [lista, listaIg, canalFiltro, fixadas]);
-
-  // Desenha aos poucos: 60 linhas, mais 60 quando o fim aparece na tela.
-  // Milhares de linhas no DOM eram metade do travamento.
-  const [mostrar, setMostrar] = useState(60);
-  useEffect(() => { setMostrar(60); }, [aba, busca, soNaoRespondidas, donoFiltro, canalFiltro]);
-  const fimRef = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    const el = fimRef.current;
-    // Já mostra tudo: nada a observar (senão o fim visível pediria mais sem parar).
-    if (!el || mostrar >= itens.length) return;
-    const io = new IntersectionObserver((es) => {
-      if (es.some((e) => e.isIntersecting)) setMostrar((n) => n + 60);
-    }, { rootMargin: "400px" });
-    io.observe(el);
-    return () => io.disconnect();
-  }, [mostrar, itens.length, loading]);
-  const visiveis = useMemo(() => itens.slice(0, mostrar), [itens, mostrar]);
-
-  const contarAba = useCallback((a: Aba) => {
-    const passa = (dono: string | null) => {
-      if (a === "meus") return visaoDeEquipe ? !isCloser(users, dono) : dono === currentUser?.id;
-      if (a === "closers") return isCloser(users, dono);
-      return true;
-    };
-    const nWa = canalFiltro === "instagram" ? 0 : threads.filter((t) => passa(t.lead?.owner_id ?? null)).length;
-    const nIg = canalFiltro === "whatsapp" ? 0 : igThreads.filter((t) => passa(igDono(t))).length;
-    return nWa + nIg;
-  }, [threads, igThreads, canalFiltro, users, visaoDeEquipe, currentUser?.id]);
-
-  const naoRespondidasWa = useMemo(() => threads.filter((t) => esperandoDesde(t)).length, [threads]);
-  const naoRespondidasIg = useMemo(() => igThreads.filter(igEsperando).length, [igThreads]);
-  const naoRespondidas =
-    (canalFiltro === "instagram" ? 0 : naoRespondidasWa) + (canalFiltro === "whatsapp" ? 0 : naoRespondidasIg);
-  const temFiltro = Boolean(busca) || soNaoRespondidas || donoFiltro !== "todos" || canalFiltro !== "todos";
+  // Tudo abaixo já vem pronto do banco: a página, as contagens das abas (total
+  // de verdade, não só o que está carregado) e quantas esperam resposta.
+  const itens = dados?.itens ?? [];
+  const contarAba = (a: Aba) => dados?.contagens[a] ?? 0;
+  const naoRespondidas = dados?.esperando ?? 0;
+  const temFiltro = Boolean(busca) || soNaoRespondidas || donoFiltro !== "todos" || (comInstagram && canalFiltro !== "todos");
 
   // Linha de um Direct: mesma régua visual da do WhatsApp (avatar, 2 linhas +
   // meta), com o selo do Instagram na foto. Sem alfinete/menu: isso mora no
@@ -409,6 +370,7 @@ export default function WaThreadList({ selectedLeadId, onPick, onOpenLead, igThr
             aria-selected={aba === a.key}
             onClick={() => {
               setAba(a.key);
+              setPagina(0);
               // "Equipe" e "Todos" agora vêm sem teto de 100 — são mais de mil
               // conversas. Abrir com o filtro de quem espera resposta ligado é o
               // que torna isso útil em vez de uma parede de nomes; o botão ao
@@ -437,8 +399,8 @@ export default function WaThreadList({ selectedLeadId, onPick, onOpenLead, igThr
             <circle cx="11" cy="11" r="7" /><path d="m20 20-3.5-3.5" />
           </svg>
           <input
-            value={busca}
-            onChange={(e) => setBusca(e.target.value)}
+            value={buscaTxt}
+            onChange={(e) => setBuscaTxt(e.target.value)}
             placeholder="Buscar nome, telefone ou @"
             aria-label="Buscar conversa"
             className="w-full rounded-lg pl-9 pr-3 py-2 text-[13px] outline-none"
@@ -448,7 +410,7 @@ export default function WaThreadList({ selectedLeadId, onPick, onOpenLead, igThr
 
         <div className="flex items-center gap-2 flex-wrap">
           <button
-            onClick={() => setSoNaoRespondidas((v) => !v)}
+            onClick={() => { setSoNaoRespondidas((v) => !v); setPagina(0); }}
             aria-pressed={soNaoRespondidas}
             title="Só conversas em que o cliente falou por último"
             className="wa-chip px-2.5 py-1 rounded-lg text-[11px] font-semibold"
@@ -460,11 +422,12 @@ export default function WaThreadList({ selectedLeadId, onPick, onOpenLead, igThr
             {naoRespondidas > 0 && <span className="ml-1 tabular-nums">{naoRespondidas}</span>}
           </button>
 
-          {/* Canal: por padrão os dois juntos; dá pra olhar só um. */}
-          <span role="group" aria-label="Canal" className="inline-flex rounded-lg overflow-hidden"
+          {/* Canal: por padrão os dois juntos; dá pra olhar só um. O dock
+              lateral é só WhatsApp: lá o seletor não aparece. */}
+          {comInstagram && <span role="group" aria-label="Canal" className="inline-flex rounded-lg overflow-hidden"
                 style={{ border: "1px solid var(--line)" }}>
             {([["todos", "Todos"], ["whatsapp", "WhatsApp"], ["instagram", "Instagram"]] as const).map(([k, rot]) => (
-              <button key={k} type="button" onClick={() => setCanalFiltro(k)} aria-pressed={canalFiltro === k}
+              <button key={k} type="button" onClick={() => { setCanalFiltro(k); setPagina(0); }} aria-pressed={canalFiltro === k}
                       className="px-2 py-1 text-[11px] font-semibold"
                       style={canalFiltro === k
                         ? { background: k === "instagram" ? "#DD2A7B" : k === "whatsapp" ? "#25D366" : "var(--ink)", color: k === "todos" ? "var(--card)" : "#fff" }
@@ -472,12 +435,12 @@ export default function WaThreadList({ selectedLeadId, onPick, onOpenLead, igThr
                 {rot}
               </button>
             ))}
-          </span>
+          </span>}
 
           {visaoDeEquipe && (
             <select
               value={donoFiltro}
-              onChange={(e) => setDonoFiltro(e.target.value)}
+              onChange={(e) => { setDonoFiltro(e.target.value); setPagina(0); }}
               aria-label="Filtrar por atendente"
               className="ml-auto rounded-lg px-2 py-1 text-[11px] outline-none"
               style={{ border: "1px solid var(--line)", background: "transparent", color: "var(--ink2)" }}
@@ -492,10 +455,18 @@ export default function WaThreadList({ selectedLeadId, onPick, onOpenLead, igThr
       </div>
 
       {/* Lista */}
-      <div className="flex-1 min-h-0 overflow-y-auto" style={{ background: "var(--bg)" }}>
+      <div ref={listaRef} className="flex-1 min-h-0 overflow-y-auto" aria-busy={carregando}
+           style={{ background: "var(--bg)", opacity: carregando && dados ? 0.6 : 1, transition: "opacity .15s" }}>
+        {erro && (
+          <div className="mx-3 mt-3 rounded-lg px-3 py-2 text-[12px] leading-snug"
+               style={{ background: "var(--wa-err-bg)", color: "var(--wa-err-ink)" }}>
+            {erro}{" "}
+            <button onClick={() => void carregar()} className="underline font-semibold">Tentar de novo</button>
+          </div>
+        )}
         {loading ? (
           Array.from({ length: 7 }).map((_, i) => <WaLinhaEsqueleto key={i} />)
-        ) : itens.length === 0 ? (
+        ) : !dados ? null : itens.length === 0 ? (
           <div className="text-center py-12 px-6">
             <p className="text-[14px] font-semibold" style={{ color: "var(--ink2)" }}>
               {temFiltro ? "Nada com esse filtro" : "Nenhuma conversa ainda"}
@@ -509,7 +480,7 @@ export default function WaThreadList({ selectedLeadId, onPick, onOpenLead, igThr
             </p>
             {temFiltro && (
               <button
-                onClick={() => { setBusca(""); setSoNaoRespondidas(false); setDonoFiltro("todos"); setCanalFiltro("todos"); }}
+                onClick={() => { setBuscaTxt(""); setBusca(""); setSoNaoRespondidas(false); setDonoFiltro("todos"); setCanalFiltro("todos"); setPagina(0); }}
                 className="wa-chip mt-3 px-3 py-1.5 rounded-lg text-[12px] font-semibold"
                 style={{ border: "1px solid var(--line)", color: "var(--ink2)" }}
               >
@@ -518,7 +489,7 @@ export default function WaThreadList({ selectedLeadId, onPick, onOpenLead, igThr
             )}
           </div>
         ) : (
-          visiveis.map((it) => {
+          itens.map((it) => {
             if (it.tipo === "ig") return linhaIg(it.t);
             const t = it.t;
             // Com um Direct aberto, nenhuma linha de WhatsApp fica marcada.
@@ -608,17 +579,10 @@ export default function WaThreadList({ selectedLeadId, onPick, onOpenLead, igThr
             );
           })
         )}
-        {!loading && (
-          <div ref={fimRef} className="py-3 px-3 text-center text-[11px]" style={{ color: "var(--ink3)" }}>
-            {mostrar < itens.length ? "Carregando mais…"
-              : buscando ? "Procurando em todas as conversas…"
-              : canalFiltro !== "instagram" && temMaisAntigas ? (
-                <button onClick={() => void carregarAntigas()} disabled={carregandoAntigas}
-                  className="wa-chip px-3 py-1.5 rounded-lg text-[12px] font-semibold disabled:opacity-50"
-                  style={{ border: "1px solid var(--line)", color: "var(--ink2)" }}>
-                  {carregandoAntigas ? "Carregando…" : `Ver conversas mais antigas (sem movimento há ${DIAS_RECENTES}+ dias)`}
-                </button>
-              ) : "Fim da lista"}
+        {dados && (
+          <div className="py-3 px-3">
+            <WaPaginacao pagina={pagina} total={dados.total} porPagina={POR_PAGINA_CONVERSAS}
+                         carregando={carregando} onIr={setPagina} />
           </div>
         )}
       </div>

@@ -105,6 +105,19 @@ export const COMERCIAL: SetorFluxo = {
       nome: "Atendimento: IA ou SDR",
       etapas: [
         {
+          id: "sdr-conversas", titulo: "Lista de Conversas (WhatsApp + Instagram)", quem: "SDR", tela: "Conversas (SDR e closer) e painel lateral do WhatsApp",
+          oque: "As conversas aparecem em páginas de 50, da mensagem mais recente pra mais antiga, WhatsApp e Instagram juntos. Embaixo: \"1–50 de 812 · Anterior · Página 1 de 17 · Próxima\".",
+          regras: [
+            "Abas (Meus / Da equipe · Com closers · Todos), atendente, \"Esperando resposta\", canal e busca valem na lista inteira, não só na página — os números das abas são o total de verdade.",
+            "Trocar aba ou filtro, ou buscar, volta pra página 1. Abrir uma conversa e voltar mantém a página.",
+            "Fixadas ficam no topo da página 1.",
+            "Mensagem nova: a página atual se atualiza sozinha (e de novo a cada 30 s e ao voltar pra aba).",
+            "Painel lateral do WhatsApp: só WhatsApp.",
+          ],
+          proximos: [{ id: "sdr-contato" }],
+          status: "nao-testado", obs: "Precisa da 0518 no banco. Não testado logado (SDR, gestor e closer).", arquivos: ["src/components/sdr/wa/WaThreadList.tsx", "supabase/migrations/0518_sdr_conversas_paginadas.sql"],
+        },
+        {
           id: "sdr-ia", titulo: "IA responde no WhatsApp", quem: "IA", tela: "IA de Atendimento; bolha \"Nome - IA\" na conversa",
           oque: "Quando o cliente escreve no número do SDR, a IA espera 12 s e responde como o SDR, uma pergunta por vez, pra preencher a ficha SPIN (destino, produto, pessoas, momento, orçamento).",
           regras: ["Só com a chave geral e a do SDR ligadas, dentro do horário: só quando o time não está, seg–sex das 20h às 8h e sáb/dom o dia inteiro (09/12).", "Fica fora se o SDR falou nas últimas 2h.", "Não entra em lead ganho, de outra pessoa ou com reunião.", "Teto de 40 mensagens.", "Sem emoji e sem repetir pergunta."],
