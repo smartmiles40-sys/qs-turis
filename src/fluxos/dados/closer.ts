@@ -29,9 +29,9 @@ export const CLOSER: SetorFluxo = {
         {
           id: "clo-realizada", titulo: "Reunião realizada", quem: "Closer", tela: "janela da reunião › Reunião realizada",
           oque: "O closer confirma valor previsto, o que o cliente quer e se é SAL (qualificado). O cartão anda sozinho e o Bitrix recebe os campos e muda de etapa.",
-          regras: ["Valor e tipo obrigatórios (já vêm preenchidos).", "SAL obrigatório na 1ª reunião.", "Expedição → Em negociação; outro tipo → Em cotação.", "Falhou o envio pro Bitrix: aparece \"Reenviar pro Bitrix\"."],
+          regras: ["Valor e tipo obrigatórios (já vêm preenchidos).", "SAL obrigatório na 1ª reunião.", "Expedição → Em negociação; outro tipo → Em cotação.", "Falhou o envio pro Bitrix: aparece \"Reenviar pro Bitrix\".", "SAL aceito vira evento \"SAL\" na Meta (Stape → API de Conversões) pelo cron /api/meta-sal, de 10 em 10 min; só aceitos dos últimos 7 dias, até 5 tentativas (0512)."],
           proximos: [{ id: "clo-pipeline" }, { id: "clo-nao-sal", quando: "não é SAL" }],
-          status: "no-ar", arquivos: ["src/components/sdr/agenda/DesfechoVenda.tsx", "api/_etapaRealizada.js"],
+          status: "no-ar", arquivos: ["src/components/sdr/agenda/DesfechoVenda.tsx", "api/_etapaRealizada.js", "api/meta-sal.js"],
         },
         {
           id: "clo-no-show", titulo: "Cliente não compareceu", quem: "Closer", tela: "janela da reunião › Não compareceu",

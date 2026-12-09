@@ -1,6 +1,6 @@
 // api/meta-sal.js
 // -----------------------------------------------------------------------------
-// Rota serverless (Vercel): SAL → META (0498, 05/12/2026).
+// Rota serverless (Vercel): SAL → META (0512, 05/12/2026).
 //
 //   GET (Vercel Cron a cada 10 min, Authorization: Bearer CRON_SECRET)
 //
@@ -144,7 +144,7 @@ async function handler(req, res) {
   } catch (e) {
     console.error('[meta-sal]', e?.message);
     if (/sal_meta_|PGRST204|42703/i.test(String(e?.message) + JSON.stringify(e?.details || ''))) {
-      return res.status(503).json({ error: 'Falta aplicar a migration 0498 no banco.' });
+      return res.status(503).json({ error: 'Falta aplicar a migration 0512 no banco.' });
     }
     return res.status(500).json({ error: e?.message });
   }

@@ -1,4 +1,4 @@
--- 0498 — SAL vira evento na Meta (Everton, 05/12/2026)
+-- 0512 — SAL vira evento na Meta (Everton, 05/12/2026)
 --
 -- Quando o especialista aceita o lead na reunião (qs_meetings.sal = 'aceito'),
 -- o QS avisa o servidor de tags (Stape), que repassa o evento "SAL" pra Meta

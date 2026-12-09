@@ -1,4 +1,4 @@
-# SAL → Meta (0498)
+# SAL → Meta (0512)
 
 Quando o especialista aceita o lead na reunião (`qs_meetings.sal = 'aceito'`), o QS avisa a Meta. É o sinal de lead qualificado que faltava: até aqui a Meta só enxergava quem preencheu o formulário.
 
