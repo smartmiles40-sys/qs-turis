@@ -68,7 +68,8 @@ export function montarEvento(meeting) {
   };
   if (email) corpo.email = email;
   if (phone) corpo.phone = phone;
-  const primeiroNome = String(lead.name || '').trim().split(/\s+/)[0];
+  // qs_leads não tem `name`: usa first_name e, sem ele, a 1ª palavra do full_name.
+  const primeiroNome = String(lead.first_name || lead.full_name || '').trim().split(/\s+/)[0];
   if (primeiroNome) corpo.first_name = primeiroNome;
   return corpo;
 }
@@ -102,7 +103,7 @@ async function postar(corpo) {
 export async function enviarPendentes(agora = Date.now()) {
   const desde = new Date(agora - JANELA_DIAS * 86_400_000).toISOString();
   const fila = await rest(
-    'qs_meetings?select=id,lead_id,sal_at,client_email,produto,sal_meta_tentativas,lead:qs_leads(name,email,phone)' +
+    'qs_meetings?select=id,lead_id,sal_at,client_email,produto,sal_meta_tentativas,lead:qs_leads(first_name,full_name,email,phone)' +
     `&sal=eq.aceito&sal_meta_enviado_em=is.null&sal_meta_tentativas=lt.${MAX_TENTATIVAS}` +
     `&sal_at=gte.${encodeURIComponent(desde)}&order=sal_at.asc&limit=${LOTE}`
   );

@@ -17,7 +17,7 @@ test("telefone: nacional ganha 55, o que já tem DDI fica como está", () => {
 test("evento: id único da reunião, hora do aceite e contato do lead", () => {
   const e = montarEvento({
     id: "m1", lead_id: "l1", sal_at: "2026-12-04T15:00:00Z", produto: "expedicao",
-    client_email: "outro@x.com", lead: { name: "Maria da Silva", email: " Maria@X.com ", phone: "11999998888" },
+    client_email: "outro@x.com", lead: { full_name: "Maria da Silva", email: " Maria@X.com ", phone: "11999998888" },
   });
   assert.deepEqual(e, {
     event_name: "SAL", event_id: "sal-m1", event_time: Date.parse("2026-12-04T15:00:00Z") / 1000,
@@ -27,7 +27,7 @@ test("evento: id único da reunião, hora do aceite e contato do lead", () => {
 });
 
 test("evento: sem e-mail no lead usa o da reunião; sem contato nenhum não vai", () => {
-  const e = montarEvento({ id: "m2", lead_id: "l2", sal_at: "2026-12-04T15:00:00Z", client_email: "c@x.com", lead: { name: "", email: null, phone: null } });
+  const e = montarEvento({ id: "m2", lead_id: "l2", sal_at: "2026-12-04T15:00:00Z", client_email: "c@x.com", lead: { full_name: "", email: null, phone: null } });
   assert.equal(e?.email, "c@x.com");
   assert.equal(e?.phone, undefined);
   assert.equal(e?.first_name, undefined);
@@ -39,9 +39,9 @@ test("rodada: envia, pula quem não tem contato e guarda o erro de quem falhou",
   process.env.SUPABASE_SERVICE_ROLE_KEY = "chave";
   process.env.META_SAL_URL = "http://tags.teste/data?event_name=SAL";
   const fila = [
-    { id: "ok", lead_id: "l1", sal_at: "2026-12-04T15:00:00Z", produto: "expedicao", sal_meta_tentativas: 0, lead: { name: "Ana", email: "ana@x.com", phone: "11999990000" } },
-    { id: "semcontato", lead_id: "l2", sal_at: "2026-12-04T16:00:00Z", sal_meta_tentativas: 0, lead: { name: "Zé", email: null, phone: null } },
-    { id: "falha", lead_id: "l3", sal_at: "2026-12-04T17:00:00Z", sal_meta_tentativas: 2, lead: { name: "Bia", email: "bia@x.com", phone: null } },
+    { id: "ok", lead_id: "l1", sal_at: "2026-12-04T15:00:00Z", produto: "expedicao", sal_meta_tentativas: 0, lead: { full_name: "Ana", email: "ana@x.com", phone: "11999990000" } },
+    { id: "semcontato", lead_id: "l2", sal_at: "2026-12-04T16:00:00Z", sal_meta_tentativas: 0, lead: { full_name: "Zé", email: null, phone: null } },
+    { id: "falha", lead_id: "l3", sal_at: "2026-12-04T17:00:00Z", sal_meta_tentativas: 2, lead: { full_name: "Bia", email: "bia@x.com", phone: null } },
   ];
   const consultas: string[] = [];
   const enviados: Array<Record<string, unknown>> = [];
@@ -68,6 +68,7 @@ test("rodada: envia, pula quem não tem contato e guarda o erro de quem falhou",
 
     // A fila só pede SAL aceito, não enviado, com tentativa sobrando, dos últimos 7 dias.
     assert.match(consultas[0], /sal=eq\.aceito/);
+    assert.match(consultas[0], /lead:qs_leads\(first_name,full_name,email,phone\)/);
     assert.match(consultas[0], /sal_meta_enviado_em=is\.null/);
     assert.match(consultas[0], /sal_meta_tentativas=lt\.5/);
     assert.match(consultas[0], /sal_at=gte\.2026-11-28T12:00:00\.000Z/);
