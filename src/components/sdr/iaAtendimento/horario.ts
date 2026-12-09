@@ -36,5 +36,5 @@ export function horarioPorExtenso(h: Horario | null | undefined): string {
   const ord = [1, 2, 3, 4, 5, 6, 0].filter((d) => h.dias.includes(d));
   const dias = ord.length === 7 ? "todos os dias" : ord.join(",") === "1,2,3,4,5" ? "segunda a sexta" : ord.map((d) => DIAS_CURTOS[d]).join(", ");
   if (h.inicio === h.fim) return `${dias}, o dia inteiro`;
-  return `${dias}, das ${h.inicio} às ${h.fim}${(min(h.inicio) ?? 0) > (min(h.fim) ?? 0) ? " (vira a noite)" : ""}`;
+  return `${dias}, das ${h.inicio} às ${h.fim}${(min(h.inicio) ?? 0) > (min(h.fim) ?? 0) ? " (vira a noite)" : ""}${extraInteiros}`;
 }
