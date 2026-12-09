@@ -12,7 +12,8 @@
 import { useEffect, useRef, useState } from "react";
 import { useQsAuth } from "@/contexts/QsAuthContext";
 import { ATRIBUTO_FORA_DO_PRINT, tirarPrint } from "./captura";
-import { criarReporte } from "./api";
+import { criarReporte, type Prioridade, type TipoReporte } from "./api";
+import { TipoEPrioridade } from "./TipoEPrioridade";
 import { abrirReportesTi } from "./entrada";
 import "./reporteTi.css";
 
@@ -30,7 +31,7 @@ function querMenuNormal(e: MouseEvent): boolean {
 /** Em qual área a pessoa está (vai junto no reporte). */
 function areaAtual(areaLogada: string | null): string {
   const h = window.location.hash.replace(/^#\/?/, "").split(/[/?]/)[0];
-  const porHash: Record<string, string> = { closer: "Closer", gestao: "Gestão", kanban: "Kanban", fluxos: "Fluxos do QS", rel: "Relacionamento", fin: "Financeiro", ops: "Operações", mkt: "Marketing", ti: "Reportes ao TI" };
+  const porHash: Record<string, string> = { closer: "Closer", gestao: "Gestão", kanban: "Kanban", fluxos: "Fluxos do QS", rel: "Relacionamento", fin: "Financeiro", ops: "Operações", mkt: "Marketing", ti: "Pipeline de Tecnologia" };
   const porArea: Record<string, string> = { comercial: "Comercial", relacionamento: "Relacionamento", financeiro: "Financeiro", operacional: "Operações", marketing: "Marketing" };
   return porHash[h] ?? porArea[areaLogada ?? ""] ?? "QS";
 }
@@ -95,7 +96,7 @@ export default function BotaoDireitoReporteTi() {
           <span className="rti-ico" aria-hidden>⚠</span> Reportar para o TI
         </button>
         <button role="menuitem" onClick={() => { setSt({ fase: "fechado" }); abrirReportesTi(); }}>
-          <span className="rti-ico" aria-hidden>☰</span> Meus reportes
+          <span className="rti-ico" aria-hidden>☰</span> Pipeline de Tecnologia
         </button>
         <span className="rti-dica">Shift + botão direito: menu normal</span>
       </div>
@@ -117,9 +118,9 @@ export default function BotaoDireitoReporteTi() {
         <div className="rti-janela rti-ok" role="dialog" aria-label="Reporte enviado">
           <div className="rti-ok-ico" aria-hidden>✓</div>
           <h2>Reporte enviado pro TI</h2>
-          <p>Virou uma tarefa. Você recebe um aviso no sino quando for corrigido.{st.semPrint ? " (O print não foi junto — se precisar, descreva bem na observação.)" : ""}</p>
+          <p>Entrou na Pipeline de Tecnologia. O sino avisa quando estiver pronto pra você testar.{st.semPrint ? " (O print não foi junto — se precisar, descreva bem na observação.)" : ""}</p>
           <div className="rti-botoes">
-            <button className="rti-sec" onClick={() => { setSt({ fase: "fechado" }); abrirReportesTi(); }}>Ver meus reportes</button>
+            <button className="rti-sec" onClick={() => { setSt({ fase: "fechado" }); abrirReportesTi(); }}>Ver na pipeline</button>
             <button className="rti-pri" onClick={() => setSt({ fase: "fechado" })} autoFocus>Fechar</button>
           </div>
         </div>
@@ -134,6 +135,8 @@ function Formulario({ st, userId, onFechar, onEnviado }: {
   const [titulo, setTitulo] = useState("");
   const [obs, setObs] = useState("");
   const [comPrint, setComPrint] = useState(!!st.print);
+  const [tipo, setTipo] = useState<TipoReporte>("erro");
+  const [prioridade, setPrioridade] = useState<Prioridade>("normal");
   const [enviando, setEnviando] = useState(false);
   const [erro, setErro] = useState<string | null>(null);
   const ok = titulo.trim().length >= 3 && !enviando;
@@ -148,7 +151,7 @@ function Formulario({ st, userId, onFechar, onEnviado }: {
     if (!ok) return;
     setEnviando(true); setErro(null);
     try {
-      const r = await criarReporte(userId, { titulo, observacao: obs, print: comPrint ? st.print : null, area: st.area, url: st.url });
+      const r = await criarReporte(userId, { titulo, observacao: obs, print: comPrint ? st.print : null, area: st.area, url: st.url, tipo, prioridade });
       onEnviado(comPrint && r.semPrint);
     } catch (e) {
       setErro(e instanceof Error ? e.message : "Não deu pra enviar.");
@@ -177,6 +180,7 @@ function Formulario({ st, userId, onFechar, onEnviado }: {
         </label>
       )}
 
+      <TipoEPrioridade tipo={tipo} setTipo={setTipo} prioridade={prioridade} setPrioridade={setPrioridade} />
       <label className="rti-campo">
         <span>Nome da tarefa *</span>
         <input value={titulo} onChange={(e) => setTitulo(e.target.value)} maxLength={200} autoFocus

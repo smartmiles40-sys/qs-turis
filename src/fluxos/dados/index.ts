@@ -25,6 +25,7 @@ export const VISAO_GERAL: { setor: string; titulo: string; texto: string }[] = [
 ];
 
 export const MUDANCAS: Mudanca[] = [
+  { data: "09/12/2026", setor: "apoio", texto: "Reportes ao TI viram a Pipeline de Tecnologia (#ti): quadro Novo → Na fila → Em andamento → Em teste → Concluído/Descartado, tipo (erro/alteração/ideia), prioridade, responsável, + Nova solicitação sem print e quem pediu confere o teste (0514)." },
   { data: "09/12/2026", setor: "apoio", texto: "Novo: botão direito → Reportar para o TI em todas as áreas (print + nome + observação) e a lista Reportes ao TI (#ti) com Em correção / Corrigido / Não é erro." },
   { data: "09/12/2026", setor: "closer", texto: "Reunião realizada: SAL aceito vira evento \"SAL\" na Meta (API de Conversões) pelo cron /api/meta-sal (0512)." },
   { data: "09/12/2026", setor: "comercial", texto: "IA de atendimento passa a cobrir só quando o time não está: seg–sex das 20h às 8h e sábado/domingo o dia inteiro. Nova opção \"Dia inteiro (24 h) em\" na tela de horário." },

@@ -43,7 +43,7 @@ export const ICONE_FLUXOS = (
 export const GRUPO_FLUXOS = { label: "Como funciona", items: [
   { id: ITEM_FLUXOS, label: "Fluxos do QS", icon: ICONE_FLUXOS },
   // Reportes ao TI (09/12/2026): o que foi reportado pelo botão direito e a situação.
-  { id: ITEM_REPORTES_TI, label: "Reportes ao TI", icon: ICONE_REPORTES_TI },
+  { id: ITEM_REPORTES_TI, label: "Pipeline de Tecnologia", icon: ICONE_REPORTES_TI },
 ] };
 
 /** Os itens do grupo "Como funciona": devolve true se tratou o clique. */
