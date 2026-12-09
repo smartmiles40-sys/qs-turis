@@ -185,7 +185,7 @@ export const MKT: SetorFluxo = {
         {
           id: "mkt-automacoes", titulo: "Fluxos automáticos", quem: "Sistema", tela: "Marketing › WhatsApp › Automações",
           oque: "Fluxos no número do Marketing: palavra-chave, boas-vindas, perguntas, esperas e \"pediu humano\".",
-          regras: ["Responder pelo celular pausa o robô.", "Resposta ao Marketing nunca vira lead do SDR."],
+          regras: ["Responder pelo celular pausa o robô.", "Resposta ao Marketing nunca vira lead do SDR.", "A aba Conversas mostra 50 por página (‹ Anterior · Próxima ›); busca e filtros valem para todas as conversas, não só a página aberta."],
           proximos: [{ id: "mkt-disparo" }],
           status: "desligado", obs: "Não há número do Marketing cadastrado.", arquivos: ["api/_mktMotor.js"],
         },
@@ -198,6 +198,7 @@ export const MKT: SetorFluxo = {
         {
           id: "mkt-instagram", titulo: "Automações do Instagram", quem: "Sistema", tela: "Marketing › Instagram",
           oque: "Respostas automáticas a comentário, DM, menção e story do @ da agência.",
+          regras: ["A aba DMs mostra 50 conversas por página (‹ Anterior · Próxima ›), com busca por @ ou nome."],
           proximos: [{ id: "mkt-automacoes" }],
           status: "desligado", obs: "Nenhuma conta conectada; faltam MKT_IG_APP_ID/SECRET/VERIFY_TOKEN.", arquivos: ["api/_mktInstagram.js"],
         },
