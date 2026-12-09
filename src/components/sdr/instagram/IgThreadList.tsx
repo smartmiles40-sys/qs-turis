@@ -51,6 +51,23 @@ export async function listarIgThreads(): Promise<IgThread[]> {
   return ((data ?? []) as unknown as IgThread[]).filter((t) => t.lead_id || t.mkt_ig_contas?.dono_id);
 }
 
+const IG_COLS = "id,lead_id,username,nome,nao_lidas,ultima_previa,ultima_entrada_em,ultima_mensagem_em,qs_leads(full_name,owner_id,instagram,status),mkt_ig_contas(dono_id,username)";
+
+/** Uma conversa só (a aberta na tela) — pra não recarregar a lista inteira (09/12). */
+export async function buscarIgPorId(id: string): Promise<IgThread | null> {
+  const { data, error } = await supabase.from("mkt_ig_conversas" as never).select(IG_COLS).eq("id", id).limit(1);
+  if (error) { console.warn("[ig] conversa:", error.message); return null; }
+  return ((data ?? []) as unknown as IgThread[])[0] ?? null;
+}
+
+/** O Direct mais recente deste lead (botão "Direct" na conversa de WhatsApp). */
+export async function buscarIgDoLead(leadId: string): Promise<IgThread | null> {
+  const { data, error } = await supabase.from("mkt_ig_conversas" as never).select(IG_COLS).eq("lead_id", leadId)
+    .order("ultima_mensagem_em", { ascending: false, nullsFirst: false }).limit(1);
+  if (error) { console.warn("[ig] do lead:", error.message); return null; }
+  return ((data ?? []) as unknown as IgThread[])[0] ?? null;
+}
+
 export default function IgThreadList({ threads, carregando, selecionada, onPick }: {
   threads: IgThread[];
   carregando: boolean;
