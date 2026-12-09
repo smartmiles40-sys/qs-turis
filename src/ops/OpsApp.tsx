@@ -124,11 +124,13 @@ export default function OpsApp() {
       { id: "fornecedores", rotulo: "Fornecedores" },
       ...(podeGerirTime(currentUser, "operacional") ? [{ id: "equipe", rotulo: "Time" }] : []),
       { id: "exp-config", rotulo: "Acesso às Expedições" },
+      // 09/12 (Bruno): log de acesso ao Portal do Viajante voltou pro menu.
+      { id: "acessos-amigo", rotulo: "Acessos ao portal" },
     ] },
   ];
   const ativo = DA_CENTRAL.has(rota.tela) ? "expedicoes"
     : ehAbaVendas(rota.tela) || rota.tela === "vendas-novas" ? "vendas-novas"
-    : rota.tela === "ficha" || rota.tela === "passageiros" || rota.tela === "clientes" || rota.tela === "acessos-amigo" || rota.tela === "arrumar" ? "fichas"
+    : rota.tela === "ficha" || rota.tela === "passageiros" || rota.tela === "clientes" || rota.tela === "arrumar" ? "fichas"
     : rota.tela === "viagem" || rota.tela === "prioridades" ? "pacotes"
     : rota.tela;
   const onIr = (t: string) => ir({ tela: (t === "vendas-novas" ? abaInicialVendas(contVendas) : t) as Tela });

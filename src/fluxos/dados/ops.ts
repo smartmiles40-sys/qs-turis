@@ -152,7 +152,7 @@ export const OPS: SetorFluxo = {
           status: "parcial", obs: "Não testado logado; o \"app novo\" ainda não existe (só a API).", arquivos: ["src/expedicoes/detalhe/abas/AbaApp.tsx"],
         },
         {
-          id: "ops-acesso-portal-link", titulo: "Mandar o link de acesso", quem: "Operações", tela: "Vendas novas / Acessos ao ExpedAmigo / perfil (botão WhatsApp)",
+          id: "ops-acesso-portal-link", titulo: "Mandar o link de acesso", quem: "Operações", tela: "Vendas novas / Acessos ao portal / perfil (botão WhatsApp)",
           oque: "Um clique gera o link do portal (30 dias), libera o acesso e abre o WhatsApp com a mensagem pronta. O viajante cria a própria senha.",
           regras: ["Nada é enviado sozinho: alguém do Ops clica e manda.", "Sem telefone: copia a mensagem.", "Se EXP_ESPELHO_LIGADO=1 ainda estiver na Vercel, dá erro 423."],
           proximos: [{ id: "ops-sync-portal" }, { id: "ops-viajante-portal" }],
@@ -168,7 +168,13 @@ export const OPS: SetorFluxo = {
           id: "ops-viajante-portal", titulo: "Viajante usa o ExpedAmigo", quem: "Cliente", tela: "sistema-expedicoes.vercel.app/amigo e /lider",
           oque: "O viajante entra com CPF e senha e vê roteiro, voos, vouchers, informações e avisos. O líder vê passageiros, prontidão e documentos.",
           regras: ["Só vê quem está liberado e não cancelado."],
-          proximos: [{ id: "ops-alertas-prazo" }, { id: "ops-em-viagem" }], status: "no-ar", arquivos: ["api/_portalCarga.js"],
+          proximos: [{ id: "ops-alertas-prazo" }, { id: "ops-em-viagem" }, { id: "ops-acessos-portal" }], status: "no-ar", arquivos: ["api/_portalCarga.js"],
+        },
+        {
+          id: "ops-acessos-portal", titulo: "Log de acesso ao portal", quem: "Operações", tela: "Ops › Gestão › Acessos ao portal · Rel › Expedições › Acessos ao portal",
+          oque: "Quem entrou no Portal do Viajante, quando, se abriu a viagem e se baixou PDF/voucher. Dá pra ver cada acesso ou por pessoa (último acesso, quantas entradas, quem foi liberado e nunca entrou), por período e por viagem.",
+          regras: ["Os acessos chegam do portal pela troca automática (a cada 2 min).", "Só CPF, evento e hora: sem IP nem aparelho.", "O login não diz a viagem: no filtro por viagem conta pelo CPF de quem está nela."],
+          status: "nao-testado", obs: "De volta ao menu em 09/12; falta testar logado.", arquivos: ["src/expedicoes/paginas/AcessosAmigo.tsx"],
         },
         {
           id: "ops-app-api", titulo: "API do app novo", quem: "Sistema", tela: "(o app de celular ainda não existe)",

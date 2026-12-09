@@ -78,6 +78,8 @@ export const ITENS_REL: ItemRel[] = [
   // recusar ali) e os avisos na Visão geral. #rel/exp-inscricoes e #rel/exp-avisos
   // continuam abrindo as telas antigas.
   { id: "exp-saude", label: "Saúde · médico", icon: Icon.alerta, grupo: "expedicoes", dica: "Pipeline dos casos de saúde: do alerta no formulário ao liberado pelo médico" },
+  // 09/12 (Bruno): log de quem entrou no Portal do Viajante (o portal mora no sistema antigo; os acessos chegam pela sync).
+  { id: "exp-acessos", label: "Acessos ao portal", icon: Icon.cadeado, grupo: "expedicoes", dica: "Quem entrou no Portal do Viajante, abriu a viagem e baixou arquivos" },
   { id: "clientes", label: "Clientes", icon: Icon.cliente, grupo: "carteira", dica: "Fichas dos clientes e arrumar cadastros" },
   { id: "agenda", label: "Agenda do time", icon: Icon.agenda, grupo: "acompanhamento", dica: "Compromissos de todo o time" },
   { id: "kpis", label: "Desempenho", icon: Icon.kpi, grupo: "acompanhamento", dica: "KPIs e prazo de resposta", so: "kpis" },
