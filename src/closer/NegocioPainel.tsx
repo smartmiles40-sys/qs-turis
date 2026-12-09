@@ -626,9 +626,10 @@ export default function NegocioPainel({ id, onVoltar, links }: { id: string; onV
       {trocandoSdr && (
         <TrocarSdr atual={n.sdr_id ?? null} atualNome={extras?.sdr ?? null} onFechar={() => setTrocandoSdr(false)}
           onTrocar={async (sdrId, nomeNovo, motivo) => {
-            await trocarSdr(n.id, sdrId, motivo);   // erro aparece dentro da janela
+            const avisoBitrix = await trocarSdr(n.id, sdrId, motivo);   // erro aparece dentro da janela
             setTrocandoSdr(false);
-            setAviso({ tom: "ok", t: sdrId ? `SDR do cartão agora é ${nomeNovo}. A comissão segue esse nome.` : "Cartão ficou sem SDR." });
+            const ok = sdrId ? `SDR do cartão agora é ${nomeNovo} (QS e Bitrix). A comissão segue esse nome.` : "Cartão ficou sem SDR (no Bitrix: Não se aplica).";
+            setAviso(avisoBitrix ? { tom: "aviso", t: `${ok.replace(/ \(QS e Bitrix\)| \(no Bitrix: Não se aplica\)/, "")} ${avisoBitrix}` } : { tom: "ok", t: ok });
             await carregar();
           }} />
       )}

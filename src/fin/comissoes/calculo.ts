@@ -389,7 +389,9 @@ export function linhasDoMes(vendas: VendaCard[], regras: Regra[], ajustes: Ajust
       });
     };
 
-    const temSdr = !nomeVazio(v.sdr);
+    // 09/12: card que o closer criou (indicação) vinha com "Fulano - Closer" no campo
+    // SDR e pagava comissão de SDR pro closer. Closer/especialista no campo = sem SDR.
+    const temSdr = !nomeVazio(v.sdr) && !/-\s*(closer|especialista)\s*$/i.test((v.sdr ?? "").trim());
     const temCloser = !nomeVazio(v.responsavel_reuniao) && !vendaDoSdr;
 
     if (temSdr && (vendaNoMes || rrNoMes)) {

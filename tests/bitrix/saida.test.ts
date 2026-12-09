@@ -222,3 +222,14 @@ test("reunião: Produto também casa com os nomes do \"Tipo de venda\" do Bitrix
   assert.equal(R.montarReuniao({ ...base, produto_tipo: "pacote" }, tipoVenda).fields.UF_TV, 69);
   assert.equal(R.montarReuniao({ ...base, produto_tipo: "outros" }, tipoVenda).fields.UF_TV, 78);
 });
+
+// 09/12 (Bruno): closer que agenda cliente de indicação não vira SDR no Bitrix.
+test("montarReuniao: closer não entra em 'Quem fez o agendamento'; SDR entra", () => {
+  const lista = [{ id: 437, value: "Talita Carvalho - Closer" }, { id: 921, value: "Mariana Rodrigues - SDR" }];
+  const cat = { mapa: { sdr_agendou: "UF_SDR", resp_reuniao: "UF_RESP" }, opcoes: { sdr_agendou: lista, resp_reuniao: lista } };
+  const doCloser = R.montarReuniao({ bitrix_id: "1", meeting_id: "m", scheduled_by: "Talita Carvalho", meeting_owner: "Talita Carvalho" }, cat);
+  assert.equal(doCloser.fields.UF_SDR, undefined);
+  assert.equal(doCloser.fields.UF_RESP, 437);
+  const doSdr = R.montarReuniao({ bitrix_id: "1", meeting_id: "m", scheduled_by: "Mariana Rodrigues", meeting_owner: "Talita Carvalho" }, cat);
+  assert.equal(doSdr.fields.UF_SDR, 921);
+});

@@ -64,6 +64,13 @@ export function normalizar(s) {
  *
  * `lista` = [{ id, value }] das opções daquele apelido.
  */
+/** Rótulo da lista do Bitrix termina em "- Closer"/"- Especialista" (não é SDR). */
+export const ROTULO_NAO_SDR = /-\s*(closer|especialista)\s*$/i;
+export function ehOpcaoDeCloser(lista, id) {
+  const o = (lista || []).find((x) => String(x.id) === String(id));
+  return !!o && ROTULO_NAO_SDR.test(String(o.value || ''));
+}
+
 export function acharOpcao(lista, nome) {
   lista = lista || [];
   const alvo = normalizar(nome);
@@ -190,6 +197,12 @@ export function montarReuniao(body, { mapa = {}, opcoes = {} } = {}, { etapaReun
   for (const [alias, nome] of [['sdr_agendou', body.scheduled_by], ['resp_reuniao', body.meeting_owner]]) {
     if (!mapa[alias]) { pulados.push(alias + ' (alias não cadastrado)'); continue; }
     const id = acharOpcao(opcoes[alias], nome);
+    // 09/12 (Bruno): closer que agenda cliente de indicação NÃO é SDR. Antes o nome
+    // dele ia pro "Quem fez o agendamento" ("Talita Carvalho - Closer") e a comissão
+    // pagava SDR pro closer. Agora o campo não é tocado: card novo fica vazio (sem
+    // SDR) e card que já tinha SDR de verdade não perde o nome. Quem corrige é o
+    // "SDR · trocar" do cartão do closer (api/closer.js acao 'sdr-bitrix').
+    if (alias === 'sdr_agendou' && id && ehOpcaoDeCloser(opcoes[alias], id)) continue;
     if (id) fields[mapa[alias]] = id;
     else pulados.push(alias + ' (nome "' + (nome || '—') + '" não bate com nenhuma opção)');
   }

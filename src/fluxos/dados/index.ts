@@ -25,6 +25,7 @@ export const VISAO_GERAL: { setor: string; titulo: string; texto: string }[] = [
 ];
 
 export const MUDANCAS: Mudanca[] = [
+  { data: "09/12/2026", setor: "closer", texto: "Indicação sem SDR: closer que agenda não entra mais como SDR no Bitrix; trocar o SDR do cartão grava no Bitrix; comissão não paga SDR pra closer." },
   { data: "09/12/2026", setor: "ops", texto: "Log de acesso ao Portal do Viajante de volta ao menu (Ops › Gestão e Rel › Expedições): histórico inteiro, período, viagem e visão por pessoa com quem nunca entrou." },
   { data: "09/12/2026", setor: "apoio", texto: "Pipeline de Tecnologia também no Trocar de setor (item Tecnologia), pra todo mundo." },
   { data: "09/12/2026", setor: "closer", texto: "Cartão do closer ganha \"SDR · trocar\": o SDR nasce com quem agendou (nunca o closer) e o closer corrige quando entrou errado; a comissão pelo QS e o resumo da venda usam esse SDR (0515)." },

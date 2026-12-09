@@ -338,6 +338,14 @@ export async function trocarSdr(negocioId: string, sdrId: string | null, motivo:
       : /sdr-invalido/.test(m) ? "Escolha um SDR da lista."
       : /closer_negocio_trocar_sdr/.test(m) ? "Falta aplicar a 0515 no banco." : m);
   }
+  // A comissão hoje sai do Bitrix ("Quem fez o agendamento"): grava lá também.
+  // Devolve um aviso (texto) se o Bitrix não aceitou; o QS já ficou certo.
+  try {
+    const r = await chamarApi<{ ok: boolean; aviso?: string; semCard?: boolean }>("sdr-bitrix", { negocioId });
+    return r.ok ? null : (r.aviso ?? "O Bitrix não foi atualizado.");
+  } catch (e) {
+    return `O QS trocou, mas o Bitrix não: ${(e as Error).message}`;
+  }
 }
 
 /** 0515: SDRs que podem levar o crédito (ativos primeiro; inclui quem já saiu). */

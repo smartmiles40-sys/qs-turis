@@ -110,6 +110,8 @@ import {
 } from './_contratoFamilia.js';
 import { comSentry } from './_sentry.js';
 import { buscarPessoa } from './_buscaPessoa.js';
+import { carregarCatalogo } from './_bitrixSaida.js';
+import { acharOpcao } from './_bitrixSaidaRegras.js';
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 async function quemChama(req) {
@@ -301,6 +303,30 @@ async function importarDoBitrix(u, body) {
   const dono = (await rest(`qs_closer_negocios?select=closer_id,closer:qs_users!qs_closer_negocios_closer_id_fkey(name)&id=eq.${negocioId}&limit=1`).catch(() => []))?.[0];
   const comOutro = Boolean(dono?.closer_id && dono.closer_id !== closerId);
   return { status: 200, body: { ok: true, negocioId, leadId: lead.id, etapa: destino, cliente: lead.full_name, com: dono?.closer?.name || null, comOutro } };
+}
+
+/**
+ * 0515: grava o SDR do cartão no campo "Quem fez o agendamento" (alias sdr_agendou)
+ * do negócio no Bitrix — é de lá que a comissão lê hoje. Sem SDR → "Não se aplica".
+ */
+async function sdrNoBitrix(u, negocioId) {
+  if (!UUID_RE.test(negocioId)) return { status: 400, body: { error: 'Cartão inválido.' } };
+  const n = (await rest(`qs_closer_negocios?select=id,closer_id,sdr_id,lead:qs_leads(bitrix_id)&id=eq.${negocioId}&limit=1`))?.[0];
+  if (!n) return { status: 404, body: { error: 'Cartão não encontrado.' } };
+  if (!podeMexer(u, n)) return { status: 403, body: { error: 'Só o closer do cartão ou a gestão do Comercial.' } };
+  const lead = Array.isArray(n.lead) ? n.lead[0] : n.lead;
+  const dealId = String(lead?.bitrix_id || '').replace(/\D/g, '');
+  if (!dealId) return { status: 200, body: { ok: true, semCard: true } };
+  const sdr = n.sdr_id ? (await rest(`qs_users?select=name&id=eq.${n.sdr_id}&limit=1`))?.[0]?.name || null : null;
+  const { mapa = {}, opcoes = {} } = await carregarCatalogo();
+  const campo = mapa.sdr_agendou;
+  if (!campo) return { status: 200, body: { ok: false, aviso: 'O campo "Quem fez o agendamento" não está no de-para do Bitrix.' } };
+  const nomeNoBitrix = sdr || 'Não se aplica';
+  const opcao = acharOpcao(opcoes.sdr_agendou, nomeNoBitrix);
+  if (!opcao) return { status: 200, body: { ok: false, aviso: `"${nomeNoBitrix}" não existe na lista "Quem fez o agendamento" do Bitrix.` } };
+  await bx('crm.deal.update', { id: Number(dealId), fields: { [campo]: opcao } }, 8_000);
+  await comentarNoNegocio(dealId, `SDR do negócio trocado no QS por ${u.name || 'closer'}: ${sdr || 'sem SDR (Não se aplica)'}.`).catch(() => null);
+  return { status: 200, body: { ok: true, sdr: nomeNoBitrix } };
 }
 
 function safeParse(s) { try { return JSON.parse(s); } catch { return {}; } }
@@ -957,6 +983,12 @@ async function handler(req, res) {
     }
     // 30/11: depois do "Cancelar venda" de qualquer área (Rel/Ops/Fin), o card do
     // closer vai pro Bitrix agora (trava em api/_closerCancelamento.js).
+    // 09/12 (0515): o closer trocou o SDR do cartão → "Quem fez o agendamento" no Bitrix.
+    if (acao === 'sdr-bitrix') {
+      if (!bitrixConfigurado()) return res.status(503).json({ error: 'Falta BITRIX_WEBHOOK_BASE na Vercel.' });
+      const r = await sdrNoBitrix(u, String(body.negocioId || ''));
+      return res.status(r.status).json(r.body);
+    }
     if (acao === 'espelhar-cancelamento') {
       if (!bitrixConfigurado()) return res.status(503).json({ error: 'Falta BITRIX_WEBHOOK_BASE na Vercel.' });
       const r = await espelharCancelamento(String(body.cancelamentoId || ''), u, { rest, ehGestao, espelhar });

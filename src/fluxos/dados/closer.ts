@@ -67,7 +67,7 @@ export const CLOSER: SetorFluxo = {
         {
           id: "clo-perfil", titulo: "Perfil do cliente", quem: "Closer", tela: "Pipeline › cartão aberto (Fechamento · Informações · Histórico)",
           oque: "Tudo do cliente numa tela: Ligar, WhatsApp, Abrir no Bitrix, os 3 passos da venda, contrato, próximo contato, ficha SPIN, conversa, propostas e reuniões.",
-          regras: ["Mudar etapa pelo topo respeita as travas do pipeline.", "Trocar o responsável vai pro Bitrix.", "SDR do cartão: nasce com a SDR que agendou (ou a última SDR que teve o lead), nunca com o closer. O closer dono do cartão (ou o gestor) troca em \"SDR · trocar\" ou deixa \"sem SDR\"; é esse nome que conta na comissão pelo QS e no resumo da venda."],
+          regras: ["Mudar etapa pelo topo respeita as travas do pipeline.", "Trocar o responsável vai pro Bitrix.", "SDR do cartão: nasce com a SDR que agendou (ou a última SDR que teve o lead), nunca com o closer. O closer dono do cartão (ou o gestor) troca em \"SDR · trocar\" ou deixa \"sem SDR\"; é esse nome que conta na comissão e no resumo da venda.", "Cliente de indicação (o closer agendou, não tem SDR): o Bitrix fica sem SDR em \"Quem fez o agendamento\" — o nome do closer não vai mais pra lá. Trocar o SDR grava no Bitrix também (sem SDR = \"Não se aplica\").", "Comissão: closer no campo SDR do Bitrix não ganha comissão de SDR."],
           proximos: [{ id: "clo-info-venda" }, { id: "clo-quem-vai" }, { id: "clo-proposta" }, { id: "clo-pix" }],
           status: "no-ar", obs: "Trocar SDR (0515): ainda não testado logado.", arquivos: ["src/closer/NegocioPainel.tsx"],
         },
