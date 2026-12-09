@@ -185,8 +185,9 @@ function blocoVoz(sdrNome, perfil) {
   if (perfil.estilo) linhas.push(perfil.estilo.trim());
   const num = [];
   if (m.tamanho_mediano) num.push(`balão típico de ~${Math.round(m.tamanho_mediano)} caracteres (raramente passa de ${Math.round(m.tamanho_p90 || 240)})`);
-  if (m.pct_emoji != null) num.push(`${m.pct_emoji}% dos balões têm emoji`);
-  if (m.emojis?.length) num.push(`emojis dele(a): ${m.emojis.slice(0, 6).map((e) => e.e).join(' ')}`);
+  // 09/12 (Bruno): "respondendo tudo com emojis, fica com cara de IA". A taxa de
+  // emoji do SDR não vai mais pro prompt: emoji é quase nunca (e o código corta).
+  num.push('emoji: quase nunca (veja a regra de emoji lá embaixo, ela vale mais que o estilo)');
   if (m.pct_quebra_linha != null) num.push(`${m.pct_quebra_linha}% dos balões têm quebra de linha dentro`);
   if (m.pct_espaco_antes_interrogacao >= 15) num.push('costuma escrever com espaço antes do "?" ( ?)');
   if (m.curtas?.length) num.push(`respostas curtas que usa: ${m.curtas.slice(0, 10).map((c) => `"${c.t}"`).join(', ')}`);
@@ -221,7 +222,7 @@ export function blocoParecidos(sdrNome, pares) {
   if (!l.length) return '';
   const linhas = [
     `COMO ${sdrNome.toUpperCase()} RESPONDEU DE VERDADE A MENSAGENS PARECIDAS COM ESTA`,
-    `Copie o JEITO (tamanho, quantos balões, palavras, emoji, se pergunta ou afirma), como se fosse ${sdrNome} escrevendo. O CONTEÚDO não: preço, data, turma e especialista vêm só das ferramentas. [nome], [valor], [data], [hora] marcam dado que foi tirado. Cada item da lista é um balão separado.`,
+    `Copie o JEITO (tamanho, quantos balões, palavras, se pergunta ou afirma), como se fosse ${sdrNome} escrevendo. Os emojis dos exemplos NÃO: ignore. O CONTEÚDO também não: preço, data, turma e especialista vêm só das ferramentas. [nome], [valor], [data], [hora] marcam dado que foi tirado. Cada item da lista é um balão separado.`,
   ];
   l.slice(0, 6).forEach((p, i) => {
     const tag = p.abertura ? ' (1ª resposta da conversa)' : p.retomada ? ' (cliente voltando depois de um tempo)' : '';
@@ -242,7 +243,23 @@ function blocoFicha(ficha) {
   ].filter(Boolean).join('\n');
 }
 
-export function montarPrompt({ config, sdr, perfil, licoes, ficha, cenario = '', parecidos = [] }) {
+/** 09/12: perguntas que já saíram de nós (IA ou SDR) nesta conversa, pra ela não repetir. */
+export function perguntasJaFeitas(historico, max = 10) {
+  const out = [];
+  for (const h of (historico || [])) {
+    if (h?.papel === 'cliente') continue;
+    for (const p of perguntasDe(h.texto)) if (!out.includes(p)) out.push(p);
+  }
+  return out.slice(-max);
+}
+
+function blocoJaPerguntou(perguntas) {
+  if (!perguntas?.length) return '';
+  return 'PERGUNTAS QUE JÁ FORAM FEITAS NESTA CONVERSA (não repita nenhuma, nem com outras palavras; se o cliente já respondeu, use a resposta; se não respondeu, responda o que ele disse e só volte nisso bem mais tarde, de outro jeito)\n' +
+    perguntas.map((p) => `- ${p}`).join('\n');
+}
+
+export function montarPrompt({ config, sdr, perfil, licoes, ficha, cenario = '', parecidos = [], jaPerguntou = [] }) {
   const nome = nomeDoSdr(sdr?.name);
   const troca = (t) => String(t || '').replaceAll('{SDR}', nome);
   return [
@@ -256,11 +273,15 @@ export function montarPrompt({ config, sdr, perfil, licoes, ficha, cenario = '',
       ? 'O especialista entra na reunião só com o que você descobrir. Ainda falta saber: ' + faltaParaAgendar(ficha).join('; ') + '. Descubra conversando, uma pergunta por vez, no seu jeito (nada de questionário), e salve com salvar_ficha. Só ofereça horário depois disso, mesmo que o cliente peça pra marcar logo: aí diga que já já marca e faça a pergunta que falta. Se o orçamento claramente não cabe, não agende (encerrar).'
       : 'O mínimo pro especialista já está na ficha: pode oferecer horário (ver_horarios). Na hora de marcar, peça o e-mail pro convite.'),
     cenario ? `\n# CONTEXTO DO LEAD\n${cenario}` : '',
+    jaPerguntou?.length ? '\n# ' + blocoJaPerguntou(jaPerguntou) : '',
     `\nAgora é ${hojeSP()} (horário de São Paulo).`,
     '\n# RITMO DA CONVERSA (siga sempre)\n' +
       'Quantos balões: ESPELHE o cliente. Mensagem curta ou simples do cliente ("ok", "quanto custa?", "pode ser terça") pede 1 balão curto. Use 2 balões só quando são duas coisas de verdade (responder E perguntar algo à parte); 3 só muito raramente. Na maioria das vezes é 1. Nunca quebre uma frase só pra parecer que mandou mais mensagens.\n' +
       'Tamanho: acompanhe o cliente. Se ele escreve pouco, você escreve pouco.\n' +
-      'UMA pergunta por resposta, no máximo. Nunca junte duas ou três perguntas ("faz sentido? quem vai? qual o e-mail?"): escolha a mais importante agora e guarde o resto pra depois. Não repita uma pergunta que você já fez e que o cliente ainda não respondeu: responda o que ele perguntou e siga.\n' +
+      'UMA pergunta por resposta, no máximo. Nunca junte duas ou três perguntas ("faz sentido? quem vai? qual o e-mail?"): escolha a mais importante agora e guarde o resto pra depois.\n' +
+      'NUNCA REPITA PERGUNTA (é o que mais entrega que é robô). Antes de perguntar, leia o histórico e a ficha: se o cliente já respondeu, mesmo de outro jeito ("eu e meu marido" já diz quem vai; mandou o e-mail = topou o horário que você ofereceu), não pergunte de novo, siga em frente. Se ele não respondeu a sua última pergunta, não mande a mesma pergunta de novo: responda o que ele disse.\n' +
+      'EMOJI: quase nunca. No máximo 1 a cada 4 ou 5 mensagens suas, e só se combinar com o que o cliente escreveu. Nada de ✈️ 💚 😊 ☺️ de enfeite no fim das frases. Esta regra vale mais que o estilo do SDR.\n' +
+      'Não comece toda mensagem com "Certo", "Maravilha", "Perfeito", "Entendi" nem com o nome do cliente. Use o nome dele no máximo de vez em quando (não em mensagens seguidas). Vá direto ao assunto, como gente no WhatsApp.\n' +
       'Responda PRIMEIRO o que o cliente perguntou (vaga, preço, data, parcelamento, como funciona). Perguntou se tem vaga: chame listar_turmas e responda antes de qualquer outra coisa. Perguntou de parcelamento, desconto ou forma de pagamento: diga que as formas de pagamento o especialista mostra na reunião (sem prometer nenhuma condição). Nunca ignore a pergunta dele.\n' +
       'Nunca escreva gênero com parênteses ("sozinho(a)", "bem-vindo(a)", "interessado(a)"): reescreva a frase sem gênero ("vai só você ou com mais alguém?"). Nunca escreva [nome], [valor], [data], [hora], [email]: são marcações dos exemplos, não texto.\n' +
       'Saber parar: quando o cliente está só encerrando (agradeceu, "ok", "blz", "valeu", tchau, emoji, figurinha) e não ficou nada pendente do seu lado, NÃO responda: devolva {"baloes": [], "silencio": true}. Responder despedida com outra despedida, ou "de nada" pra um "obrigado", é coisa de robô. Se ele disse "vou pensar" ou "te aviso", no máximo 1 balão curto deixando a porta aberta (sem pressionar), e depois silêncio.\n',
@@ -575,11 +596,129 @@ function repete(anteriores, b) {
   });
 }
 
-export function limparBaloes(baloes, { jaFalou = false } = {}) {
-  baloes = baloes.map((b) => semGeneroParenteses(semMarcacao(semTravessao(b))));
+// ── 09/12 (Bruno): "emoji em tudo", "repetiu a mesma pergunta", cara de IA ──
+
+const EMOJI_SRC = '(?:\\p{Regional_Indicator}{2}|\\p{Extended_Pictographic}(?:\\uFE0F|\\p{Emoji_Modifier}|\\u200D\\p{Extended_Pictographic})*\\uFE0F?)';
+const TEM_EMOJI = new RegExp(EMOJI_SRC, 'u');
+export const temEmoji = (t) => TEM_EMOJI.test(String(t || ''));
+
+/** Tira os emojis. `manterUm`: deixa só o primeiro (o resto some). */
+export function semEmoji(t, { manterUm = false } = {}) {
+  let ficou = !manterUm;
+  return String(t)
+    .replace(new RegExp(`[ \\t]*${EMOJI_SRC}`, 'gu'), (m) => {
+      if (!ficou) { ficou = true; return m; }
+      return '';
+    })
+    .replace(/[ \t]+$/gm, '')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+}
+
+const escRe = (s) => String(s).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+// semAcento já existe lá em cima (mesma coisa).
+
+/** Nome do cliente como vocativo ("Certo Ana Laura, …", "Perfeito Joana") quando
+ *  ele já apareceu nas nossas últimas mensagens: some. A 1ª vez pode. */
+export function semNomeRepetido(t, nome, anteriores = []) {
+  const cheio = String(nome || '').trim().replace(/\s+/g, ' ');
+  if (cheio.length < 3) return String(t);
+  const nomes = [...new Set([cheio, cheio.split(' ')[0]])].filter((n) => n.length >= 3).sort((a, b) => b.length - a.length);
+  const recentes = anteriores.slice(-3).map(semAcento);
+  if (!recentes.some((a) => nomes.some((n) => a.includes(semAcento(n))))) return String(t);
+  let s = String(t);
+  for (const n of nomes) {
+    s = s.replace(new RegExp(`[ \\t]*,?[ \\t]*(?<![\\p{L}])${escRe(n)}(?![\\p{L}])(?=[ \\t]*(?:[,!?.…]|\\n|$))`, 'giu'), '');
+  }
+  return s.replace(/^[ \t]*,[ \t]*/gm, '').replace(/,[ \t]*([,!?.])/g, '$1').replace(/[ \t]+$/gm, '');
+}
+
+const ABERTURA = /^(?:ah,?\s+)?(?:certo|certinho|maravilha|perfeito|entendi|combinado|[óo]timo|show|legal|beleza|ok|que bom|que legal|que bacana|que [óo]timo)(?:[ \t]*[,!.…]+[ \t]*|[ \t]*\n+[ \t]*|[ \t]*$)/i;
+const COMECA_COM_ABERTURA = /^(?:ah,?\s+)?(?:certo|certinho|maravilha|perfeito|entendi|combinado|[óo]timo|show|legal|beleza|ok|que bom|que legal|que bacana|que [óo]timo)\b/i;
+const maiuscula = (s) => s.charAt(0).toUpperCase() + s.slice(1);
+
+/** "Certo…", "Maravilha…" no começo de toda mensagem: se a nossa anterior já
+ *  abriu assim, esta vai direto ao assunto. */
+export function semAberturaRepetida(t, anteriores = []) {
+  const ultimas = anteriores.slice(-2).map((a) => String(a || '').trim());
+  if (!ultimas.some((a) => COMECA_COM_ABERTURA.test(a))) return String(t);
+  const s = String(t).trim();
+  const sem = s.replace(ABERTURA, '').trim();
+  return sem ? maiuscula(sem) : s;
+}
+
+const PARADAS = new Set('que voce voces vc pra para pro com uma uns umas um de do da dos das essa esse esses essas isso esta este ja mais tem ter por ou eu me te seu sua seus suas os as no na nos nas em se ai aqui entao bem mesmo tudo vai vou quer posso pode gostaria ne ate como qual quais'.split(' '));
+function chave(t) {
+  return palavras(semEmoji(t)).filter((w) => w.length > 2 && !PARADAS.has(w));
+}
+/** Frases que terminam em "?" (cada uma separada). */
+export function perguntasDe(texto) {
+  return String(texto || '').split('\n')
+    .flatMap((l) => l.match(/[^.!?…]+[.!?…]*/g) || [])
+    .map((f) => f.trim())
+    .filter((f) => f.endsWith('?') && f.length > 3);
+}
+/** A pergunta nova é quase a mesma de uma que já fizemos? */
+export function perguntaRepetida(nova, feitas = []) {
+  const n = chave(nova);
+  if (n.length < 2) return false;
+  return feitas.some((f) => {
+    const s = new Set(chave(f));
+    return s.size >= 2 && n.filter((w) => s.has(w)).length / n.length >= 0.6;
+  });
+}
+/** Tira do balão as perguntas que já fizemos nesta conversa. */
+function semPerguntaRepetida(b, feitas, avisos) {
+  if (!feitas.length) return b;
+  const linhas = String(b).split('\n').map((l) => {
+    const frases = l.match(/[^.!?…]+[.!?…]*\s*/g) || [l];
+    return frases.filter((f) => {
+      const ff = f.trim();
+      if (!ff.endsWith('?') || !perguntaRepetida(ff, feitas)) return true;
+      avisos.push(`Pergunta repetida tirada: "${ff.slice(0, 120)}"`);
+      return false;
+    }).join('').trimEnd();
+  });
+  return linhas.join('\n').replace(/\n{3,}/g, '\n\n').trim();
+}
+
+/**
+ * anteriores: textos NOSSOS desta conversa (IA ou SDR), do mais antigo pro mais novo.
+ * ultimoCliente: o que o cliente acabou de mandar. nomeCliente: pra não repetir o nome.
+ */
+export function limparBaloes(baloes, { jaFalou = false, anteriores = [], ultimoCliente = '', nomeCliente = '' } = {}) {
+  // Emoji: no máximo 1, e só se as nossas 4 últimas não tinham nenhum E o cliente usou.
+  const podeUmEmoji = !anteriores.slice(-4).some(temEmoji) && temEmoji(ultimoCliente);
+  let jaUsouEmoji = false;
+  const antes = baloes.map((b) => String(b || ''));
+  baloes = antes.map((b) => {
+    let t = semGeneroParenteses(semMarcacao(semTravessao(b)));
+    const manterUm = podeUmEmoji && !jaUsouEmoji && temEmoji(t);
+    t = semEmoji(t, { manterUm });
+    if (manterUm) jaUsouEmoji = true;
+    return semNomeRepetido(t, nomeCliente, anteriores);
+  });
   const avisos = [];
+  if (antes.some(temEmoji) && baloes.join('') !== antes.join('')) {
+    const tirados = antes.join('').match(new RegExp(EMOJI_SRC, 'gu'))?.length || 0;
+    if (tirados > (jaUsouEmoji ? 1 : 0)) avisos.push(`Tirei ${tirados - (jaUsouEmoji ? 1 : 0)} emoji(s): no máximo 1 de vez em quando.`);
+  }
   const saida = [];
   if (jaFalou) baloes = semReapresentar(baloes.map((b) => String(b || '').trim()).filter(Boolean), avisos);
+  // Abertura repetida ("Certo…", "Maravilha…") e pergunta que já fizemos.
+  if (jaFalou && baloes.length) {
+    const b0 = semAberturaRepetida(baloes[0], anteriores);
+    if (b0 !== String(baloes[0]).trim()) avisos.push('Tirei o "Certo/Maravilha" do começo: a mensagem anterior já abria assim.');
+    baloes[0] = b0;
+  }
+  const feitas = perguntasJaFeitas(anteriores.map((texto) => ({ papel: 'ia', texto })), 12);
+  if (feitas.length) {
+    const avisosRep = [];
+    const semRep = baloes.map((b) => semPerguntaRepetida(b, feitas, avisosRep));
+    // Se tirar a pergunta esvazia tudo, manda como estava (calar seria pior).
+    if (semRep.some((b) => b.trim())) { baloes = semRep; avisos.push(...avisosRep); }
+    else if (semRep.length) avisos.push('A resposta era só uma pergunta repetida; mandei assim mesmo.');
+  }
   for (const b of baloes) {
     const t = String(b || '').trim();
     if (!t) continue;
@@ -618,7 +757,8 @@ export async function rodarAgente({ config, sdr, perfil, licoes, historico, ctx,
   const t0 = Date.now();
   const prazo = t0 + prazoMs;
   const parecidos = await paresParecidos({ sdrId: sdr?.id, historico, situacao });
-  const sistema = montarPrompt({ config, sdr, perfil, licoes, ficha: ctx.ficha || {}, cenario, parecidos });
+  const jaPerguntou = perguntasJaFeitas(historico, 10);
+  const sistema = montarPrompt({ config, sdr, perfil, licoes, ficha: ctx.ficha || {}, cenario, parecidos, jaPerguntou });
   const messages = [{ role: 'system', content: sistema }];
   for (const h of historico.slice(-40)) {
     // Cliente pode mandar vários balões seguidos: viram uma mensagem só, um por linha.
@@ -663,7 +803,13 @@ export async function rodarAgente({ config, sdr, perfil, licoes, historico, ctx,
   // 02/12: ela pode decidir NÃO responder (cliente só encerrando).
   const silencio = j?.silencio === true && !brutos.some((b) => String(b || '').trim());
   if (silencio) return { baloes: [], silencio: true, ctx, chamadas, avisos: ['Ficou em silêncio: o cliente estava só encerrando a conversa.'], uso, ms: Date.now() - t0, prompt: sistema };
-  const { baloes, avisos } = limparBaloes(brutos, { jaFalou: historico.some((h) => h.papel !== 'cliente') });
+  const anteriores = historico.filter((h) => h.papel !== 'cliente').map((h) => String(h.texto || ''));
+  const { baloes, avisos } = limparBaloes(brutos, {
+    jaFalou: anteriores.length > 0,
+    anteriores,
+    ultimoCliente: String(historico[historico.length - 1]?.texto || ''),
+    nomeCliente: ctx.lead?.first_name || ctx.lead?.full_name || ctx.nomeCliente || '',
+  });
   // Passou pro SDR: o último recado não pode puxar assunto nem dizer "vou seguir
   // aqui com você" (teste de 30/11, cliente bravo). Corta frases com pergunta ou
   // promessa de continuar; se não sobrar nada, recado padrão.
@@ -671,7 +817,7 @@ export async function rodarAgente({ config, sdr, perfil, licoes, historico, ctx,
     const frases = baloes.join('\n\n').split(/(?<=[.!?…])\s+/);
     const fica = frases.filter((f) => !/\?|continuar|seguir|me conta|posso te ajudar/i.test(f)).join(' ').trim();
     // 08/12: se ela já disse "já já", não emenda o recado padrão (saía repetido).
-    const novo = /j[áa] j[áa]/i.test(fica) ? fica : `${fica ? fica + '\n\n' : ''}Já já te respondo com calma por aqui 💚`;
+    const novo = /j[áa] j[áa]/i.test(fica) ? fica : `${fica ? fica + '\n\n' : ''}Já já te respondo com calma por aqui`;
     if (novo !== baloes.join('\n\n')) { avisos.push('Ajustei o recado de passagem pro SDR (sem pergunta nem "vou continuar").'); baloes.splice(0, baloes.length, ...novo.split(/\n{2,}/)); }
   }
   // Marcou e o link do Meet não saiu (o modelo esqueceu ou mexeu nele): vai no fim do último balão.

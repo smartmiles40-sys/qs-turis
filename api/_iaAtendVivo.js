@@ -14,8 +14,9 @@
 //   3. dentro do horário (ia_atend_config.horario, fuso de São Paulo)
 //   4. o cliente não pediu pra parar (0087)
 //   5. a conversa não foi assumida por gente (ia_atend_conversas.estado='humano')
-//   6. conversa nova pra IA: o SDR não falou com o cliente nas últimas 2 horas
-//      e não há reunião marcada pela frente (aí quem cuida é o time)
+//   6. o SDR não falou com o cliente nas últimas 2 horas e não há reunião marcada
+//      pela frente (09/12: sem a antiga regra dos 3 dias; conversa que estava com
+//      gente volta pra IA depois de 2 h de silêncio do SDR — ver podeVoltarPraIa)
 //   7. a mensagem que disparou ainda é a última do cliente (debounce)
 //
 // Cliente vê o nome do SDR em negrito (mesma assinatura do QS, só no 1º balão);
@@ -31,14 +32,25 @@ import { pediuParaParar } from './_waOptout.js';
 import { assinarTexto, signatureEnabled, signatureName, toE164BR } from './_wa.js';
 import { lerConfig, lerSdr, lerPerfil, licoesAprovadas, rodarAgente, nomeDoSdr } from './_iaAtend.js';
 import { dentroDoHorario } from './_iaHorario.js';
-import { ehFeriado } from './_agenda.js';
 
 const q = encodeURIComponent;
 const ESPERA_MS = 12_000;           // cliente costuma mandar 2–3 balões seguidos
 const TRAVA_MS = 150_000;           // ninguém mais responde este lead enquanto isso
 const SDR_RECENTE_MS = 2 * 3600_000;
-const SDR_CONVERSANDO_MS = 3 * 86_400_000; // SDR respondeu o cliente nesses dias = a conversa é dele
 const TETO_MSGS_IA = 40;                    // passou disso numa conversa, volta pro SDR (custo e bom senso)
+
+/**
+ * 09/12: conversa com gente pode voltar pra IA (quando o SDR some por 2 h)?
+ * Não volta: alguém apertou "Assumir", a IA passou de propósito (cliente pediu
+ * pessoa, irritação, pós-venda), encerrou, ou bateu o teto de mensagens.
+ */
+export function podeVoltarPraIa(conversa) {
+  const motivo = String(conversa?.motivo || '');
+  if (/bot[aã]o assumir/i.test(motivo)) return false;
+  if (/^IA passou pro SDR|^IA encerrou|passou de \d+ mensagens/i.test(motivo)) return false;
+  return true;
+}
+const maisRecente = (a, b) => (!a ? b : !b ? a : (new Date(a) > new Date(b) ? a : b));
 export const SUFIXO_IA = ' - IA';
 
 const dormir = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -251,7 +263,8 @@ export async function responderAoVivo({ leadId, sdrId, phoneId, wamid, esperaMs 
   const perfil = await lerPerfil(sdrId);
   if (!perfil?.ligado_no_numero) return parar('sdr-desligado', 'a IA foi desligada no seu número');
   if (!dentroDoHorario(config.horario)) return parar('fora-do-horario', 'o cliente escreveu fora do horário da IA');
-  if (ehFeriado(new Date())) return parar('feriado', 'o cliente escreveu num feriado');
+  // 09/12 (Bruno): "full time de segunda a segunda, mesmo sem ninguém na agência".
+  // Feriado não para mais a IA (a agenda dos closers já não oferece horário em feriado).
 
   // 4: pediu pra parar
   if (await pediuParaParar(leadId)) return { respondeu: false, motivo: 'optout' };
@@ -266,12 +279,27 @@ export async function responderAoVivo({ leadId, sdrId, phoneId, wamid, esperaMs 
   if (wamid && ultimaIn?.source_id && ultimaIn.source_id !== wamid && ultimaIn.source_id !== `WAID:${wamid}`) {
     return { respondeu: false, motivo: 'chegou-outra-depois' };
   }
+  // Pra visto azul e "digitando…" (na rodada refeita o wamid não vem).
+  const wamidAtual = wamid || String(ultimaIn?.source_id || '').replace(/^WAID:/, '') || null;
 
   // 5–6: quem está com a conversa (conferido a CADA mensagem, não só na 1ª)
-  if (conversa?.estado === 'humano') return { respondeu: false, motivo: 'assumida' };
+  // 09/12 (Bruno: "IA responde na hora"): a conversa que estava com gente VOLTA pra
+  // IA quando o SDR está há 2 h sem falar com o cliente — menos quando alguém
+  // apertou "Assumir", a IA passou de propósito (cliente pediu pessoa etc.) ou encerrou.
+  const sdrFalouRecente = msgs.some((m) => ehDoSdr(m) && Date.now() - new Date(m.sent_at).getTime() < SDR_RECENTE_MS);
+  if (conversa?.estado === 'humano') {
+    if (!podeVoltarPraIa(conversa) || sdrFalouRecente) return { respondeu: false, motivo: 'assumida' };
+    if (await naoEhProspeccao(leadId, sdrId)) return { respondeu: false, motivo: 'assumida' };
+    const agoraIso = new Date().toISOString();
+    await rest(`ia_atend_conversas?lead_id=eq.${q(leadId)}&estado=eq.humano`, {
+      method: 'PATCH', prefer: 'return=minimal',
+      body: { estado: 'ia', motivo: 'IA voltou: o SDR estava há 2 h sem responder', devolvida_em: agoraIso, devolvida_por: null, atualizada_em: agoraIso, sdr_id: sdrId },
+    }).catch(() => {});
+    conversa = { ...conversa, estado: 'ia', devolvida_em: agoraIso };
+  }
   // 08/12: o SDR respondeu pelo QS (o eco do celular já marcava; o QS não). Ele assume, calado.
   if (conversa?.estado === 'ia') {
-    const desde = conversa.iniciada_em || conversa.atualizada_em;
+    const desde = maisRecente(conversa.iniciada_em, conversa.devolvida_em) || conversa.atualizada_em;
     if (msgs.some((m) => ehDoSdr(m) && desde && new Date(m.sent_at) > new Date(desde))) {
       await rest(`ia_atend_conversas?lead_id=eq.${q(leadId)}`, {
         method: 'PATCH', prefer: 'return=minimal',
@@ -293,18 +321,10 @@ export async function responderAoVivo({ leadId, sdrId, phoneId, wamid, esperaMs 
     return { respondeu: false, motivo: 'teto' };
   }
   if (!conversa) {
-    const desde = Date.now() - SDR_RECENTE_MS;
-    const sdrFalou = msgs.some((m) => ehDoSdr(m) && new Date(m.sent_at).getTime() > desde);
-    if (sdrFalou) return { respondeu: false, motivo: 'sdr-falou-recente' };
-    // 08/12: o SDR já está CONVERSANDO (respondeu algo que o cliente escreveu, nos
-    // últimos 3 dias) — ex.: ficou de ligar. Modelo de abertura sem resposta não conta.
-    const limite = Date.now() - SDR_CONVERSANDO_MS;
-    let clienteJaFalou = false, sdrConversando = false;
-    for (const m of msgs) {
-      if (m.direction === 'in') clienteJaFalou = true;
-      else if (clienteJaFalou && ehDoSdr(m) && new Date(m.sent_at).getTime() > limite) { sdrConversando = true; break; }
-    }
-    if (sdrConversando) return { respondeu: false, motivo: 'sdr-conversando' };
+    // 09/12 (Bruno: "IA responde na hora"): só fica de fora se o SDR falou com o
+    // cliente nas últimas 2 h. A regra dos 3 dias de 08/12 saiu — ela travava quase
+    // todo lead em andamento (o Hugo responde todo mundo uma vez e a IA nunca entrava).
+    if (sdrFalouRecente) return { respondeu: false, motivo: 'sdr-falou-recente' };
     const criada = await rest('ia_atend_conversas', {
       method: 'POST', prefer: 'resolution=ignore-duplicates,return=representation',
       body: { lead_id: leadId, estado: 'ia', sdr_id: sdrId, motivo: 'IA entrou na conversa' },
@@ -333,14 +353,14 @@ export async function responderAoVivo({ leadId, sdrId, phoneId, wamid, esperaMs 
     // 02/12: cliente só encerrando ("obrigado", "ok", emoji) e nada pendente do
     // nosso lado → não responde (nem gasta o modelo). Só o visto azul.
     if (clienteEncerrando(historico)) {
-      if (wamid) await marcarComoLida({ wamid, phoneId }).catch(() => null);
+      if (wamidAtual) await marcarComoLida({ wamid: wamidAtual, phoneId }).catch(() => null);
       await registrarTurno({ lead_id: leadId, sdr_id: sdrId, cliente: historico[historico.length - 1].texto.slice(0, 2000), baloes: [], enviados: 0, avisos: ['Ficou em silêncio: o cliente só estava encerrando a conversa.'], ms: Date.now() - t0, estado: 'silencio' });
       await soltar(leadId);
       return { respondeu: false, motivo: 'cliente-encerrando' };
     }
 
     // Visto azul + "digitando…" enquanto ela pensa (some sozinho em até 25 s).
-    if (wamid) await mostrarDigitando({ wamid, phoneId }).catch(() => null);
+    if (wamidAtual) await mostrarDigitando({ wamid: wamidAtual, phoneId }).catch(() => null);
 
     ctx = { modo: 'real', lead, ficha: fichaRow?.ficha || {}, estado: 'aberta', desfecho: null, opcoes: trava.opcoes || [] };
     const nomeLead = lead.first_name || lead.full_name || '';
@@ -396,10 +416,10 @@ export async function responderAoVivo({ leadId, sdrId, phoneId, wamid, esperaMs 
     await dormir(pausaAntesDoPrimeiro(r.baloes[0], Date.now() - t0));
     for (const [i, balao] of r.baloes.entries()) {
       if (i > 0) {
-        if (wamid) await mostrarDigitando({ wamid, phoneId }).catch(() => null);
+        if (wamidAtual) await mostrarDigitando({ wamid: wamidAtual, phoneId }).catch(() => null);
         await dormir(pausaEntreBaloes(balao));
         if (await clienteEscreveuDepois(leadId, ultimaIn?.sent_at)) {
-          r.avisos.push(`O cliente escreveu enquanto ela digitava: ${r.baloes.length - i} balão(ões) não foram enviados.`);
+          r.avisos.push(`O cliente escreveu enquanto ela digitava: ${r.baloes.length - i} balão(ões) não foram enviados (ela responde a mensagem nova em seguida).`);
           break;
         }
       }
@@ -437,6 +457,13 @@ export async function responderAoVivo({ leadId, sdrId, phoneId, wamid, esperaMs 
       chamadas: r.chamadas.map((c) => ({ nome: c.nome, args: c.args, resultado: JSON.stringify(c.resultado).slice(0, 800) })),
       avisos: r.avisos, uso: r.uso, ms: Date.now() - t0, estado: ctx.estado,
     });
+    // 09/12: o cliente escreveu enquanto ela mandava (Ana Laura, 08/12: "quero saber
+    // da passagem aérea" ficou sem resposta). A rodada daquela mensagem achou a
+    // conversa trancada e desistiu; então quem estava respondendo responde de novo.
+    if (!saiu && !recusada && tentativa < 3 && await clienteEscreveuDepois(leadId, ultimaIn?.sent_at)) {
+      const seguinte = await responderAoVivo({ leadId, sdrId, phoneId, wamid: null, esperaMs: 4000, tentativa: tentativa + 1 });
+      return { respondeu: enviados > 0 || !!seguinte?.respondeu, enviados: enviados + (seguinte?.enviados || 0), estado: seguinte?.estado || ctx.estado };
+    }
     return { respondeu: enviados > 0, enviados, estado: ctx.estado };
   } catch (e) {
     const erro = String(e?.message || e).slice(0, 500);
