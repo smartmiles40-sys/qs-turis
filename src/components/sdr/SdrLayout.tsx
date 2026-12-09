@@ -1,7 +1,7 @@
 // src/components/sdr/SdrLayout.tsx — QS (Qualificação System)
 import { comercialDividido } from "@/area/CascaDeArea";
 import { ICONE_KANBAN, ITEM_KANBAN, abrirKanban } from "@/kanban/entrada";
-import { GRUPO_FLUXOS, ITEM_FLUXOS, abrirFluxos } from "@/fluxos/entrada";
+import { GRUPO_FLUXOS, abrirItemComoFunciona } from "@/fluxos/entrada";
 import { useState, useRef, useEffect, Component, Suspense, type ReactNode } from "react";
 import { useQsAuth, canAccessNav, telaInicial, ORDEM_EXECUCAO, coordena } from "@/contexts/QsAuthContext";
 import AppShell, { type ShellGroup, type ShellItem } from "@/components/ui/AppShell";
@@ -481,7 +481,7 @@ export default function SdrLayout() {
       setor="comercial"
       groups={grupos}
       active={ativoNoMenu}
-      onNavigate={(id) => (id === ITEM_KANBAN ? abrirKanban(userRole === "closer" ? "closer" : "sdr") : id === ITEM_FLUXOS ? abrirFluxos() : navigate(id as SdrNav))}
+      onNavigate={(id) => (id === ITEM_KANBAN ? abrirKanban(userRole === "closer" ? "closer" : "sdr") : abrirItemComoFunciona(id) ? undefined : navigate(id as SdrNav))}
       notifications={
         <span className="qs-notif-up">
           <NotificationsPanel onGoToTasks={() => setActiveNav("painel")} onOpenLead={openLeadDetail} />

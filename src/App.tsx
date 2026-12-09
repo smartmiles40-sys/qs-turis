@@ -37,6 +37,10 @@ import { ehHashDoKanban } from "@/kanban/entrada";
 // Fluxos do QS (09/12/2026): o mapa de tudo que existe no QS, pra todos os setores. Ver src/fluxos.
 const FluxosApp = lazy(() => import("@/fluxos/FluxosApp"));
 import { ehHashDosFluxos } from "@/fluxos/entrada";
+// Reportar para o TI (09/12/2026): botão direito em qualquer área + lista em #ti. Ver src/reporteTi.
+import BotaoDireitoReporteTi from "@/reporteTi/BotaoDireito";
+import { ehHashDoTi } from "@/reporteTi/entrada";
+const ReportesApp = lazy(() => import("@/reporteTi/ReportesApp"));
 import type { Setor } from "@/components/sdr/types";
 import { rotaDoPortal } from "@/portal/rota";
 
@@ -153,8 +157,9 @@ function AppContent() {
   const [hashGestao, setHashGestao] = useState(ehHashDaGestao);
   const [hashKanban, setHashKanban] = useState(ehHashDoKanban);
   const [hashFluxos, setHashFluxos] = useState(ehHashDosFluxos);
+  const [hashTi, setHashTi] = useState(ehHashDoTi);
   useEffect(() => {
-    const on = () => { setHashCloser(ehHashDoCloser()); setHashGestao(ehHashDaGestao()); setHashKanban(ehHashDoKanban()); setHashFluxos(ehHashDosFluxos()); };
+    const on = () => { setHashCloser(ehHashDoCloser()); setHashGestao(ehHashDaGestao()); setHashKanban(ehHashDoKanban()); setHashFluxos(ehHashDosFluxos()); setHashTi(ehHashDoTi()); };
     window.addEventListener("hashchange", on);
     return () => window.removeEventListener("hashchange", on);
   }, []);
@@ -232,10 +237,17 @@ function AppContent() {
     return <LoginPage />;
   }
 
-  return <AvisosProvider>{areaLogada()}</AvisosProvider>;
+  return <AvisosProvider>{areaLogada()}<BotaoDireitoReporteTi /></AvisosProvider>;
 
   function areaLogada() {
     // Fluxos do QS: todo mundo logado vê (é documentação, sem dado de cliente).
+    if (hashTi) {
+      return (
+        <Suspense fallback={<div className="min-h-screen" style={{ background: "var(--bg)" }} />}>
+          <ReportesApp />
+        </Suspense>
+      );
+    }
     if (hashFluxos) {
       return (
         <Suspense fallback={<div className="min-h-screen" style={{ background: "var(--bg)" }} />}>

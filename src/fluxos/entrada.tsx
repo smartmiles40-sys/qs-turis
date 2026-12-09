@@ -8,6 +8,8 @@
 //            #fluxos/<setor>/<etapa> → etapa aberta (dá pra mandar o link)
 // -----------------------------------------------------------------------------
 
+import { ICONE_REPORTES_TI, ITEM_REPORTES_TI, abrirReportesTi } from "@/reporteTi/entrada";
+
 export const ITEM_FLUXOS = "fluxos";
 
 export const ehHashDosFluxos = () => /^#\/?fluxos(\/|\?|$)/.test(window.location.hash);
@@ -38,4 +40,15 @@ export const ICONE_FLUXOS = (
 );
 
 /** O item pronto pro menu ("Como funciona" → "Fluxos do QS"). */
-export const GRUPO_FLUXOS = { label: "Como funciona", items: [{ id: ITEM_FLUXOS, label: "Fluxos do QS", icon: ICONE_FLUXOS }] };
+export const GRUPO_FLUXOS = { label: "Como funciona", items: [
+  { id: ITEM_FLUXOS, label: "Fluxos do QS", icon: ICONE_FLUXOS },
+  // Reportes ao TI (09/12/2026): o que foi reportado pelo botão direito e a situação.
+  { id: ITEM_REPORTES_TI, label: "Reportes ao TI", icon: ICONE_REPORTES_TI },
+] };
+
+/** Os itens do grupo "Como funciona": devolve true se tratou o clique. */
+export function abrirItemComoFunciona(id: string): boolean {
+  if (id === ITEM_FLUXOS) { abrirFluxos(); return true; }
+  if (id === ITEM_REPORTES_TI) { abrirReportesTi(); return true; }
+  return false;
+}

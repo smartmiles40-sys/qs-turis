@@ -19,7 +19,7 @@ import { useQsAuth } from "@/contexts/QsAuthContext";
 import { abrirAreaCloser, podeAbrirAreaCloser } from "@/closer/lib";
 import { Icon } from "@/components/ui/icons";
 import { ICONE_KANBAN, ITEM_KANBAN, abrirKanban, type OrigemKanban } from "@/kanban/entrada";
-import { GRUPO_FLUXOS, ITEM_FLUXOS, abrirFluxos } from "@/fluxos/entrada";
+import { GRUPO_FLUXOS, abrirItemComoFunciona } from "@/fluxos/entrada";
 
 export interface ItemDoMenu { id: string; rotulo: string; badge?: number; alerta?: boolean; /** Selo "Em breve" etc. */ selo?: string; /** Ícone próprio (Marketing, 0240); sem = pelo id ou o do grupo. */ icone?: ReactNode }
 export interface GrupoDoMenu { id: string; rotulo: string; icone: ReactNode; itens: ItemDoMenu[] }
@@ -119,7 +119,7 @@ export default function CascaDeArea({
   ];
   // Closer usa esta casca com setor "comercial": a volta do Kanban é pro #closer.
   const origemKanban: OrigemKanban = setor === "comercial" ? "closer" : setor === "financeiro" ? "fin" : setor === "operacional" ? "ops" : setor === "marketing" ? "mkt" : "rel";
-  const irOuKanban = (tela: string) => (tela === ITEM_KANBAN ? abrirKanban(origemKanban) : tela === ITEM_FLUXOS ? abrirFluxos() : onIr(tela));
+  const irOuKanban = (tela: string) => (tela === ITEM_KANBAN ? abrirKanban(origemKanban) : abrirItemComoFunciona(tela) ? undefined : onIr(tela));
   return (
     <>
       <style>{css}</style>

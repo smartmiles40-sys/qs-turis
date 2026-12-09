@@ -255,6 +255,20 @@ export const APOIO: SetorFluxo = {
           status: "no-ar", arquivos: ["src/solicitacoes/SolicitacoesPage.tsx"],
         },
         {
+          id: "apo-reportar-ti", titulo: "Reportar para o TI", quem: "Todos", tela: "botão direito em qualquer tela → Reportar para o TI",
+          oque: "O QS tira um print da tela (com um círculo onde a pessoa clicou), a pessoa dá um nome e uma observação e vira uma tarefa pro TI.",
+          regras: ["Vai junto: print, endereço da tela, área, tamanho da tela e navegador.", "A pessoa pode tirar o print antes de enviar.", "Campo de texto, texto selecionado, link e Shift + botão direito continuam com o menu normal do navegador."],
+          proximos: [{ id: "apo-reportes-ti" }],
+          status: "nao-testado", obs: "No ar desde 09/12; falta testar com reporte real.",
+          arquivos: ["src/reporteTi/BotaoDireito.tsx", "src/reporteTi/captura.ts", "supabase/migrations/0513_reportes_ti.sql"],
+        },
+        {
+          id: "apo-reportes-ti", titulo: "TI corrige e responde", quem: "Gestor", tela: "Como funciona › Reportes ao TI (#ti)",
+          oque: "O TI vê todos os reportes com o print e marca Em correção, Corrigido ou Não é erro, com uma resposta. Quem reportou vê os seus e a situação.",
+          regras: ["TI = Master, Everton e Luiz Victor (lista no banco, não todos os admins).", "Reporte novo → aviso no sino do TI.", "Corrigido / Não é erro → aviso no sino de quem reportou, com a resposta."],
+          status: "nao-testado", arquivos: ["src/reporteTi/ReportesApp.tsx"],
+        },
+        {
           id: "apo-avisos", titulo: "Avisos: sino e bip", quem: "Todos", tela: "sino de cada área",
           oque: "Avisos pessoais: pedido novo, comentário, prazo vencendo, reunião em 10 min, esteira do dia, expedição acima das vagas.",
           regras: ["Cada aviso sai uma vez.", "Lidos somem em 30 dias.", "O clique abre a tela certa, trocando de área."],

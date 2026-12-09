@@ -37,7 +37,7 @@ import { Segmented } from "@/components/ui";
 import { hashSemQuery } from "@/lib/hashQuery";
 import { contarDivergenciasAbertas } from "@/clientes/useContagemDivergencias";
 import { ICONE_KANBAN, ITEM_KANBAN, abrirKanban } from "@/kanban/entrada";
-import { GRUPO_FLUXOS, ITEM_FLUXOS, abrirFluxos } from "@/fluxos/entrada";
+import { GRUPO_FLUXOS, abrirItemComoFunciona } from "@/fluxos/entrada";
 
 // Telas carregadas sob demanda (22/10, desempenho): o Rel abre só com o menu e
 // o Início; cada tela baixa o seu pedaço na primeira vez que é aberta (o
@@ -384,7 +384,7 @@ export default function RelApp() {
     : rota.tela === "exp-inscricoes" || rota.tela === "exp-avisos" ? "exp-expedicoes" : rota.tela === "viagem" || rota.tela === "exp-pacotes" ? "viagens" : rota.tela === "prazo" ? "kpis" : rota.tela === "whatsapp" ? "config" : rota.tela;
   // Disparos/Automações/Pesquisas/Recompra abertos acendem "Campanhas" (se não estão soltos no menu).
   const ativoNoMenu = DENTRO_DE_CAMPANHAS.includes(ativo) && !noMenu.has(ativo) && noMenu.has("campanhas") ? "campanhas" : ativo;
-  const navegar = (id: string) => (id === ITEM_KANBAN ? abrirKanban("rel") : id === ITEM_FLUXOS ? abrirFluxos() : ir({ tela: id === OUTROS_ID ? "mais" : id } as Rota));
+  const navegar = (id: string) => (id === ITEM_KANBAN ? abrirKanban("rel") : abrirItemComoFunciona(id) ? undefined : ir({ tela: id === OUTROS_ID ? "mais" : id } as Rota));
   const deFora = itensDeFora(acesso, filtro);
 
   // Abas do Atendimento: Em viagem e Conversas moram na mesma tela; Grupos e Chamados são rotas.
