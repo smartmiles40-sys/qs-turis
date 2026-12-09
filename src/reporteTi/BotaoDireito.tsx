@@ -104,7 +104,8 @@ export default function BotaoDireitoReporteTi() {
 
   if (st.fase === "fotografando") {
     // Nada na tela durante a foto (o aviso só aparece se demorar).
-    return <div className="rti-foto" {...fora}><span>Tirando o print…</span></div>;
+    // (sem aviso na tela: o print nativo fotografa a aba inteira e ele sairia junto)
+    return null;
   }
 
   return (
@@ -168,7 +169,7 @@ function Formulario({ st, userId, onFechar, onEnviado }: {
           <img src={st.previa} alt="Print da tela que vai junto" />
         </div>
       ) : (
-        <p className="rti-semprint">Não deu pra tirar o print desta tela. Descreva bem o que aconteceu.</p>
+        <p className="rti-semprint">Sem print (o Chrome não recebeu o "Permitir", ou a tela é pesada demais pra fotografar sem ele). Descreva bem o que aconteceu.</p>
       )}
       {st.previa && (
         <label className="rti-check">

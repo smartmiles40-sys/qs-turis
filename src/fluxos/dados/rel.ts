@@ -256,8 +256,8 @@ export const APOIO: SetorFluxo = {
         },
         {
           id: "apo-reportar-ti", titulo: "Reportar para o TI", quem: "Todos", tela: "botão direito em qualquer tela → Reportar para o TI",
-          oque: "O QS tira um print da tela (com um círculo onde a pessoa clicou), a pessoa dá um nome e uma observação e vira uma tarefa pro TI.",
-          regras: ["Vai junto: print, endereço da tela, área, tamanho da tela e navegador.", "A pessoa pode tirar o print antes de enviar.", "Campo de texto, texto selecionado, link e Shift + botão direito continuam com o menu normal do navegador."],
+          oque: "O Chrome pergunta \"Permitir\" e tira o print da aba (com um círculo onde a pessoa clicou); a pessoa dá um nome e uma observação e vira uma tarefa pro TI.",
+          regras: ["Vai junto: print, endereço da tela, área, tamanho da tela e navegador.", "Sem o Permitir: tela leve vai com print redesenhado; tela pesada (ex.: Fila de hoje) vai sem print.", "A pessoa pode tirar o print antes de enviar.", "Campo de texto, texto selecionado, link e Shift + botão direito continuam com o menu normal do navegador."],
           proximos: [{ id: "apo-reportes-ti" }],
           status: "nao-testado", obs: "No ar desde 09/12; falta testar com reporte real.",
           arquivos: ["src/reporteTi/BotaoDireito.tsx", "src/reporteTi/captura.ts", "supabase/migrations/0513_reportes_ti.sql"],
