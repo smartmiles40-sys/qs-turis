@@ -6,11 +6,12 @@
 // confere a janela de 24 h e PAUSA o robô (12 h, ou o que estiver na config).
 // Atualiza a cada 10 s enquanto a aba está visível (sem Realtime — menos egress).
 // -----------------------------------------------------------------------------
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { supabase } from "@/lib/supabase";
 import { notifyError, notifySuccess } from "@/lib/qs/notify";
 import { canalDo, janelaAberta, type Fluxo } from "./tipos";
 import { acao, listarFluxos, listarModelos, type ModeloMkt } from "./api";
+import { POR_PAGINA, Paginacao, faixaDaPagina, limparBusca } from "./Paginacao";
 import { Aviso, Botao, COR, COR_SUAVE, Carregando, Chip, Entrada, MKT_CSS, Modal, Selecao, quando } from "./ui";
 
 interface Conversa {
@@ -45,26 +46,70 @@ export default function ConversasPage() {
   const [erro, setErro] = useState<string | null>(null);
   const [aberta, setAberta] = useState<string | null>(conversaDoLink);
   const [filtro, setFiltro] = useState<"todas" | "humano" | "pausadas" | "nao_lidas">("todas");
+  const [buscaTxt, setBuscaTxt] = useState("");
   const [busca, setBusca] = useState("");
+  // 09/12/2026 (Bruno: "tem que ter página 1 e etc."): a lista vem do banco em
+  // páginas de 50, com busca e filtros aplicados lá — antes baixava 300 a cada 10 s.
+  const [pagina, setPagina] = useState(0);
+  const [total, setTotal] = useState(0);
+  const [temAlguma, setTemAlguma] = useState(true);
+  const [carregando, setCarregando] = useState(false);
+  const [avulsa, setAvulsa] = useState<Conversa | null>(null); // a aberta, quando não está na página (link do aviso)
+  const pedido = useRef(0);
+
+  // A busca espera a pessoa parar de digitar e volta pra página 1.
+  useEffect(() => {
+    const t = window.setTimeout(() => { setBusca(limparBusca(buscaTxt)); setPagina(0); }, 350);
+    return () => window.clearTimeout(t);
+  }, [buscaTxt]);
 
   const carregar = useCallback(async () => {
-    const { data, error } = await supabase.from("mkt_wa_conversas")
-      .select("id,wa_id,nome_perfil,contato_id,ultima_entrada_em,ultima_mensagem_em,ultima_previa,nao_lidas,automacao_pausada_ate,precisa_humano_em,atendente_id,status,mkt_contatos(nome,tags,optout_whatsapp_em)")
-      .order("ultima_mensagem_em", { ascending: false, nullsFirst: false }).limit(300);
-    if (error) { setErro(/does not exist|schema cache/i.test(error.message) ? "As tabelas das automações ainda não existem no banco (migration 0244 não aplicada)." : error.message); setConversas([]); return; }
-    setErro(null); setConversas((data ?? []) as unknown as Conversa[]);
-  }, []);
+    const meu = ++pedido.current;
+    setCarregando(true);
+    try {
+      let q = supabase.from("mkt_wa_conversas")
+        .select("id,wa_id,nome_perfil,contato_id,ultima_entrada_em,ultima_mensagem_em,ultima_previa,nao_lidas,automacao_pausada_ate,precisa_humano_em,atendente_id,status,mkt_contatos(nome,tags,optout_whatsapp_em)", { count: "exact" });
+      if (filtro === "humano") q = q.not("precisa_humano_em", "is", null);
+      if (filtro === "pausadas") q = q.gt("automacao_pausada_ate", new Date().toISOString());
+      if (filtro === "nao_lidas") q = q.gt("nao_lidas", 0);
+      if (busca) {
+        // Nome do contato mora em mkt_contatos: acha os ids primeiro e junta no .or().
+        const { data: cts } = await supabase.from("mkt_contatos").select("id").ilike("nome", `%${busca}%`).limit(200);
+        const digitos = busca.replace(/\D/g, "");
+        const ou = [`nome_perfil.ilike.*${busca}*`];
+        if (digitos) ou.push(`wa_id.ilike.*${digitos}*`);
+        const ids = (cts ?? []).map((c) => (c as { id: string }).id);
+        if (ids.length) ou.push(`contato_id.in.(${ids.join(",")})`);
+        q = q.or(ou.join(","));
+      }
+      const [de, ate] = faixaDaPagina(pagina);
+      const { data, error, count } = await q.order("ultima_mensagem_em", { ascending: false, nullsFirst: false }).order("id").range(de, ate);
+      if (meu !== pedido.current) return;
+      if (error) { setErro(/does not exist|schema cache/i.test(error.message) ? "As tabelas das automações ainda não existem no banco (migration 0244 não aplicada)." : error.message); setConversas([]); setTotal(0); return; }
+      const linhas = (data ?? []) as unknown as Conversa[];
+      const tot = count ?? linhas.length;
+      // A página sumiu (ex.: filtro "Não lidas" esvaziou)? Volta pra última que existe.
+      if (!linhas.length && pagina > 0 && tot > 0) { setPagina(Math.max(0, Math.ceil(tot / POR_PAGINA) - 1)); return; }
+      setErro(null); setConversas(linhas); setTotal(tot);
+      if (filtro === "todas" && !busca) setTemAlguma(tot > 0);
+    } finally { if (meu === pedido.current) setCarregando(false); }
+  }, [filtro, busca, pagina]);
   useEffect(() => { void carregar(); }, [carregar]);
   useVisivel(() => void carregar(), 10_000);
 
-  const lista = useMemo(() => (conversas ?? []).filter((c) => {
-    if (filtro === "humano" && !c.precisa_humano_em) return false;
-    if (filtro === "pausadas" && !pausado(c)) return false;
-    if (filtro === "nao_lidas" && !c.nao_lidas) return false;
-    if (busca) { const b = busca.toLowerCase(); return nomeDe(c).toLowerCase().includes(b) || c.wa_id.includes(b.replace(/\D/g, "") || "#"); }
-    return true;
-  }), [conversas, filtro, busca]);
-  const atual = conversas?.find((c) => c.id === aberta) ?? null;
+  // A conversa aberta pelo link pode não estar nesta página: lê ela sozinha (e acompanha a cada 10 s).
+  const naPagina = conversas?.find((c) => c.id === aberta) ?? null;
+  const lerAvulsa = useCallback(async () => {
+    if (!aberta || naPagina) { setAvulsa(null); return; }
+    const { data } = await supabase.from("mkt_wa_conversas")
+      .select("id,wa_id,nome_perfil,contato_id,ultima_entrada_em,ultima_mensagem_em,ultima_previa,nao_lidas,automacao_pausada_ate,precisa_humano_em,atendente_id,status,mkt_contatos(nome,tags,optout_whatsapp_em)")
+      .eq("id", aberta).maybeSingle();
+    setAvulsa((data as unknown as Conversa) ?? null);
+  }, [aberta, naPagina]);
+  useEffect(() => { if (conversas) void lerAvulsa(); }, [conversas, lerAvulsa]);
+
+  const lista = conversas ?? [];
+  const atual = naPagina ?? (avulsa?.id === aberta ? avulsa : null);
 
   return (
     <div className="mkt-raiz">
@@ -73,15 +118,15 @@ export default function ConversasPage() {
       <div className="flex gap-3" style={{ height: "calc(calc(100vh/var(--qs-zoom,1)) - 230px)", minHeight: 420 }}>
         <aside className={`mkt-card flex flex-col w-full md:w-[340px] shrink-0 ${atual ? "hidden md:flex" : "flex"}`}>
           <div className="p-2 space-y-2 border-b" style={{ borderColor: "var(--line)" }}>
-            <Entrada value={busca} onChange={(e) => setBusca(e.target.value)} placeholder="Buscar nome ou número…" />
+            <Entrada value={buscaTxt} onChange={(e) => setBuscaTxt(e.target.value)} placeholder="Buscar nome ou número…" />
             <div className="flex gap-1 flex-wrap">
               {([["todas", "Todas"], ["humano", "Pediram humano"], ["pausadas", "Robô pausado"], ["nao_lidas", "Não lidas"]] as const).map(([id, r]) => (
-                <button key={id} type="button" onClick={() => setFiltro(id)} className="px-2 py-0.5 rounded-full text-[11.5px] font-semibold" style={filtro === id ? { background: COR_SUAVE, color: COR } : { color: "var(--ink3)" }}>{r}</button>
+                <button key={id} type="button" onClick={() => { setFiltro(id); setPagina(0); }} className="px-2 py-0.5 rounded-full text-[11.5px] font-semibold" style={filtro === id ? { background: COR_SUAVE, color: COR } : { color: "var(--ink3)" }}>{r}</button>
               ))}
             </div>
           </div>
           <div className="flex-1 overflow-y-auto">
-            {!conversas ? <Carregando /> : !lista.length ? <div className="p-4 text-[13px]" style={{ color: "var(--ink3)" }}>{conversas.length ? "Nenhuma conversa com esse filtro." : "Nenhuma conversa ainda."}</div> : lista.map((c) => (
+            {!conversas ? <Carregando /> : !lista.length ? <div className="p-4 text-[13px]" style={{ color: "var(--ink3)" }}>{temAlguma || busca || filtro !== "todas" ? "Nenhuma conversa com esse filtro." : "Nenhuma conversa ainda."}</div> : lista.map((c) => (
               <button key={c.id} type="button" onClick={() => setAberta(c.id)} className="w-full text-left px-3 py-2.5 border-b"
                 style={{ borderColor: "var(--line)", background: c.id === aberta ? COR_SUAVE : undefined }}>
                 <div className="flex items-center gap-1.5">
@@ -97,9 +142,10 @@ export default function ConversasPage() {
               </button>
             ))}
           </div>
+          <Paginacao pagina={pagina} total={total} onIr={setPagina} carregando={carregando} />
         </aside>
-        {atual ? <Conversa c={atual} onVoltar={() => setAberta(null)} onMudou={carregar} />
-          : <div className="mkt-card flex-1 hidden md:flex items-center justify-center text-[13px]" style={{ color: "var(--ink3)" }}>{conversas && !conversas.length && !erro ? "Quando alguém escrever para o número do Marketing, a conversa aparece aqui." : "Escolha uma conversa."}</div>}
+        {atual ? <Conversa c={atual} onVoltar={() => setAberta(null)} onMudou={() => void carregar()} />
+          : <div className="mkt-card flex-1 hidden md:flex items-center justify-center text-[13px]" style={{ color: "var(--ink3)" }}>{conversas && !temAlguma && !erro ? "Quando alguém escrever para o número do Marketing, a conversa aparece aqui." : "Escolha uma conversa."}</div>}
       </div>
     </div>
   );

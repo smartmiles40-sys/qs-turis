@@ -12,7 +12,7 @@
 // o Bruno conectar a conta e ligar na aba Conexão. Passo a passo do painel da
 // Meta em docs/MARKETING-AUTOMACOES.md.
 // -----------------------------------------------------------------------------
-import { lazy, useCallback, useEffect, useState, type ReactNode } from "react";
+import { lazy, useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { supabase } from "@/lib/supabase";
 import { notifyError, notifySuccess } from "@/lib/qs/notify";
 import { PaginaComAbas } from "../Abas";
@@ -21,6 +21,7 @@ import { GATILHOS_IG, ROTULO_GATILHO, canalDo, situacaoToken, validarGrafo, type
 import EditorFluxo from "./EditorFluxo";
 import { CartaoAutomacao, ligarAutomacao } from "./AutomacoesPage";
 import { AreaTexto, Aviso, Botao, COR, COR_SUAVE, COR_TEXTO, Campo, Carregando, Chip, Entrada, MKT_CSS, Modal, quando } from "./ui";
+import { Paginacao, faixaDaPagina, limparBusca } from "./Paginacao";
 import { fluxoDaRegraIg, fraseDoGatilho, fraseInstagram, type GatilhoIg } from "./modelos";
 
 // 09/11/2026: links ig.me + QR (growth tools), mesma tela do WhatsApp com canal="instagram".
@@ -603,8 +604,30 @@ function Dms() {
     try { await acao({ acao: "ig-iniciar", conversaId: aberta.id, fluxoId: fluxoSel }); notifySuccess("Fluxo iniciado."); setAberta({ ...aberta }); }
     catch (e) { notifyError(e instanceof Error ? e.message : "Falhou."); }
   }
-  const carregar = useCallback(() => supabase.from("mkt_ig_conversas").select("id,username,nome,ultima_entrada_em,ultima_mensagem_em,ultima_previa,nao_lidas,automacao_pausada_ate").order("ultima_mensagem_em", { ascending: false, nullsFirst: false }).limit(200)
-    .then(({ data, error }) => { if (error) notifyError(semTabela(error.message)); setConvs(data ?? []); }), []);
+  // 09/12/2026 (Bruno: "tem que ter página 1 e etc."): DMs em páginas de 50 vindas
+  // do banco (antes baixava 200 de uma vez), com busca por @ ou nome.
+  const [buscaTxt, setBuscaTxt] = useState("");
+  const [busca, setBusca] = useState("");
+  const [pagina, setPagina] = useState(0);
+  const [total, setTotal] = useState(0);
+  const [carregando, setCarregando] = useState(false);
+  const pedido = useRef(0);
+  useEffect(() => {
+    const t = window.setTimeout(() => { setBusca(limparBusca(buscaTxt.replace(/^@/, ""))); setPagina(0); }, 350);
+    return () => window.clearTimeout(t);
+  }, [buscaTxt]);
+  const carregar = useCallback(async () => {
+    const meu = ++pedido.current;
+    setCarregando(true);
+    let q = supabase.from("mkt_ig_conversas").select("id,username,nome,ultima_entrada_em,ultima_mensagem_em,ultima_previa,nao_lidas,automacao_pausada_ate", { count: "exact" });
+    if (busca) q = q.or(`username.ilike.*${busca}*,nome.ilike.*${busca}*`);
+    const [de, ate] = faixaDaPagina(pagina);
+    const { data, error, count } = await q.order("ultima_mensagem_em", { ascending: false, nullsFirst: false }).order("id").range(de, ate);
+    if (meu !== pedido.current) return;
+    setCarregando(false);
+    if (error) notifyError(semTabela(error.message));
+    setConvs(data ?? []); setTotal(count ?? (data ?? []).length);
+  }, [busca, pagina]);
   useEffect(() => { void carregar(); }, [carregar]);
   useEffect(() => {
     if (!aberta) return;
@@ -616,17 +639,24 @@ function Dms() {
     catch (e) { notifyError(e instanceof Error ? e.message : "Falhou."); }
   }
   if (!convs) return <Carregando />;
-  if (!convs.length) return <div className="mkt-card p-5 text-center text-[13px]" style={{ color: "var(--ink3)" }}>Nenhuma DM recebida ainda. Elas aparecem aqui quando o Instagram estiver conectado e ligado.</div>;
+  if (!convs.length && !busca && !total && pagina === 0) return <div className="mkt-card p-5 text-center text-[13px]" style={{ color: "var(--ink3)" }}>Nenhuma DM recebida ainda. Elas aparecem aqui quando o Instagram estiver conectado e ligado.</div>;
   const janela = aberta?.ultima_entrada_em && Date.now() - new Date(aberta.ultima_entrada_em).getTime() < 24 * 3_600_000;
   return (
     <div className="flex gap-3" style={{ minHeight: 400 }}>
-      <aside className="mkt-card w-72 shrink-0 overflow-y-auto">
+      <aside className="mkt-card flex w-72 shrink-0 flex-col">
+        <div className="border-b p-2" style={{ borderColor: "var(--line)" }}>
+          <Entrada value={buscaTxt} onChange={(e) => setBuscaTxt(e.target.value)} placeholder="Buscar @ ou nome…" />
+        </div>
+        <div className="flex-1 overflow-y-auto">
+        {!convs.length && <div className="p-4 text-[13px]" style={{ color: "var(--ink3)" }}>Nenhuma conversa com essa busca.</div>}
         {convs.map((c) => (
           <button key={c.id} type="button" onClick={() => setAberta(c)} className="w-full border-b px-3 py-2 text-left text-[13px]" style={{ borderColor: "var(--line)", background: aberta?.id === c.id ? COR_SUAVE : undefined }}>
             <b>@{c.username ?? c.nome ?? "?"}</b> <span className="text-[11px]" style={{ color: "var(--ink3)" }}>{quando(c.ultima_mensagem_em)}</span>
             <div className="truncate text-[12px]" style={{ color: "var(--ink2)" }}>{c.ultima_previa}</div>
           </button>
         ))}
+        </div>
+        <Paginacao pagina={pagina} total={total} onIr={setPagina} carregando={carregando} />
       </aside>
       {aberta ? (
         <section className="mkt-card flex flex-1 flex-col">

@@ -25,6 +25,7 @@ export const VISAO_GERAL: { setor: string; titulo: string; texto: string }[] = [
 ];
 
 export const MUDANCAS: Mudanca[] = [
+  { data: "09/12/2026", setor: "marketing", texto: "Conversas do WhatsApp e DMs do Instagram do Marketing em páginas de 50 (Anterior/Próxima): abre mais rápido; busca e filtros procuram em todas as conversas." },
   { data: "09/12/2026", setor: "ops", texto: "Acessos ao portal em páginas de 50 (Anterior/Próxima): abre na hora em vez de baixar os 8 mil acessos (0516)." },
   { data: "09/12/2026", setor: "closer", texto: "Indicação sem SDR: closer que agenda não entra mais como SDR no Bitrix; trocar o SDR do cartão grava no Bitrix; comissão não paga SDR pra closer." },
   { data: "09/12/2026", setor: "ops", texto: "Log de acesso ao Portal do Viajante de volta ao menu (Ops › Gestão e Rel › Expedições): histórico inteiro, período, viagem e visão por pessoa com quem nunca entrou." },
