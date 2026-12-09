@@ -22,6 +22,7 @@ import { Icon } from "./icons";
 import { Neve } from "@/natal/Neve";
 import { useNatal } from "@/natal/natal";
 import BotaoBaixarBolinha from "@/bolinha/BaixarBolinha";
+import { abrirReportesTi } from "@/reporteTi/entrada";
 import "./ui.css";
 
 export interface ShellItem {
@@ -201,6 +202,15 @@ export default function AppShell({
                 </span>
               </button>
             ))}
+            {/* Pipeline de Tecnologia (09/12/2026): todo mundo; o TI vê tudo, os outros os próprios pedidos. */}
+            <button type="button" role="menuitem" className="qs-pop__item"
+              onClick={() => { setSetorAberto(false); abrirReportesTi(); }}>
+              <span className="qs-dot" style={{ background: "#0091FF" }} aria-hidden />
+              <span style={{ display: "flex", flexDirection: "column", textAlign: "left" }}>
+                <span style={{ fontWeight: 600 }}>Tecnologia</span>
+                <span style={{ fontSize: 12, color: "var(--subtle)", fontWeight: 400 }}>Pipeline de pedidos ao TI</span>
+              </span>
+            </button>
           </div>
         )}
       </div>

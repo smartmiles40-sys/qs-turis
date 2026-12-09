@@ -25,6 +25,7 @@ export const VISAO_GERAL: { setor: string; titulo: string; texto: string }[] = [
 ];
 
 export const MUDANCAS: Mudanca[] = [
+  { data: "09/12/2026", setor: "apoio", texto: "Pipeline de Tecnologia também no Trocar de setor (item Tecnologia), pra todo mundo." },
   { data: "09/12/2026", setor: "closer", texto: "Cartão do closer ganha \"SDR · trocar\": o SDR nasce com quem agendou (nunca o closer) e o closer corrige quando entrou errado; a comissão pelo QS e o resumo da venda usam esse SDR (0515)." },
   { data: "09/12/2026", setor: "apoio", texto: "Reportes ao TI viram a Pipeline de Tecnologia (#ti): quadro Novo → Na fila → Em andamento → Em teste → Concluído/Descartado, tipo (erro/alteração/ideia), prioridade, responsável, + Nova solicitação sem print e quem pediu confere o teste (0514)." },
   { data: "09/12/2026", setor: "apoio", texto: "Novo: botão direito → Reportar para o TI em todas as áreas (print + nome + observação) e a lista Reportes ao TI (#ti) com Em correção / Corrigido / Não é erro." },

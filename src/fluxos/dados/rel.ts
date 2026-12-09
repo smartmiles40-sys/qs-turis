@@ -263,7 +263,7 @@ export const APOIO: SetorFluxo = {
           arquivos: ["src/reporteTi/BotaoDireito.tsx", "src/reporteTi/captura.ts", "supabase/migrations/0513_reportes_ti.sql"],
         },
         {
-          id: "apo-reportes-ti", titulo: "Pipeline de Tecnologia", quem: "Gestor", tela: "Como funciona › Pipeline de Tecnologia (#ti)",
+          id: "apo-reportes-ti", titulo: "Pipeline de Tecnologia", quem: "Gestor", tela: "Trocar de setor › Tecnologia · ou Como funciona › Pipeline de Tecnologia (#ti)",
           oque: "Todo pedido pro TI num quadro: Novo → Na fila → Em andamento → Em teste → Concluído (ou Descartado). O TI arrasta os cartões, define responsável, tipo e prioridade e responde. Em teste, quem pediu confere: Funcionou (vai pra Concluído) ou Ainda com problema (volta pra Em andamento com o porquê).",
           regras: ["TI = Master, Everton e Luiz Victor (lista no banco, não todos os admins); os outros veem só os próprios pedidos.", "Pedido novo → sino do TI; ficou com alguém → sino dessa pessoa.", "Em teste / Concluído / Descartado → sino de quem pediu, com a resposta.", "Voltou do teste → sino do responsável.", "Dentro da coluna: urgente primeiro, depois o mais antigo."],
           status: "nao-testado", obs: "Feito 09/12 (0514); falta testar logado.", arquivos: ["src/reporteTi/ReportesApp.tsx", "supabase/migrations/0514_pipeline_ti.sql"],
