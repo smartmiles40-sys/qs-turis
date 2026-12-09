@@ -1,5 +1,5 @@
 // src/components/sdr/iaAtendimento/horario.ts — espelho de api/_iaHorario.js (mesma regra, pra tela dizer "agora: atendendo").
-export interface Horario { dias: number[]; inicio: string; fim: string }
+export interface Horario { dias: number[]; inicio: string; fim: string; dias_inteiros?: number[] }
 
 export const DIAS_CURTOS = ["Dom", "Seg", "Ter", "Qua", "Qui", "Sex", "Sáb"];
 
@@ -20,7 +20,8 @@ export function dentroDoHorario(h: Horario | null | undefined, d = new Date()): 
   const dias = Array.isArray(h?.dias) ? h!.dias.map(Number) : [];
   const ini = min(h?.inicio ?? "");
   const fim = min(h?.fim ?? "");
-  if (!dias.length || ini == null || fim == null) return false;
+  if (!dias.length && !(h?.dias_inteiros ?? []).length) return false;
+  if (ini == null || fim == null) return false;
   const { dia, minuto } = agoraEmSP(d);
   if (ini === fim) return dias.includes(dia);
   if (ini < fim) return dias.includes(dia) && minuto >= ini && minuto < fim;
@@ -29,7 +30,9 @@ export function dentroDoHorario(h: Horario | null | undefined, d = new Date()): 
 }
 
 export function horarioPorExtenso(h: Horario | null | undefined): string {
-  if (!h?.dias?.length) return "nenhum dia escolhido";
+  const inteiros = [1, 2, 3, 4, 5, 6, 0].filter((d) => (h?.dias_inteiros ?? []).includes(d));
+  const extraInteiros = inteiros.length ? ` + ${inteiros.map((d) => DIAS_CURTOS[d]).join(" e ")} o dia inteiro` : "";
+  if (!h?.dias?.length) return inteiros.length ? `${inteiros.map((d) => DIAS_CURTOS[d]).join(" e ")} o dia inteiro` : "nenhum dia escolhido";
   const ord = [1, 2, 3, 4, 5, 6, 0].filter((d) => h.dias.includes(d));
   const dias = ord.length === 7 ? "todos os dias" : ord.join(",") === "1,2,3,4,5" ? "segunda a sexta" : ord.map((d) => DIAS_CURTOS[d]).join(", ");
   if (h.inicio === h.fim) return `${dias}, o dia inteiro`;

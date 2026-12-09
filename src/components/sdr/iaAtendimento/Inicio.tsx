@@ -28,7 +28,8 @@ interface Atendimento {
 }
 interface Turno { id: number; em: string; cliente: string | null; baloes: string[]; enviados: number; avisos: string[]; estado: string | null; erro: string | null }
 
-const HORARIO_PADRAO: Horario = { dias: [1, 2, 3, 4, 5], inicio: "08:00", fim: "20:00" };
+// 09/12: a IA cobre o que o time não cobre — noite (20h→8h) e o fim de semana inteiro.
+const HORARIO_PADRAO: Horario = { dias: [0, 1, 2, 3, 4, 5, 6], inicio: "20:00", fim: "08:00", dias_inteiros: [0, 6] };
 
 function Chave({ ligada, onClick, disabled, rotulo }: { ligada: boolean; onClick: () => void; disabled?: boolean; rotulo: string }) {
   return (
@@ -111,7 +112,7 @@ export default function Inicio({ sdrs }: { sdrs: Sdr[] }) {
   }
 
   async function salvarHorario() {
-    if (!horario.dias.length) { notifyError("Escolha pelo menos um dia."); return; }
+    if (!horario.dias.length && !(horario.dias_inteiros ?? []).length) { notifyError("Escolha pelo menos um dia."); return; }
     setSalvando(true);
     const { error } = await supabase.from("ia_atend_config").update({ horario }).eq("id", 1);
     setSalvando(false);
@@ -208,6 +209,22 @@ export default function Inicio({ sdrs }: { sdrs: Sdr[] }) {
             className="rounded-lg px-3 py-2 text-[13px] font-bold text-white disabled:opacity-40" style={{ background: "var(--blue, #2563EB)" }}>
             Salvar horário
           </button>
+        </div>
+        <div className="space-y-1.5">
+          <p className="text-xs font-semibold" style={ESTILO.medio}>Dia inteiro (24 h) em</p>
+          <div className="flex flex-wrap gap-1.5">
+            {[1, 2, 3, 4, 5, 6, 0].map((d) => {
+              const on = (horario.dias_inteiros ?? []).includes(d);
+              return (
+                <button key={d} type="button" aria-pressed={on}
+                  onClick={() => setHorario((h) => { const atual = h.dias_inteiros ?? []; return { ...h, dias_inteiros: on ? atual.filter((x) => x !== d) : [...atual, d] }; })}
+                  className="rounded-lg px-3 py-1.5 text-[13px] font-semibold"
+                  style={on ? { background: "var(--ink, #111)", color: "var(--bg, #fff)" } : { border: "1px solid var(--line, #e5e7eb)", color: "var(--ink2, #374151)" }}>
+                  {DIAS_CURTOS[d]}
+                </button>
+              );
+            })}
+          </div>
         </div>
         <p className="text-[11.5px]" style={ESTILO.fraco}>Início igual ao fim = o dia inteiro. Início depois do fim (ex.: 19:00 até 08:00) = atende à noite.</p>
       </section>

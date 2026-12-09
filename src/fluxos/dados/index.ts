@@ -25,6 +25,7 @@ export const VISAO_GERAL: { setor: string; titulo: string; texto: string }[] = [
 ];
 
 export const MUDANCAS: Mudanca[] = [
+  { data: "09/12/2026", setor: "comercial", texto: "IA de atendimento passa a cobrir só quando o time não está: seg–sex das 20h às 8h e sábado/domingo o dia inteiro. Nova opção \"Dia inteiro (24 h) em\" na tela de horário." },
   { data: "09/12/2026", setor: "apoio", texto: "Fluxos do QS criados: 7 setores mapeados a partir do código (Lead/SDR, Closer, Financeiro, Operações, Relacionamento, Marketing e ferramentas de todos)." },
 ];
 

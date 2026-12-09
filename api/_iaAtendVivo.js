@@ -263,7 +263,8 @@ export async function responderAoVivo({ leadId, sdrId, phoneId, wamid, esperaMs 
   const perfil = await lerPerfil(sdrId);
   if (!perfil?.ligado_no_numero) return parar('sdr-desligado', 'a IA foi desligada no seu número');
   if (!dentroDoHorario(config.horario)) return parar('fora-do-horario', 'o cliente escreveu fora do horário da IA');
-  // 09/12 (Bruno): "full time de segunda a segunda, mesmo sem ninguém na agência".
+  // 09/12 (Bruno, 2ª decisão): a IA cobre o que o time não cobre — seg–sex 20h→8h e sáb/dom inteiros
+  // (config.horario.dias_inteiros). Às 8h, cliente que escreve numa conversa da IA vai pro SDR (parar acima).
   // Feriado não para mais a IA (a agenda dos closers já não oferece horário em feriado).
 
   // 4: pediu pra parar

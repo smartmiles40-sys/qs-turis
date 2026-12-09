@@ -107,7 +107,7 @@ export const COMERCIAL: SetorFluxo = {
         {
           id: "sdr-ia", titulo: "IA responde no WhatsApp", quem: "IA", tela: "IA de Atendimento; bolha \"Nome - IA\" na conversa",
           oque: "Quando o cliente escreve no número do SDR, a IA espera 12 s e responde como o SDR, uma pergunta por vez, pra preencher a ficha SPIN (destino, produto, pessoas, momento, orçamento).",
-          regras: ["Só com a chave geral e a do SDR ligadas, dentro do horário (hoje 24h, seg–dom).", "Fica fora se o SDR falou nas últimas 2h.", "Não entra em lead ganho, de outra pessoa ou com reunião.", "Teto de 40 mensagens.", "Sem emoji e sem repetir pergunta."],
+          regras: ["Só com a chave geral e a do SDR ligadas, dentro do horário: só quando o time não está, seg–sex das 20h às 8h e sáb/dom o dia inteiro (09/12).", "Fica fora se o SDR falou nas últimas 2h.", "Não entra em lead ganho, de outra pessoa ou com reunião.", "Teto de 40 mensagens.", "Sem emoji e sem repetir pergunta."],
           proximos: [{ id: "sdr-ia-agenda", quando: "ficha completa" }, { id: "sdr-ia-devolve", quando: "não pode seguir" }],
           status: "no-ar", obs: "Ligada desde 08/12 nas 3 SDRs; ajustes de 09/12 ainda sem cliente real.",
           arquivos: ["api/_iaAtendVivo.js", "api/_iaAtend.js", "api/_iaHorario.js"],

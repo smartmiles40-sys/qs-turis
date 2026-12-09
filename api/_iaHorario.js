@@ -3,6 +3,7 @@
 //
 // horario = { dias: [0..6] (0 = domingo), inicio: "HH:MM", fim: "HH:MM" }
 // inicio > fim = atravessa a meia-noite (ex.: 19:00 → 08:00): o "dia" é o do começo.
+// dias_inteiros (opcional, 09/12) = dias em que ela atende 24 h, além da janela (ex.: sáb e dom).
 
 const min = (hhmm) => {
   const m = /^(\d{1,2}):(\d{2})$/.exec(String(hhmm || '').trim());
@@ -22,8 +23,11 @@ export function dentroDoHorario(horario, d = new Date()) {
   const dias = Array.isArray(horario?.dias) ? horario.dias.map(Number) : [];
   const ini = min(horario?.inicio);
   const fim = min(horario?.fim);
-  if (!dias.length || ini == null || fim == null) return false;
+  if (!dias.length && !(horario?.dias_inteiros || []).length) return false;
+  if (ini == null || fim == null) return false;
   const { dia, minuto } = agoraEmSP(d);
+  const inteiros = Array.isArray(horario?.dias_inteiros) ? horario.dias_inteiros.map(Number) : [];
+  if (inteiros.includes(dia)) return true;
   if (ini === fim) return dias.includes(dia); // dia inteiro
   if (ini < fim) return dias.includes(dia) && minuto >= ini && minuto < fim;
   const ontem = (dia + 6) % 7;
