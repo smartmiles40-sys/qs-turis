@@ -90,6 +90,9 @@ export interface Negocio {
   bitrix_pendente_em?: string | null;
   /** 0365: última troca de responsável (o dono do card no Bitrix muda no próximo envio). */
   closer_trocado_em?: string | null;
+  /** 0515: SDR que leva o crédito da venda (o closer pode trocar). Ausente em banco sem a 0515. */
+  sdr_id?: string | null;
+  sdr_trocado_em?: string | null;
   arquivado_em: string | null;
   arquivado_motivo: string | null;
   // 0207: pré-venda ("Marcar como venda" — sobe pro Dashboard antes da ficha).
@@ -323,6 +326,27 @@ export async function trocarCloser(negocioId: string, closerId: string, motivo: 
 }
 
 /** Quem pode receber cartão: closers ativos (e gestores/admin, pra devolver ao time). */
+/**
+ * 0515: troca o SDR do cartão (null = sem SDR). Mesma regra do trocar closer:
+ * gestor comercial/admin ou o closer dono do cartão. Fica no histórico.
+ */
+export async function trocarSdr(negocioId: string, sdrId: string | null, motivo: string | null) {
+  const { error } = await supabase.rpc("closer_negocio_trocar_sdr", { p_negocio: negocioId, p_sdr: sdrId, p_motivo: motivo });
+  if (error) {
+    const m = error.message;
+    throw new Error(/sem-permissao/.test(m) ? "Só o gestor comercial ou o próprio closer do cartão podem trocar o SDR."
+      : /sdr-invalido/.test(m) ? "Escolha um SDR da lista."
+      : /closer_negocio_trocar_sdr/.test(m) ? "Falta aplicar a 0515 no banco." : m);
+  }
+}
+
+/** 0515: SDRs que podem levar o crédito (ativos primeiro; inclui quem já saiu). */
+export async function listarSdrsEscolhiveis(): Promise<{ id: string; name: string; is_active: boolean }[]> {
+  const { data, error } = await supabase.rpc("closer_sdrs_escolhiveis");
+  if (error) throw new Error(/closer_sdrs_escolhiveis/.test(error.message) ? "Falta aplicar a 0515 no banco." : error.message);
+  return (data ?? []) as { id: string; name: string; is_active: boolean }[];
+}
+
 export async function listarClosersAtivos(): Promise<{ id: string; name: string; role: string }[]> {
   const { data, error } = await supabase.from("qs_users").select("id, name, role").eq("is_active", true).in("role", ["closer"]).order("name");
   if (error) throw new Error(error.message);

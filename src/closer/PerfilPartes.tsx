@@ -28,7 +28,11 @@ export interface ExtrasPerfil {
   proposta_anexada_em: string | null;
 }
 
-export async function carregarExtras(leadId: string, meetingId: string | null, negocioId: string): Promise<ExtrasPerfil> {
+/**
+ * sdrId (0515): o SDR do cartão. undefined = banco sem a 0515 → cai no dono do lead (como antes).
+ * null = cartão sem SDR. O dono do lead NÃO serve de SDR: no handover ele vira o closer.
+ */
+export async function carregarExtras(leadId: string, meetingId: string | null, negocioId: string, sdrId?: string | null): Promise<ExtrasPerfil> {
   const [l, r, m, pa] = await Promise.all([
     supabase.from("qs_leads").select("source, segment, utm_campaign, arrived_at, created_at, owner:qs_users!qs_leads_owner_id_fkey(name)").eq("id", leadId).maybeSingle(),
     meetingId
@@ -41,7 +45,9 @@ export async function carregarExtras(leadId: string, meetingId: string | null, n
   const dono = Array.isArray(lead?.owner) ? lead?.owner[0] : lead?.owner;
   const re = (r.data ?? null) as null | { title: string | null; created_at: string | null; scheduled_at: string | null; status: string | null; realizada_em: string | null; sal: boolean | null; meeting_owner: string | null; scheduled_by: string | null };
   return {
-    sdr: dono?.name ?? null,
+    sdr: sdrId === undefined ? (dono?.name ?? null)
+      : sdrId ? (((await supabase.from("qs_users").select("name").eq("id", sdrId).maybeSingle()).data as { name: string } | null)?.name ?? null)
+      : null,
     fonte: lead?.source ?? null,
     segmento: lead?.segment ?? null,
     campanha: lead?.utm_campaign ?? null,

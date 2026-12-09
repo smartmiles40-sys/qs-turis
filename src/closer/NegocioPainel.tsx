@@ -60,7 +60,7 @@ import { dialViaWebphone, isWebphoneConfigured } from "@/lib/webphone";
 import { dialViaSip } from "@/lib/sip";
 import {
   ETAPAS, ETAPAS_COM_MOTIVO, NOME_ETAPA, brl, carregarNegocio, dataBr, dataHoraBr, emPreVenda, espelharNoBitrix, eventosDoNegocio, listarClosersAtivos, moverNegocio,
-  nomeDoLead, notaNoNegocio, salvarNegocio, seloDaVenda, trocarCloser, type Etapa, type EventoNegocio, type Negocio,
+  nomeDoLead, notaNoNegocio, salvarNegocio, seloDaVenda, trocarCloser, trocarSdr, listarSdrsEscolhiveis, type Etapa, type EventoNegocio, type Negocio,
 } from "./lib";
 
 export interface LinksDoPainel {
@@ -118,6 +118,7 @@ export default function NegocioPainel({ id, onVoltar, links }: { id: string; onV
   // 0334: trocar o responsável (gestor: qualquer cartão; closer: o próprio).
   const { currentUser } = useQsAuth();
   const [trocando, setTrocando] = useState(false);
+  const [trocandoSdr, setTrocandoSdr] = useState(false);
   // 02/12: perfil do cliente — aba aberta + dados extras (SDR, origem, reunião, 1ª mensagem).
   const [aba, setAba] = useState<AbaPerfil>("fechamento");
   const [extras, setExtras] = useState<ExtrasPerfil | null>(null);
@@ -146,7 +147,7 @@ export default function NegocioPainel({ id, onVoltar, links }: { id: string; onV
         supabase.from("qs_wa_messages").select("id, direction, content, sent_at, created_at").eq("lead_id", lead).is("deleted_at", null).order("created_at", { ascending: false }).limit(8),
         eventosDoNegocio(id),
       ]);
-      setExtras(await carregarExtras(lead, neg.meeting_id, id).catch(() => null));
+      setExtras(await carregarExtras(lead, neg.meeting_id, id, neg.sdr_id).catch(() => null));
       setItensVenda(await listarItensDaVenda(id).catch(() => []));
       const va = await vendaAtivaDoCartao(id).catch(() => null);
       setVendaAtiva(va);
@@ -301,7 +302,12 @@ export default function NegocioPainel({ id, onVoltar, links }: { id: string; onV
             <span>Closer <b className="font-medium" style={{ color: "var(--ink)" }}>{n.closer?.name ?? "ninguém"}</b>
               {podeTrocar && <> · <button type="button" className="underline" disabled={ocupado} onClick={() => setTrocando(true)}>trocar</button></>}
             </span>
-            {extras?.sdr && <span>SDR <b className="font-medium" style={{ color: "var(--ink)" }}>{extras.sdr}</b></span>}
+            {/* 0515: o SDR do cartão é o que conta na comissão; o closer corrige aqui quando entrou errado. */}
+            {(extras?.sdr || n.sdr_id !== undefined) && (
+              <span>SDR <b className="font-medium" style={{ color: extras?.sdr ? "var(--ink)" : "var(--ink3)" }}>{extras?.sdr ?? "sem SDR"}</b>
+                {podeTrocar && n.sdr_id !== undefined && <> · <button type="button" className="underline" disabled={ocupado} onClick={() => setTrocandoSdr(true)}>trocar</button></>}
+              </span>
+            )}
             <span>{n.lead?.bitrix_id ? <>Bitrix nº <b className="font-medium" style={{ color: "var(--ink)" }}>{n.lead.bitrix_id}</b></> : "Sem card no Bitrix"}</span>
           </div>
         </div>
@@ -617,6 +623,15 @@ export default function NegocioPainel({ id, onVoltar, links }: { id: string; onV
             onChange={(e) => cancelando && setCancelando({ motivo: e.target.value })} placeholder="Ex.: cliente desistiu da viagem" />
         </div>
       </Modal>
+      {trocandoSdr && (
+        <TrocarSdr atual={n.sdr_id ?? null} atualNome={extras?.sdr ?? null} onFechar={() => setTrocandoSdr(false)}
+          onTrocar={async (sdrId, nomeNovo, motivo) => {
+            await trocarSdr(n.id, sdrId, motivo);   // erro aparece dentro da janela
+            setTrocandoSdr(false);
+            setAviso({ tom: "ok", t: sdrId ? `SDR do cartão agora é ${nomeNovo}. A comissão segue esse nome.` : "Cartão ficou sem SDR." });
+            await carregar();
+          }} />
+      )}
       {trocando && (
         <TrocarResponsavel atual={n.closer_id} atualNome={n.closer?.name ?? null} onFechar={() => setTrocando(false)}
           onTrocar={async (closerId, nomeNovo, motivo) => {
@@ -627,6 +642,53 @@ export default function NegocioPainel({ id, onVoltar, links }: { id: string; onV
           }} />
       )}
     </div>
+  );
+}
+
+/** 0515: escolhe o SDR que leva o crédito da venda (ou "sem SDR"). Fica no histórico. */
+const SEM_SDR = "__sem__";
+function TrocarSdr({ atual, atualNome, onFechar, onTrocar }: {
+  atual: string | null; atualNome: string | null; onFechar: () => void;
+  onTrocar: (sdrId: string | null, nome: string, motivo: string | null) => Promise<void>;
+}) {
+  const [sdrs, setSdrs] = useState<{ id: string; name: string; is_active: boolean }[] | null>(null);
+  const [para, setPara] = useState("");
+  const [motivo, setMotivo] = useState("");
+  const [erro, setErro] = useState<string | null>(null);
+  const [ocupado, setOcupado] = useState(false);
+  useEffect(() => {
+    listarSdrsEscolhiveis().then((l) => setSdrs(l.filter((x) => x.id !== atual))).catch((e) => { setSdrs([]); setErro((e as Error).message); });
+  }, [atual]);
+  const escolhido = para === SEM_SDR ? { id: null, name: "sem SDR" } : sdrs?.find((x) => x.id === para) ?? null;
+  async function salvar() {
+    if (!escolhido) return;
+    setOcupado(true); setErro(null);
+    try { await onTrocar(escolhido.id, escolhido.name, motivo.trim() || null); }
+    catch (e) { setErro((e as Error).message); } finally { setOcupado(false); }
+  }
+  return (
+    <Modal aberto titulo="Trocar SDR" onFechar={onFechar}
+      rodape={<>
+        <Botao variante="fantasma" onClick={onFechar}>Cancelar</Botao>
+        <Botao variante="primario" disabled={!escolhido || ocupado} onClick={() => void salvar()}>{ocupado ? "Salvando…" : "Salvar"}</Botao>
+      </>}>
+      <div className="space-y-3">
+        <p className="text-[13px]" style={{ color: "var(--ink2)" }}>
+          Hoje o SDR deste cartão é <b>{atualNome ?? "ninguém"}</b>. É esse nome que leva o crédito da venda na comissão e no fechamento. Fica registrado quem trocou.
+        </p>
+        <Campo rotulo="SDR da venda">
+          <select className="rel-input" value={para} onChange={(e) => setPara(e.target.value)} autoFocus>
+            <option value="">{sdrs === null ? "Carregando…" : "Escolha o SDR…"}</option>
+            {(sdrs ?? []).map((x) => <option key={x.id} value={x.id}>{x.name}{x.is_active ? "" : " (inativo)"}</option>)}
+            {atual !== null && <option value={SEM_SDR}>Sem SDR (o cliente veio direto pra mim)</option>}
+          </select>
+        </Campo>
+        <Campo rotulo="Motivo (opcional)" dica="Ex.: quem conversou com o cliente foi a Mariana; marquei a reunião por ela.">
+          <Entrada value={motivo} onChange={(e) => setMotivo(e.target.value)} />
+        </Campo>
+        {erro && <Aviso tom="erro">{erro}</Aviso>}
+      </div>
+    </Modal>
   );
 }
 
