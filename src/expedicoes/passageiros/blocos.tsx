@@ -10,10 +10,11 @@ import { conferirAcompanhante } from "../lib/rooming/acompanhante";
 import { formatDate } from "../lib/utils";
 import type { AlocacaoQuartoRow, ArquivoRow, ExpedicaoRow, PassageiroRow, QuartoRow } from "../lib/database";
 import {
-  atualizarPassageiro, enviarArquivo, extensoesDoPax, marcarExtensao, marcarPasseio, moverPassageiro, passeiosDoPax,
+  atualizarPassageiro, enviarArquivo, extensoesComPacote, estenderViagem, marcarExtensao, marcarPasseio, moverPassageiro, passeiosDoPax,
   type ItemCompra,
 } from "./dados";
 import { useVerArquivo } from "./pecas";
+import type { ExtensaoDoPax } from "./dados";
 import { soDigitosCpf } from "../lib/cpf";
 import { SenhaExpedamigo } from "../paginas/_globais/PessoaGaveta";
 import BotaoWhatsAppAcesso from "../expedamigo/BotaoWhatsAppAcesso";
@@ -156,16 +157,113 @@ function ListaCompras({ titulo, dica, carregar, marcar, rotuloMarcado }: {
   );
 }
 
-export function PasseiosEExtensoes({ expId, paxId }: { expId: string; paxId: string }) {
-  const [cargaP] = useState(() => () => passeiosDoPax(expId, paxId));
-  const [cargaE] = useState(() => () => extensoesDoPax(expId, paxId));
+export function PasseiosEExtensoes({ exp, pax, onMudou }: { exp: ExpedicaoRow; pax: PassageiroRow; onMudou?: () => void }) {
+  const [cargaP] = useState(() => () => passeiosDoPax(exp.id, pax.id));
   return (
     <>
-      <ListaCompras titulo="✨ Passeios opcionais" rotuloMarcado="comprou" carregar={cargaP} marcar={(id, v) => marcarPasseio(paxId, id, v)}
+      <ListaCompras titulo="✨ Passeios opcionais" rotuloMarcado="comprou" carregar={cargaP} marcar={(id, v) => marcarPasseio(pax.id, id, v)}
         dica='Marque o que o passageiro comprou. O passeio marcado aparece "confirmado" no portal dele (no lugar do dia livre).' />
-      <ListaCompras titulo="Extensões da viagem" rotuloMarcado="contratou" carregar={cargaE} marcar={(id, v) => marcarExtensao(paxId, id, v)}
-        dica="Marque as extensões que este passageiro contratou. Os dias e voos da extensão só aparecem no portal de quem contratou." />
+      <ExtensaoDaViagem exp={exp} pax={pax} onMudou={onMudou} />
     </>
+  );
+}
+
+/** Abre o pacote personalizado (ficha da viagem do Rel) na área em que a pessoa está. */
+function linkPacote(viagemId: string) {
+  const area = window.location.hash.startsWith("#rel") ? "rel" : "ops";
+  return `#${area}/viagem/${encodeURIComponent(viagemId)}`;
+}
+
+/**
+ * 10/12 (Bruno, 0522): "quando um cliente no último dia vai fazer outro itinerário
+ * (extensão pra um pacote personalizado), isso tem que estar em algum lugar e dentro
+ * das expedições também". A extensão é a do sistema antigo (só quem contratou vê os
+ * dias/voos/hotel dela no app) e agora ganha um PACOTE PERSONALIZADO ligado, que
+ * aparece em Pacotes pro Relacionamento montar voos/hotel/vouchers.
+ */
+export function ExtensaoDaViagem({ exp, pax, onMudou }: { exp: ExpedicaoRow; pax: PassageiroRow; onMudou?: () => void }) {
+  const { somenteLeitura, avisar } = useExp();
+  const [lista, setLista] = useState<ExtensaoDoPax[] | null>(null);
+  const [form, setForm] = useState<{ nome: string; de: string; ate: string; descricao: string } | null>(null);
+  const [indo, setIndo] = useState<string | null>(null);
+  const carregar = () => extensoesComPacote(exp.id, pax.id).then(setLista).catch(() => setLista([]));
+  useEffect(() => { void carregar(); }, [exp.id, pax.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  if (!lista) return null;
+  if (somenteLeitura && !lista.some((e) => e.marcado)) return null;
+
+  const estender = async (chave: string, o: Parameters<typeof estenderViagem>[0]) => {
+    setIndo(chave);
+    try {
+      const r = await estenderViagem(o);
+      avisar(r.sem_cliente
+        ? "Extensão criada. O pacote saiu sem cliente: o passageiro não tem ficha no Relacionamento (ligue pelo perfil do cliente)."
+        : "Extensão salva — o pacote personalizado já aparece em Pacotes");
+      setForm(null);
+      await carregar();
+      onMudou?.();
+    } catch (e) { avisar(e instanceof Error ? e.message : "Erro", "erro"); }
+    finally { setIndo(null); }
+  };
+  const periodo = (e: ExtensaoDoPax) => e.de || e.ate ? `${e.de ? formatDate(e.de) : "?"} → ${e.ate ? formatDate(e.ate) : "a definir"}` : null;
+
+  return (
+    <Bloco titulo="↪ Extensão da viagem"
+      dica="Quando o passageiro não volta com o grupo e segue para outro roteiro (ex.: no último dia vai para um pacote personalizado). Cria a extensão nesta expedição e um pacote personalizado ligado, que aparece em Pacotes para o Relacionamento montar voos, hotel e vouchers. Dias e voos da extensão só aparecem no app de quem contratou.">
+      {lista.length > 0 && (
+        <ul className="space-y-2 mb-2">
+          {lista.map((e) => (
+            <li key={e.id} className="flex items-start gap-2 text-[13px]">
+              <input type="checkbox" className="mt-0.5" checked={e.marcado} disabled={somenteLeitura || indo !== null} aria-label={`Contratou ${e.nome}`}
+                onChange={async (ev) => {
+                  const v = ev.target.checked;
+                  setIndo(e.id);
+                  try { await marcarExtensao(pax.id, e.id, v); await carregar(); onMudou?.(); }
+                  catch (er) { avisar(er instanceof Error ? er.message : "Erro", "erro"); }
+                  finally { setIndo(null); }
+                }} />
+              <span className="flex-1 min-w-0">
+                <span style={{ color: "var(--ink)" }}>{e.nome}</span>
+                <span className="block text-[11.5px]" style={{ color: "var(--ink3)" }}>
+                  {[periodo(e), `${e.quantos} ${e.quantos === 1 ? "passageiro" : "passageiros"}`, e.descricao].filter(Boolean).join(" · ")}
+                </span>
+              </span>
+              {e.viagemId
+                ? <a href={linkPacote(e.viagemId)} className="text-[12px] font-semibold underline whitespace-nowrap" style={{ color: "var(--accent, #1d4ed8)" }}>Pacote personalizado ↗</a>
+                : e.marcado && !somenteLeitura && (
+                  <button className="text-[12px] underline whitespace-nowrap" style={{ color: "var(--ink2)" }} disabled={indo !== null}
+                    onClick={() => estender(e.id, { paxId: pax.id, extensaoId: e.id })}>{indo === e.id ? "Criando…" : "Criar pacote"}</button>
+                )}
+            </li>
+          ))}
+        </ul>
+      )}
+      {!somenteLeitura && !form && (
+        <Botao onClick={() => setForm({ nome: "", de: exp.data_retorno ?? "", ate: "", descricao: "" })}>+ Estende a viagem</Botao>
+      )}
+      {form && (
+        <div className="grid gap-2 mt-1" style={{ gridTemplateColumns: "1fr 1fr" }}>
+          <label className="text-[12px] col-span-2" style={{ gridColumn: "1 / -1" }}>Para onde vai (nome da extensão)
+            <input className="rel-input w-full" autoFocus value={form.nome} placeholder="Ex.: Extensão Maldivas" onChange={(ev) => setForm({ ...form, nome: ev.target.value })} />
+          </label>
+          <label className="text-[12px]">Sai do grupo em
+            <input type="date" className="rel-input w-full" value={form.de} onChange={(ev) => setForm({ ...form, de: ev.target.value })} />
+          </label>
+          <label className="text-[12px]">Volta em
+            <input type="date" className="rel-input w-full" value={form.ate} min={form.de || undefined} onChange={(ev) => setForm({ ...form, ate: ev.target.value })} />
+          </label>
+          <label className="text-[12px]" style={{ gridColumn: "1 / -1" }}>Observação (opcional)
+            <input className="rel-input w-full" value={form.descricao} onChange={(ev) => setForm({ ...form, descricao: ev.target.value })} />
+          </label>
+          <div className="flex gap-2" style={{ gridColumn: "1 / -1" }}>
+            <Botao variante="primario" disabled={!form.nome.trim() || indo !== null}
+              onClick={() => estender("novo", { paxId: pax.id, nome: form.nome.trim(), de: form.de, ate: form.ate, descricao: form.descricao })}>
+              {indo === "novo" ? "Criando…" : "Criar extensão e pacote"}
+            </Botao>
+            <Botao variante="fantasma" onClick={() => setForm(null)}>Cancelar</Botao>
+          </div>
+        </div>
+      )}
+    </Bloco>
   );
 }
 

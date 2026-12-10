@@ -228,7 +228,7 @@ export default function EditarPassageiro({ exp, pax, dados, resultado, posicao, 
               <QuartoAcompanhante pax={pax} quartos={dados.quartos} alocacoes={dados.alocacoes} todos={dados.pax} />
             </Bloco>
             <PerfilConexoes pax={pax} fotoUrl={pax.foto_arquivo_id ? dados.fotos[pax.foto_arquivo_id] : null} />
-            <PasseiosEExtensoes expId={exp.id} paxId={pax.id} />
+            <PasseiosEExtensoes exp={exp} pax={pax} onMudou={onMudou} />
             {admin && <LiberarExpedAmigo pax={pax} onMudou={onMudou} />}
             {/* 0487: acesso ao app nasce na venda consolidada; aqui confere, copia o convite ou revoga (era da página completa). */}
             <AcessoAppDoPassageiro clienteId={pax.cliente_id} passageiroId={pax.id} nome={pax.nome_completo} somenteLeitura={somenteLeitura} />

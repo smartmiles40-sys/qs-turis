@@ -225,6 +225,52 @@ export async function extensoesDoPax(expId: string, paxId: string): Promise<Item
 export async function marcarExtensao(paxId: string, extId: string, marcar: boolean) {
   if (marcar) erroOuDados(await supabase.from("passageiro_extensao").upsert({ passageiro_id: paxId, extensao_id: extId }, { onConflict: "passageiro_id,extensao_id", ignoreDuplicates: true }));
   else erroOuDados(await supabase.from("passageiro_extensao").delete().eq("passageiro_id", paxId).eq("extensao_id", extId));
+  // 10/12 (0522): extensão com pacote personalizado → quem passou a contratar entra no pacote.
+  if (marcar) await supabase.rpc("exp_extensao_sincronizar", { p_extensao: extId });
+}
+
+// ── Extensão → pacote personalizado (10/12, 0522) ───────────────────────────
+export type ExtensaoDoPax = {
+  id: string; nome: string; descricao: string | null; marcado: boolean;
+  de: string | null; ate: string | null; viagemId: string | null; quantos: number;
+};
+
+export async function extensoesComPacote(expId: string, paxId: string): Promise<ExtensaoDoPax[]> {
+  const ext = await lerTudo<{ id: string; nome: string; descricao: string | null; ordem: number }>("extensoes", (q) => q.eq("expedicao_id", expId), "id, nome, descricao, ordem");
+  if (!ext.length) return [];
+  const ids = ext.map((e) => e.id);
+  const [marc, pac] = await Promise.all([
+    lerTudo<{ extensao_id: string; passageiro_id: string }>("passageiro_extensao", (q) => q.in("extensao_id", ids), "id, extensao_id, passageiro_id"),
+    lerTudo<{ extensao_id: string; viagem_id: string | null; data_inicio: string | null; data_fim: string | null }>("extensao_pacote", (q) => q.in("extensao_id", ids), "extensao_id, viagem_id, data_inicio, data_fim", "extensao_id"),
+  ]);
+  const pm = new Map(pac.map((p) => [p.extensao_id, p]));
+  return ext.sort((a, b) => a.ordem - b.ordem || a.nome.localeCompare(b.nome, "pt-BR")).map((e) => {
+    const p = pm.get(e.id);
+    const doExt = marc.filter((m) => m.extensao_id === e.id);
+    return { id: e.id, nome: e.nome, descricao: e.descricao, marcado: doExt.some((m) => m.passageiro_id === paxId),
+      de: p?.data_inicio ?? null, ate: p?.data_fim ?? null, viagemId: p?.viagem_id ?? null, quantos: doExt.length };
+  });
+}
+
+/** Cria (ou reaproveita) a extensão, marca o passageiro e garante o pacote personalizado ligado. */
+export async function estenderViagem(o: { paxId: string; extensaoId?: string | null; nome?: string; de?: string | null; ate?: string | null; descricao?: string | null }) {
+  const { data, error } = await supabase.rpc("exp_extensao_estender", {
+    p_pax: o.paxId, p_extensao: o.extensaoId ?? null, p_nome: o.nome ?? null,
+    p_de: o.de || null, p_ate: o.ate || null, p_descricao: o.descricao ?? null,
+  });
+  if (error) throw new Error(traduzirErro(error.message));
+  return data as { extensao_id: string; viagem_id: string; sem_cliente: boolean };
+}
+
+/** Quem está em alguma extensão desta expedição (selo na lista/Rooming). paxId → nomes das extensões. */
+export async function extensoesPorPax(expId: string): Promise<Map<string, string[]>> {
+  const ext = await lerTudo<{ id: string; nome: string }>("extensoes", (q) => q.eq("expedicao_id", expId), "id, nome");
+  const m = new Map<string, string[]>();
+  if (!ext.length) return m;
+  const nome = new Map(ext.map((e) => [e.id, e.nome]));
+  const marc = await lerTudo<{ extensao_id: string; passageiro_id: string }>("passageiro_extensao", (q) => q.in("extensao_id", ext.map((e) => e.id)), "id, extensao_id, passageiro_id");
+  for (const x of marc) m.set(x.passageiro_id, [...(m.get(x.passageiro_id) ?? []), nome.get(x.extensao_id) ?? "extensão"]);
+  return m;
 }
 
 export async function passeiosDoPax(expId: string, paxId: string): Promise<ItemCompra[]> {

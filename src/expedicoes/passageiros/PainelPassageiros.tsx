@@ -30,7 +30,7 @@ import { esquecer } from "../lib/cache";
 import type { ExpedicaoComAgregados, PassageiroRow } from "../lib/database";
 import {
   alocarNoTrecho, atualizarPassageiro, capacidade, carregarAba, definirGrupoDoPax, lerInscricoesDaExpedicao, preencheuFormulario, prontidaoDe,
-  removerDivisao, resumoSyncBitrix, sincronizarDoBitrix, souAdmin, trechosDe, usaDivisao, type DadosAba,
+  removerDivisao, resumoSyncBitrix, extensoesPorPax, sincronizarDoBitrix, souAdmin, trechosDe, usaDivisao, type DadosAba,
 } from "./dados";
 import { ROTULO_INSCRICAO, TOM_INSCRICAO, estadosDeInscricao, textoResumoInscricoes } from "../lib/inscricaoPax";
 import type { InscricaoPendenteRow } from "../lib/database";
@@ -73,7 +73,10 @@ export default function PainelPassageiros({ exp, sub, onMudou }: { exp: Expedica
 
   const avisarRef = useRef(avisar);
   avisarRef.current = avisar;
+  // 10/12 (0522): quem estende a viagem ganha o selo "↪ extensão" na lista.
+  const [extDe, setExtDe] = useState<Map<string, string[]>>(new Map());
   const carregar = useCallback(async () => {
+    extensoesPorPax(exp.id).then(setExtDe).catch(() => {});
     try { setDados(await carregarAba(exp.id)); } catch (e) { avisarRef.current(e instanceof Error ? e.message : "Erro ao carregar", "erro"); }
   }, [exp.id]);
   const recarregar = useCallback(() => { void carregar(); onMudou(); }, [carregar, onMudou]);
@@ -278,6 +281,7 @@ export default function PainelPassageiros({ exp, sub, onMudou }: { exp: Expedica
                 <SeloFidelidade posicao={posicoes[p.id]} />
                 <SeloSemFicha pax={p} />
                 {seloInscricao(p.id)}
+                {extDe.get(p.id) && <Selo tom="aviso" titulo={`Estende a viagem: ${extDe.get(p.id)!.join(", ")} (abra o perfil para ver o pacote)`}>↪ extensão</Selo>}
                 {aniv && <Selo tom="aviso" titulo={`Faz aniversário em ${formatDate(aniv.data)}${aniv.idade != null ? ` (${aniv.idade} anos)` : ""}`}>🎂 {formatDate(aniv.data, "dd/MM")}</Selo>}
               </div>
             </div>

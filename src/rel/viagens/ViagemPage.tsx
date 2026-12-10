@@ -10,6 +10,7 @@
 // 03/11: layout do desenho "Viagem" (Claude Design) — ver "Página" mais abaixo.
 // -----------------------------------------------------------------------------
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
+import { supabase as sbExt } from "@/lib/supabase";
 import { useQsAuth } from "@/contexts/QsAuthContext";
 import {
   ACOMPANHAMENTOS, FASES, SERVICOS, TIPOS_VIAGEM, adicionarPassageiro, hojeSP, carregarViagem, dataBR, linkBitrix,
@@ -437,6 +438,7 @@ export default function ViagemPage({ id, onVoltar, onAbrirCliente, onAbrirConver
               <span>{nPax} passageiro{nPax === 1 ? "" : "s"}{v.qtd_passageiros && pass.length !== v.qtd_passageiros ? ` (${pass.length} com ficha)` : ""}</span>
               {v.valor != null && <span>{moeda(v.valor)}</span>}
               {v.expedicao && <span>Expedição: {v.expedicao}</span>}
+              <ExtensaoDaExpedicao viagemId={v.id} />
             </div>
             <div className="vf-linha">
               <Etiqueta tom={TOM_FASE[v.fase]}>{FASES[v.fase]}</Etiqueta>
@@ -659,5 +661,34 @@ export default function ViagemPage({ id, onVoltar, onAbrirCliente, onAbrirConver
       <EditarViagem aberto={editando} v={v} onFechar={() => setEditando(false)} onSalvo={() => { setEditando(false); void carregar(); }} />
       <AdicionarPassageiro aberto={addPass} viagemId={v.id} onFechar={() => setAddPass(false)} onAdicionado={() => { setAddPass(false); void carregar(); }} />
     </div>
+  );
+}
+
+/**
+ * 10/12 (0522): pacote personalizado que nasceu de uma EXTENSÃO de expedição
+ * (o passageiro sai do grupo e segue pra outro roteiro). Mostra de qual expedição
+ * veio, com link pra ela (#<área>/expedicoes/<id>).
+ */
+function ExtensaoDaExpedicao({ viagemId }: { viagemId: string }) {
+  const [info, setInfo] = useState<{ ext: string; expId: string; expNome: string; de: string | null } | null>(null);
+  useEffect(() => {
+    let vivo = true;
+    (async () => {
+      const { data: ep } = await sbExt.from("extensao_pacote").select("extensao_id, data_inicio").eq("viagem_id", viagemId).limit(1).maybeSingle();
+      if (!ep) return;
+      const { data: ex } = await sbExt.from("extensoes").select("nome, expedicao_id").eq("id", ep.extensao_id).maybeSingle();
+      if (!ex) return;
+      const { data: e } = await sbExt.from("expedicoes").select("nome").eq("id", ex.expedicao_id).maybeSingle();
+      if (vivo) setInfo({ ext: ex.nome, expId: ex.expedicao_id, expNome: e?.nome ?? "expedição", de: ep.data_inicio });
+    })().catch(() => {});
+    return () => { vivo = false; };
+  }, [viagemId]);
+  if (!info) return null;
+  const area = window.location.hash.startsWith("#rel") ? "rel" : "ops";
+  return (
+    <a href={`#${area}/expedicoes/${encodeURIComponent(info.expId)}/passageiros`} className="underline"
+      title={`${info.ext}: o passageiro sai do grupo${info.de ? ` em ${info.de.split("-").reverse().join("/")}` : ""} e segue neste pacote`}>
+      ↪ Extensão da expedição {info.expNome}
+    </a>
   );
 }

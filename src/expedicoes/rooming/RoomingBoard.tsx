@@ -49,7 +49,9 @@ const CtxQuadro = createContext<{
   tirar: (paxId: string, t: Trecho) => void;
   /** 10/12: abre o perfil único da pessoa por cima do quadro (PerfilViajante). */
   abrirPerfil: (paxId: string) => void;
-}>({ pares: new Map(), alocar: () => {}, tirar: () => {}, abrirPerfil: () => {} });
+  /** 10/12 (0522): passageiro → extensões que contratou (selo "↪ extensão" no cartão). */
+  extensoesDe: Map<string, string[]>;
+}>({ pares: new Map(), alocar: () => {}, tirar: () => {}, abrirPerfil: () => {}, extensoesDe: new Map() });
 
 const erroDe = (e: unknown) => (e instanceof Error ? e.message : "Algo deu errado");
 
@@ -202,12 +204,19 @@ export default function RoomingBoard({ expId, dados, recarregar }: { expId: stri
     }
     return m;
   }, [r.paxAtivos]);
+  const extensoesDe = useMemo(() => {
+    const nome = new Map(dados.extensoes.map((e) => [e.id, e.nome]));
+    const m = new Map<string, string[]>();
+    for (const c of dados.contratacoes) m.set(c.passageiro_id, [...(m.get(c.passageiro_id) ?? []), nome.get(c.extensao_id) ?? "extensão"]);
+    return m;
+  }, [dados.extensoes, dados.contratacoes]);
   const ctx = useMemo(() => ({
     pares,
     alocar: (a: string, q: string) => void alocar(a, q),
     tirar: (a: string, t: Trecho) => void tirarDoQuarto(a, t),
     abrirPerfil: (a: string) => setPerfilDe(a),
-  }), [pares, localAloc, r]); // eslint-disable-line react-hooks/exhaustive-deps
+    extensoesDe,
+  }), [pares, localAloc, r, extensoesDe]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const alternar = (k: string) => setRecolhidos((s) => { const n = new Set(s); if (n.has(k)) n.delete(k); else n.add(k); return n; });
 
@@ -542,8 +551,9 @@ function CartaoPax({ p, trechoKey, conexao, grupo, compacto, onTirar }: {
   p: PassageiroRow; trechoKey: string; conexao?: { cor: string; companheiros: string }; grupo: Grupo | null; compacto?: boolean; onTirar?: () => void;
 }) {
   const { somenteLeitura } = useExp();
-  const { pares, abrirPerfil } = useContext(CtxQuadro);
+  const { pares, abrirPerfil, extensoesDe } = useContext(CtxQuadro);
   const par = pares.get(p.id);
+  const ext = extensoesDe.get(p.id);
   const { attributes, listeners, setNodeRef, transform, isDragging } = useDraggable({ id: `${trechoKey}::${p.id}`, disabled: somenteLeitura });
   const style: React.CSSProperties = {
     border: "1px solid var(--line)", background: "var(--card)",
@@ -572,6 +582,8 @@ function CartaoPax({ p, trechoKey, conexao, grupo, compacto, onTirar }: {
           </button>
         )}
       </div>
+      {ext && <span className="text-[10.5px] font-semibold px-1.5 py-0.5 rounded-full flex-shrink-0" title={`Estende a viagem: ${ext.join(", ")}`}
+        style={{ background: "var(--warn-bg)", color: "var(--warn-ink)" }}>↪ extensão</span>}
       {grupo && <SeloGrupo g={grupo} titulo={grupo === "G1" ? "Grupo 1" : "Grupo 2"} />}
       {onTirar && !somenteLeitura && (
         <button type="button" {...semArrastar} onClick={(e) => { e.stopPropagation(); onTirar(); }} title="Tirar do quarto" aria-label={`Tirar ${p.nome_completo} do quarto`}
