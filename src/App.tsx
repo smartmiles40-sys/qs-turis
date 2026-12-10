@@ -30,6 +30,9 @@ import { ehHashDoCloser, podeAbrirAreaCloser } from "@/closer/lib";
 // Endereço #gestao, aberto pelo seletor de setor. Ver src/gestao.
 const GestaoApp = lazy(() => import("@/gestao/GestaoApp"));
 import { ehHashDaGestao, podeAbrirGestao } from "@/gestao/acesso";
+// Financeiro - STFV (10/12/2026): área financeira da empresa, só do dono. Ver src/fin-stfv.
+const FinStfvApp = lazy(() => import("@/fin-stfv/FinStfvApp"));
+import { ehHashDoFinStfv, usePodeAbrirFinStfv } from "@/fin-stfv/acesso";
 // Kanban igual ao Bitrix (07/12/2026): tela cheia por cima de qualquer área,
 // aberta pelo item "Kanban" do menu ou por #kanban/<funil>. Ver src/kanban.
 const KanbanApp = lazy(() => import("@/kanban/KanbanApp"));
@@ -158,8 +161,10 @@ function AppContent() {
   const [hashKanban, setHashKanban] = useState(ehHashDoKanban);
   const [hashFluxos, setHashFluxos] = useState(ehHashDosFluxos);
   const [hashTi, setHashTi] = useState(ehHashDoTi);
+  const [hashFinStfv, setHashFinStfv] = useState(ehHashDoFinStfv);
+  const podeFinStfv = usePodeAbrirFinStfv(currentUser?.email);
   useEffect(() => {
-    const on = () => { setHashCloser(ehHashDoCloser()); setHashGestao(ehHashDaGestao()); setHashKanban(ehHashDoKanban()); setHashFluxos(ehHashDosFluxos()); setHashTi(ehHashDoTi()); };
+    const on = () => { setHashCloser(ehHashDoCloser()); setHashGestao(ehHashDaGestao()); setHashKanban(ehHashDoKanban()); setHashFluxos(ehHashDosFluxos()); setHashTi(ehHashDoTi()); setHashFinStfv(ehHashDoFinStfv()); };
     window.addEventListener("hashchange", on);
     return () => window.removeEventListener("hashchange", on);
   }, []);
@@ -260,6 +265,13 @@ function AppContent() {
       return (
         <Suspense fallback={<div className="min-h-screen" style={{ background: "var(--bg)" }} />}>
           <KanbanApp usuario={currentUser} />
+        </Suspense>
+      );
+    }
+    if (hashFinStfv && podeFinStfv) {
+      return (
+        <Suspense fallback={<div className="min-h-screen" style={{ background: "var(--bg)" }} />}>
+          <FinStfvApp />
         </Suspense>
       );
     }
