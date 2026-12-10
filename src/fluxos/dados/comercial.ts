@@ -152,14 +152,6 @@ export const COMERCIAL: SetorFluxo = {
           proximos: [{ id: "sdr-reuniao-efeitos" }], status: "no-ar", arquivos: ["api/_agenda.js"],
         },
         {
-          id: "sdr-minha-ia", titulo: "SDR corrige a própria IA", quem: "SDR", tela: "Minha IA (menu Gestão) + botão \"✎ Corrigir a IA\" em cada bolha \"Nome - IA\" da conversa",
-          oque: "O SDR lê o que a IA respondeu no número dele e escreve como teria respondido. A IA transforma isso numa lição curta, o SDR confere e salva: vale na próxima resposta, só na IA dele. Ele também aprova ou descarta as sugestões do revisor diário e desativa/edita as lições dele.",
-          regras: ["Só a IA do próprio número; lição de todos os SDRs só a coordenação muda.", "Correção que quebra regra fixa (número de vagas, urgência, preço fechado, desconto, parcelamento) não vira lição.", "A coordenação vê tudo em IA de Atendimento › Lições, marcado \"o próprio SDR corrigiu\", e pode desativar.", "Gestor abre a Minha IA de qualquer SDR."],
-          proximos: [{ id: "sdr-ia", quando: "próxima resposta" }],
-          status: "nao-testado", obs: "Subiu 10/12; não testado logado como SDR.",
-          arquivos: ["src/components/sdr/iaAtendimento/MinhaIaPage.tsx", "src/components/sdr/iaAtendimento/CorrigirIa.tsx", "api/_iaAtendSdr.js"],
-        },
-        {
           id: "sdr-fila", titulo: "SDR abre a Fila de hoje", quem: "SDR", tela: "Fila de hoje (1ª tela do SDR)",
           oque: "Atividades do dia (cadência, extras, confirmações, re-contatos) com o relógio do 1º contato, metas e as respostas do formulário da LP.",
           regras: ["Ganho ou perdido some (menos re-contato, confirmação e desfecho).", "Gestor filtra por SDR (\"Ver\")."],

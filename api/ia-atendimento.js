@@ -15,9 +15,6 @@
 //   POST { acao: 'atualizar_site', slug?, forcar? } → relê as páginas do site agora
 //   POST { acao: 'pausar', simulacao_id, pausada } → "SDR assume" no simulador
 //   POST { acao: 'mensagem_sdr', simulacao_id, texto } → o SDR (você) escreve
-//   POST { acao: 'sdr_painel' | 'sdr_corrigir' | 'sdr_salvar_licao' | 'sdr_decidir', sdr_id? }
-//        → "Minha IA" (10/12): o próprio SDR corrige a IA do número dele
-//          (qualquer SDR logado; gestor pode passar sdr_id). Ver _iaAtendSdr.js.
 //   GET  ?cron=1  (Bearer CRON_SECRET) → todo dia: relê o site, revisor de
 //        cada SDR e recálculo da voz de quem tem mais de 7 dias.
 //
@@ -34,7 +31,6 @@ import {
 import { sincronizarSite } from './_iaSite.js';
 import { responderAoVivo } from './_iaAtendVivo.js';
 import { clienteEncerrando } from './_iaRitmo.js';
-import { sdrAlvo, painel as painelSdr, proporCorrecao, salvarLicao, decidirLicao } from './_iaAtendSdr.js';
 import { rodarAberturas, lerConfigAbertura, ultimasAberturas, CHAVE as CHAVE_ABERTURA } from './_aberturaLead.js';
 import { modelosAprovados } from './_meta.js';
 
@@ -208,32 +204,6 @@ async function handler(req, res) {
   const token = String(req.headers.authorization || '').replace(/^Bearer\s+/i, '').trim();
   const userId = token ? await getSupabaseUserId(req.headers.authorization) : null;
   if (!userId) return res.status(401).json({ error: 'Sua sessão expirou. Entre de novo.' });
-
-  // ── "Minha IA" (10/12): o SDR corrige a IA do PRÓPRIO número ───────────────
-  // Antes da trava de gestor: qualquer SDR logado, mas só nas coisas dele
-  // (as checagens ficam em _iaAtendSdr.js).
-  {
-    let b = req.body;
-    if (typeof b === 'string') { try { b = JSON.parse(b); } catch { b = {}; } }
-    const a = String(b?.acao || '');
-    if (a.startsWith('sdr_')) {
-      try {
-        const sdrId = await sdrAlvo(b, userId, () => ehGestor(token));
-        if (a === 'sdr_painel') return res.status(200).json(await painelSdr(sdrId));
-        if (a === 'sdr_corrigir') return res.status(200).json(await proporCorrecao(b, sdrId));
-        if (a === 'sdr_salvar_licao') return res.status(200).json(await salvarLicao(b, sdrId, userId));
-        if (a === 'sdr_decidir') return res.status(200).json(await decidirLicao(b, sdrId, userId));
-        return res.status(400).json({ error: 'Ação desconhecida.' });
-      } catch (e) {
-        console.error('[ia-atendimento] minha IA falhou:', a, String(e?.message || e).slice(0, 300));
-        if (e?.publico) return res.status(e.status || 500).json({ error: e.message });
-        const txt = e?.status === 429 ? 'A OpenAI está limitando agora. Tente em um minuto.'
-          : e?.name === 'TimeoutError' || e?.name === 'AbortError' ? 'A IA demorou demais. Tente de novo.'
-          : `Não deu certo: ${String(e?.message || 'erro').slice(0, 160)}`;
-        return res.status(502).json({ error: txt });
-      }
-    }
-  }
 
   if (!(await ehGestor(token))) return res.status(403).json({ error: 'Só a coordenação do comercial mexe na IA de atendimento.' });
 
