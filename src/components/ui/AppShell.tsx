@@ -23,6 +23,7 @@ import { Neve } from "@/natal/Neve";
 import { useNatal } from "@/natal/natal";
 import BotaoBaixarBolinha from "@/bolinha/BaixarBolinha";
 import { abrirReportesTi } from "@/reporteTi/entrada";
+import { abrirFinStfv, usePodeAbrirFinStfv } from "@/fin-stfv/acesso";
 import "./ui.css";
 
 export interface ShellItem {
@@ -51,6 +52,8 @@ const PORTA_COMERCIAL = {
 
 /** Painel de Gestão (27/10): todos os setores, só admin e gestor. */
 const GESTAO = { nome: "Gestão", sub: "Todos os setores", cor: "var(--text)" } as const;
+/** Financeiro - STFV (10/12/2026): área financeira da empresa, só do dono. Ver src/fin-stfv. */
+const FIN_STFV = { nome: "Financeiro - STFV", sub: "Área restrita", cor: "#0F766E" } as const;
 
 export interface ShellMenuAction { id: string; label: string; icon?: ReactNode; onClick: () => void; danger?: boolean }
 
@@ -91,7 +94,7 @@ function useFora(aberto: boolean, fechar: () => void) {
 
 export default function AppShell({
   setor, groups, active, onNavigate, notifications, userActions = [], extraSectors = [], comercial,
-  onBeforeSwitch, onSettings, settingsActive, mainClassName, children, after, naGestao,
+  onBeforeSwitch, onSettings, settingsActive, mainClassName, children, after, naGestao, naFinStfv,
 }: {
   setor: Setor;
   groups: ShellGroup[];
@@ -117,6 +120,8 @@ export default function AppShell({
   /** Painel de Gestão aberto (#gestao, 27/10): o seletor mostra "Gestão" e
    *  escolher qualquer setor — até o mesmo da `setor` — sai do painel. */
   naGestao?: boolean;
+  /** Financeiro - STFV aberto (#financeiro-stfv): mesmo esquema do naGestao. */
+  naFinStfv?: boolean;
 }) {
   const { currentUser, trocarArea, logout } = useQsAuth();
   const { isDark, preferencia, toggleTheme } = useTheme();
@@ -125,6 +130,7 @@ export default function AppShell({
   const [userAberto, setUserAberto] = useState(false);
   const [gaveta, setGaveta] = useState(false);
   const [senha, setSenha] = useState(false);
+  const verFinStfv = usePodeAbrirFinStfv(currentUser?.email);
   const setorRef = useFora(setorAberto, () => setSetorAberto(false));
   const userRef = useFora(userAberto, () => setUserAberto(false));
   if (!currentUser) return null;
@@ -132,7 +138,8 @@ export default function AppShell({
   const setores = setoresDe(currentUser);
   const verGestao = podeAbrirGestao(currentUser);
   // No painel de Gestão nenhum setor está "aberto": nada leva o check.
-  const aqui = (s: Setor) => !naGestao && s === setor;
+  const fixo = naFinStfv ? FIN_STFV : naGestao ? GESTAO : null;
+  const aqui = (s: Setor) => !fixo && s === setor;
   const ir = (id: string) => { setGaveta(false); onNavigate(id); };
   const buscar = () => window.dispatchEvent(new KeyboardEvent("keydown", { key: "k", ctrlKey: true }));
 
@@ -143,9 +150,9 @@ export default function AppShell({
           aria-label="Trocar de setor" onClick={() => setSetorAberto((v) => !v)}>
           <span className="qs-sector__logo">QS</span>
           <span style={{ display: "flex", flexDirection: "column", alignItems: "flex-start", gap: 2, textAlign: "left", minWidth: 0 }}>
-            <span style={{ fontWeight: 600, fontSize: 14, color: "var(--text)" }}>{naGestao ? GESTAO.nome : comercial && setor === "comercial" ? PORTA_COMERCIAL[comercial.atual].nome : NOME_SETOR[setor]}</span>
+            <span style={{ fontWeight: 600, fontSize: 14, color: "var(--text)" }}>{fixo ? fixo.nome : comercial && setor === "comercial" ? PORTA_COMERCIAL[comercial.atual].nome : NOME_SETOR[setor]}</span>
             <span style={{ display: "inline-flex", alignItems: "center", gap: 6, fontSize: 12, color: "var(--subtle)" }}>
-              <span className="qs-dot" style={{ background: naGestao ? GESTAO.cor : COR[setor] }} aria-hidden />{naGestao ? GESTAO.sub : comercial && setor === "comercial" ? PORTA_COMERCIAL[comercial.atual].sub : SUBTITULO[setor]}
+              <span className="qs-dot" style={{ background: fixo ? fixo.cor : COR[setor] }} aria-hidden />{fixo ? fixo.sub : comercial && setor === "comercial" ? PORTA_COMERCIAL[comercial.atual].sub : SUBTITULO[setor]}
             </span>
           </span>
           <span style={{ marginLeft: "auto", display: "inline-flex" }}>{Icon.seletor}</span>
@@ -164,14 +171,25 @@ export default function AppShell({
                 {naGestao && <span style={{ marginLeft: "auto", display: "inline-flex" }} aria-label="Setor atual">{Icon.check}</span>}
               </button>
             )}
+            {verFinStfv && (
+              <button type="button" role="menuitem" className="qs-pop__item"
+                onClick={() => { setSetorAberto(false); if (naFinStfv) return; onBeforeSwitch?.(); abrirFinStfv(); }}>
+                <span className="qs-dot" style={{ background: FIN_STFV.cor }} aria-hidden />
+                <span style={{ display: "flex", flexDirection: "column", textAlign: "left" }}>
+                  <span style={{ fontWeight: 600 }}>{FIN_STFV.nome}</span>
+                  <span style={{ fontSize: 12, color: "var(--subtle)", fontWeight: 400 }}>{FIN_STFV.sub}</span>
+                </span>
+                {naFinStfv && <span style={{ marginLeft: "auto", display: "inline-flex" }} aria-label="Setor atual">{Icon.check}</span>}
+              </button>
+            )}
             {setores.map((s) => (comercial && s === "comercial") ? (
               (["sdr", "closer"] as const).map((porta) => (
                 <button key={porta} type="button" role="menuitem" className="qs-pop__item"
                   onClick={() => {
                     setSetorAberto(false);
                     if (aqui("comercial") && porta === comercial.atual) return;
-                    if (naGestao) onBeforeSwitch?.();
-                    if (setor !== "comercial") { if (!naGestao) onBeforeSwitch?.(); trocarArea("comercial"); }
+                    if (fixo) onBeforeSwitch?.();
+                    if (setor !== "comercial") { if (!fixo) onBeforeSwitch?.(); trocarArea("comercial"); }
                     if (porta === "sdr") comercial.irSdr(); else comercial.irCloser();
                   }}>
                   <span className="qs-dot" style={{ background: COR.comercial }} aria-hidden />
@@ -290,7 +308,7 @@ export default function AppShell({
       <header className="qs-topbar">
         <button type="button" className="qs-btn qs-btn--ghost qs-btn--icon" aria-label="Abrir menu" onClick={() => setGaveta(true)}>{Icon.menu}</button>
         <span className="qs-sector__logo">QS</span>
-        <span style={{ fontWeight: 600, flex: 1 }}>{naGestao ? GESTAO.nome : NOME_SETOR[setor]}</span>
+        <span style={{ fontWeight: 600, flex: 1 }}>{fixo ? fixo.nome : NOME_SETOR[setor]}</span>
         <button type="button" className="qs-btn qs-btn--ghost qs-btn--icon" aria-label="Buscar" onClick={buscar}>{Icon.busca}</button>
       </header>
       {gaveta && <div className="qs-scrim" onClick={() => setGaveta(false)} aria-hidden />}
