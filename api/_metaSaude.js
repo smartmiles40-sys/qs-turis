@@ -521,11 +521,29 @@ export function errosDaSaude(health) {
   return out;
 }
 
+/**
+ * Erro de LIGAÇÃO (SIP/calling, códigos 138xxx) não é problema de mensagem.
+ * 10/12: na 1ª leitura os 4 números vieram LIMITED só por "SIP não configurado"
+ * — virou 4 alarmes falsos no #ti.
+ */
+export function ehErroDeLigacao(e) {
+  const c = Number(e?.codigo);
+  return (c >= 138000 && c < 139000) || /\b(calling|SIP)\b/i.test(String(e?.texto || ''));
+}
+
+/** O "pode enviar" que vale pra MENSAGEM: LIMITED/BLOCKED só por ligação conta como liberado. */
+export function podeEnviarMensagem(pode, erros) {
+  if (!pode || pode === 'AVAILABLE') return pode;
+  const deMensagem = (erros || []).filter((e) => !ehErroDeLigacao(e));
+  return (erros || []).length && !deMensagem.length ? 'AVAILABLE' : pode;
+}
+
 async function compararSaude(n, j, agora) {
   const qualidade = j?.quality_rating ? String(j.quality_rating).toUpperCase() : null;
   const limite = j?.messaging_limit_tier || null;
-  const pode = j?.health_status?.can_send_message ? String(j.health_status.can_send_message).toUpperCase() : null;
-  const erros = errosDaSaude(j?.health_status);
+  const todos = errosDaSaude(j?.health_status);
+  const pode = podeEnviarMensagem(j?.health_status?.can_send_message ? String(j.health_status.can_send_message).toUpperCase() : null, todos);
+  const erros = todos.filter((e) => !ehErroDeLigacao(e));
   const patch = { qualidade, limite_tier: limite, pode_enviar: pode, saude_erros: erros.length ? erros : null, saude_em: iso(agora) };
 
   // Travas vencidas saem (e avisa que acabou).

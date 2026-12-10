@@ -1,7 +1,7 @@
 // Saúde dos números na Meta (0519, 10/12/2026) — regras puras da trava.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { motivoDaTrava, travaDaRestricao, errosDaSaude } from "../api/_metaSaude.js";
+import { motivoDaTrava, travaDaRestricao, errosDaSaude, podeEnviarMensagem } from "../api/_metaSaude.js";
 
 const agora = Date.parse("2026-12-10T15:00:00Z");
 const depois = new Date(agora + 86_400_000).toISOString();
@@ -44,4 +44,13 @@ test("health_status achatado em lista de erros", () => {
   assert.equal(e[0].codigo, 141006);
   assert.equal(e[0].onde, "phone_number");
   assert.deepEqual(errosDaSaude(null), []);
+});
+
+test("LIMITED só por erro de ligação (SIP) conta como envio liberado", () => {
+  const sip = [{ codigo: 138024, texto: "WhatsApp Business calling cannot use SIP because it is not enabled" },
+               { codigo: 138025, texto: "This app cannot use SIP for WhatsApp Business calling" }];
+  assert.equal(podeEnviarMensagem("LIMITED", sip), "AVAILABLE");
+  assert.equal(podeEnviarMensagem("LIMITED", [...sip, { codigo: 141006, texto: "Display name not approved" }]), "LIMITED");
+  assert.equal(podeEnviarMensagem("LIMITED", []), "LIMITED");
+  assert.equal(podeEnviarMensagem("BLOCKED", [{ codigo: 131031, texto: "Account locked" }]), "BLOCKED");
 });

@@ -312,7 +312,7 @@ export const APOIO: SetorFluxo = {
             "Número restringido: o QS barra modelo de marketing por ele (ou todo modelo, se a restrição for geral). Utilidade e conversa nas 24 h seguem.",
           ],
           proximos: [{ id: "apo-reportes-ti", quando: "alerta" }],
-          status: "nao-testado", obs: "No ar 10/12 (0519); ainda não chegou aviso real da Meta depois do deploy.", arquivos: ["api/_metaSaude.js", "api/wa-calls.js", "src/components/sdr/settings/ConexaoMeta.tsx"],
+          status: "nao-testado", obs: "No ar 10/12 (0519). Vigia lendo os 4 números (todos verdes, 250/dia). Erro de ligação (SIP) não conta como problema de envio. Ainda não chegou aviso real de restrição.", arquivos: ["api/_metaSaude.js", "api/wa-calls.js", "src/components/sdr/settings/ConexaoMeta.tsx"],
         },
         {
           id: "apo-pessoa-bitrix", titulo: "Toda pessoa vira contato Bitrix", quem: "Sistema", tela: "ficha › Contato › \"Enviar agora\"",
