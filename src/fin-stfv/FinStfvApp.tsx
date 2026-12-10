@@ -1,28 +1,177 @@
 // src/fin-stfv/FinStfvApp.tsx
 // -----------------------------------------------------------------------------
-// FINANCEIRO - STFV — casca da área (10/12/2026). Vazia por enquanto: as telas
-// (lançamentos, contas a pagar/receber, DRE, fluxo de caixa) entram depois, com
-// os dados num banco próprio, fora do banco do QS. Ver ./acesso.
+// FINANCEIRO - STFV — área financeira da empresa, só do dono e do financeiro.
+// Espelha o Conta Azul (mapa de 10/12/2026). Endereço #financeiro-stfv/<tela>.
+//
+// Duas travas: (1) o menu só aparece para os e-mails de ./acesso; (2) os dados
+// ficam no banco PRÓPRIO (./db), com login separado e RLS — quem administra o
+// QS não lê nada dali.
 // -----------------------------------------------------------------------------
+import { useEffect, useState, type FormEvent } from "react";
+import type { Session } from "@supabase/supabase-js";
 import { useQsAuth } from "@/contexts/QsAuthContext";
 import AppShell from "@/components/ui/AppShell";
-import { EmptyState, Page, PageHeader } from "@/components/ui";
+import { Page, PageHeader } from "@/components/ui";
 import { Icon } from "@/components/ui/icons";
 import SinoDeAvisos from "@/avisos/SinoDeAvisos";
 import { comercialDividido } from "@/area/CascaDeArea";
 import { sairDoFinStfv } from "./acesso";
+import { fin } from "./db";
+import { Botao, CadastrosProvider, Campo, Entrada, Modal, STFV_CSS, msgErro } from "./comp";
+import VisaoGeral from "./VisaoGeral";
+import ContasPage from "./ContasPage";
+import ExtratoPage from "./ExtratoPage";
+import CompetenciaPage from "./CompetenciaPage";
+import { CategoriasPage, CentrosCustoPage, ContasFinanceirasPage, HistoricoPage, PessoasPage } from "./CadastrosPages";
+
+const TELAS: Record<string, { titulo: string; sub: string }> = {
+  inicio: { titulo: "Visão geral", sub: "A receber, a pagar e saldo das contas." },
+  pagar: { titulo: "Contas a pagar", sub: "Despesas por data de vencimento." },
+  receber: { titulo: "Contas a receber", sub: "Receitas por data de vencimento." },
+  extrato: { titulo: "Extrato de movimentações", sub: "Receitas, despesas e transferências numa lista só." },
+  competencia: { titulo: "Visão de competência", sub: "Cada lançamento pela data de competência, com o valor total." },
+  contas: { titulo: "Contas financeiras", sub: "Bancos, aplicações e cartões, com saldo." },
+  categorias: { titulo: "Categorias financeiras", sub: "Plano de contas." },
+  centros: { titulo: "Centros de custo", sub: "" },
+  clientes: { titulo: "Clientes", sub: "" },
+  fornecedores: { titulo: "Fornecedores", sub: "" },
+  historico: { titulo: "Histórico", sub: "Quem fez o quê, e quando." },
+};
+
+function telaDoHash(): string {
+  const t = window.location.hash.replace(/^#\/?financeiro-stfv\/?/, "").split(/[/?]/)[0];
+  return TELAS[t] ? t : "inicio";
+}
 
 export default function FinStfvApp() {
   const { currentUser, area } = useQsAuth();
+  const [tela, setTela] = useState(telaDoHash);
+  const [sessao, setSessao] = useState<Session | null | undefined>(undefined);
+  const [membro, setMembro] = useState<boolean | null>(null);
+  const [trocarSenha, setTrocarSenha] = useState(false);
+
+  useEffect(() => {
+    const on = () => setTela(telaDoHash());
+    window.addEventListener("hashchange", on);
+    return () => window.removeEventListener("hashchange", on);
+  }, []);
+  useEffect(() => {
+    fin.auth.getSession().then(({ data }) => setSessao(data.session));
+    const { data } = fin.auth.onAuthStateChange((_e, s) => setSessao(s));
+    return () => data.subscription.unsubscribe();
+  }, []);
+  useEffect(() => {
+    if (!sessao) { setMembro(null); return; }
+    fin.rpc("stfv_membro").then(({ data }) => setMembro(data === true));
+  }, [sessao]);
+
+  const ir = (t: string) => { window.location.hash = `#financeiro-stfv/${t}`; };
+  const item = (id: string, label: string, icon: JSX.Element) => ({ id, label, icon });
+  const groups = [
+    { items: [item("inicio", "Visão geral", Icon.inicio)] },
+    { label: "Financeiro", items: [item("pagar", "Contas a pagar", Icon.pagamento), item("receber", "Contas a receber", Icon.dinheiro),
+      item("extrato", "Extrato de movimentações", Icon.doc), item("competencia", "Visão de competência", Icon.grafico)] },
+    { label: "Cadastros", items: [item("contas", "Contas financeiras", Icon.carteira), item("categorias", "Categorias financeiras", Icon.funil),
+      item("centros", "Centros de custo", Icon.mapa), item("clientes", "Clientes", Icon.cliente), item("fornecedores", "Fornecedores", Icon.fornecedor)] },
+    { label: "Controle", items: [item("historico", "Histórico", Icon.check)] },
+  ];
+  const logado = !!sessao && membro === true;
+  const userActions = logado ? [
+    { id: "senha-fin", label: "Trocar senha do financeiro", onClick: () => setTrocarSenha(true) },
+    { id: "sair-fin", label: "Sair do financeiro", onClick: () => { void fin.auth.signOut(); } },
+  ] : [];
+  const info = TELAS[tela];
+
   return (
-    <AppShell setor={area} naFinStfv groups={[{ items: [{ id: "inicio", label: "Visão geral", icon: Icon.dinheiro }] }]}
-      active="inicio" onNavigate={() => window.scrollTo(0, 0)} notifications={<SinoDeAvisos />}
-      comercial={comercialDividido(currentUser, "sdr")} onBeforeSwitch={sairDoFinStfv}>
-      <Page>
-        <PageHeader title="Financeiro - STFV" crumb="Área restrita" subtitle="Financeiro da empresa. Só você tem acesso." />
-        <EmptyState icon={Icon.dinheiro} title="Em construção"
-          description="Aqui vão entrar os lançamentos, contas a pagar e a receber, DRE e fluxo de caixa." />
+    <AppShell setor={area} naFinStfv groups={logado ? groups : [{ items: [item("inicio", "Entrar", Icon.cadeado)] }]}
+      active={logado ? tela : "inicio"} onNavigate={(id) => (logado ? ir(id) : undefined)} notifications={<SinoDeAvisos />}
+      userActions={userActions} comercial={comercialDividido(currentUser, "sdr")} onBeforeSwitch={sairDoFinStfv}>
+      <style>{STFV_CSS}</style>
+      <Page wide>
+        {sessao === undefined || (sessao && membro === null) ? <p style={{ color: "var(--ink3)" }}>Carregando…</p>
+          : !sessao ? <Login />
+          : !membro ? <SemAcesso email={sessao.user.email ?? ""} />
+          : (
+            <CadastrosProvider>
+              <PageHeader title={info.titulo} crumb="Financeiro - STFV" subtitle={info.sub || undefined} />
+              {tela === "inicio" && <VisaoGeral ir={ir} />}
+              {tela === "pagar" && <ContasPage key="pagar" tipo="pagar" />}
+              {tela === "receber" && <ContasPage key="receber" tipo="receber" />}
+              {tela === "extrato" && <ExtratoPage />}
+              {tela === "competencia" && <CompetenciaPage />}
+              {tela === "contas" && <ContasFinanceirasPage />}
+              {tela === "categorias" && <CategoriasPage />}
+              {tela === "centros" && <CentrosCustoPage />}
+              {tela === "clientes" && <PessoasPage key="c" papel="cliente" />}
+              {tela === "fornecedores" && <PessoasPage key="f" papel="fornecedor" />}
+              {tela === "historico" && <HistoricoPage />}
+            </CadastrosProvider>
+          )}
       </Page>
+      {trocarSenha && <TrocarSenha onFechar={() => setTrocarSenha(false)} />}
     </AppShell>
+  );
+}
+
+function Login() {
+  const [email, setEmail] = useState("");
+  const [senha, setSenha] = useState("");
+  const [erro, setErro] = useState<string | null>(null);
+  const [entrando, setEntrando] = useState(false);
+  async function entrar(e: FormEvent) {
+    e.preventDefault();
+    setEntrando(true); setErro(null);
+    const { error } = await fin.auth.signInWithPassword({ email: email.trim(), password: senha });
+    if (error) setErro(error.message === "Invalid login credentials" ? "E-mail ou senha incorretos." : error.message);
+    setEntrando(false);
+  }
+  return (
+    <div style={{ maxWidth: 400, margin: "48px auto" }}>
+      <PageHeader title="Financeiro - STFV" crumb="Área restrita" subtitle="Login próprio do financeiro, separado do login do QS." />
+      <form onSubmit={entrar} className="rel-card" style={{ padding: 20, display: "grid", gap: 12 }}>
+        {erro && <p role="alert" style={{ color: "var(--err-ink)", fontSize: 13 }}>{erro}</p>}
+        <Campo rotulo="E-mail"><Entrada type="email" autoComplete="username" value={email} onChange={(e) => setEmail(e.target.value)} /></Campo>
+        <Campo rotulo="Senha"><Entrada type="password" autoComplete="current-password" value={senha} onChange={(e) => setSenha(e.target.value)} /></Campo>
+        <Botao variante="primario" type="submit" disabled={entrando || !email || !senha}>{entrando ? "Entrando…" : "Entrar"}</Botao>
+      </form>
+    </div>
+  );
+}
+
+function SemAcesso({ email }: { email: string }) {
+  return (
+    <div style={{ maxWidth: 460, margin: "48px auto" }} className="rel-card">
+      <div style={{ padding: 20 }}>
+        <b>Sem acesso ao financeiro</b>
+        <p style={{ fontSize: 13.5, color: "var(--ink2)", margin: "8px 0 14px" }}>O login {email} não está na lista de quem pode ver o financeiro.</p>
+        <Botao onClick={() => { void fin.auth.signOut(); }}>Sair</Botao>
+      </div>
+    </div>
+  );
+}
+
+function TrocarSenha({ onFechar }: { onFechar: () => void }) {
+  const [s1, setS1] = useState("");
+  const [s2, setS2] = useState("");
+  const [msg, setMsg] = useState<{ t: string; ok: boolean } | null>(null);
+  async function salvar() {
+    if (s1.length < 10) return setMsg({ t: "Use pelo menos 10 caracteres.", ok: false });
+    if (s1 !== s2) return setMsg({ t: "As senhas não são iguais.", ok: false });
+    try {
+      const { error } = await fin.auth.updateUser({ password: s1 });
+      if (error) throw error;
+      setMsg({ t: "Senha trocada.", ok: true }); setTimeout(onFechar, 1200);
+    } catch (e) { setMsg({ t: msgErro(e), ok: false }); }
+  }
+  return (
+    <Modal aberto titulo="Trocar senha do financeiro" onFechar={onFechar} largura={440}
+      rodape={<><Botao variante="fantasma" onClick={onFechar}>Cancelar</Botao><Botao variante="primario" onClick={salvar}>Salvar</Botao></>}>
+      <style>{STFV_CSS}</style>
+      {msg && <p role="status" style={{ color: msg.ok ? "var(--green, #15803D)" : "var(--err-ink)", fontSize: 13, marginBottom: 8 }}>{msg.t}</p>}
+      <div style={{ display: "grid", gap: 12 }}>
+        <Campo rotulo="Nova senha" dica="Mínimo de 10 caracteres. Não use a mesma senha do QS."><Entrada type="password" autoComplete="new-password" value={s1} onChange={(e) => setS1(e.target.value)} /></Campo>
+        <Campo rotulo="Repita a nova senha"><Entrada type="password" autoComplete="new-password" value={s2} onChange={(e) => setS2(e.target.value)} /></Campo>
+      </div>
+    </Modal>
   );
 }
