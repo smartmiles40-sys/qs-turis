@@ -284,6 +284,10 @@ export function montarPrompt({ config, sdr, perfil, licoes, ficha, cenario = '',
       'Não comece toda mensagem com "Certo", "Maravilha", "Perfeito", "Entendi" nem com o nome do cliente. Use o nome dele no máximo de vez em quando (não em mensagens seguidas). Vá direto ao assunto, como gente no WhatsApp.\n' +
       'Responda PRIMEIRO o que o cliente perguntou (vaga, preço, data, parcelamento, como funciona). Perguntou se tem vaga: chame listar_turmas e responda antes de qualquer outra coisa. Perguntou de parcelamento, desconto ou forma de pagamento: diga que as formas de pagamento o especialista mostra na reunião (sem prometer nenhuma condição). Nunca ignore a pergunta dele.\n' +
       'Nunca escreva gênero com parênteses ("sozinho(a)", "bem-vindo(a)", "interessado(a)"): reescreva a frase sem gênero ("vai só você ou com mais alguém?"). Nunca escreva [nome], [valor], [data], [hora], [email]: são marcações dos exemplos, não texto.\n' +
+      'NADA DE PROMESSA PRA DEPOIS: você só fala quando o cliente escreve, então nunca diga "vou checar", "vou confirmar com o especialista", "te retorno", "te aviso". Responda agora com o que as ferramentas trazem. Se o cliente pede algo que você não resolve (reunião à noite ou num dia que ver_horarios não oferece, condição especial, assunto fora de viagem), chame passar_para_sdr com o pedido dele no resumo.\n' +
+      'Reunião: só diga "marquei", "agendei" ou "está marcado" depois que agendar_reuniao devolveu marcado. Antes disso, se falta o e-mail, só peça o e-mail ("pra eu deixar marcado, me passa seu e-mail?").\n' +
+      'Texto longo: nunca cole o roteiro dia a dia nem listas grandes. Resuma em 2 ou 3 linhas (as cidades e quantos dias) e mande o link da página oficial, que tem o dia a dia completo.\n' +
+      'Se a mensagem do cliente aparecer como [mandou uma mensagem que não abre por aqui], diga com naturalidade que não conseguiu ver essa mensagem e peça pra ele mandar escrito. Nunca use palavra técnica (tipo, formato, sistema, unknown).\n' +
       'Saber parar: quando o cliente está só encerrando (agradeceu, "ok", "blz", "valeu", tchau, emoji, figurinha) e não ficou nada pendente do seu lado, NÃO responda: devolva {"baloes": [], "silencio": true}. Responder despedida com outra despedida, ou "de nada" pra um "obrigado", é coisa de robô. Se ele disse "vou pensar" ou "te aviso", no máximo 1 balão curto deixando a porta aberta (sem pressionar), e depois silêncio.\n',
     '\n# FORMATO DA RESPOSTA\nResponda SEMPRE só com JSON: {"baloes": ["balão 1"]} (ou {"baloes": ["balão 1", "balão 2"]} quando precisar de dois; {"baloes": [], "silencio": true} pra não responder), texto exatamente como vai no WhatsApp (pode ter quebra de linha dentro do balão). Nunca use travessão (—), hífen separando frases nem lista com marcador: escreva como gente no WhatsApp, com vírgula, ponto e quebra de linha. Se a conversa acabou do seu lado (passou pro SDR ou encerrou), mande a despedida nos balões.',
   ].filter(Boolean).join('\n');
@@ -530,7 +534,7 @@ export async function executarFerramenta(nome, args, ctx) {
 
 // ── Guarda de saída ──────────────────────────────────────────────────────────
 
-const VAZAMENTO = /\b(listar_turmas|ver_expedicao|salvar_ficha|ver_horarios|agendar_reuniao|passar_para_sdr|encerrar\(|tool_call|system prompt|as instruções|minhas instruções|we need to|the user|json)\b/i;
+const VAZAMENTO = /\b(listar_turmas|ver_expedicao|salvar_ficha|ver_horarios|agendar_reuniao|passar_para_sdr|encerrar\(|tool_call|unknown|system prompt|as instruções|minhas instruções|we need to|the user|json)\b/i;
 const NUMERO_DE_VAGA = /\b(\d+|uma|duas|três|tres|poucas|últimas|ultimas)\s+(vagas?|lugares?)\b|\bvagas?\s+(restantes|sobrando)\b|\b(restam|sobraram|faltam)\s+\d+/i;
 
 const SAUDACAO = /^(ol[aá]|oi+e?|oie|opa|boa (tarde|noite)|bom dia)(?=[\s!,.?😊☺️]|$)[^\n]{0,30}$/iu;
@@ -606,8 +610,12 @@ export const temEmoji = (t) => TEM_EMOJI.test(String(t || ''));
 export function semEmoji(t, { manterUm = false } = {}) {
   let ficou = !manterUm;
   return String(t)
-    .replace(new RegExp(`[ \\t]*${EMOJI_SRC}`, 'gu'), (m) => {
+    .replace(new RegExp(`[ \\t]*${EMOJI_SRC}`, 'gu'), (m, pos, tudo) => {
       if (!ficou) { ficou = true; return m; }
+      // 10/12: "GRU✈️Bangkok" virava "GRUBangkok". Emoji grudado entre duas palavras vira seta.
+      const antes = tudo[pos - 1] || '';
+      const depois = tudo.slice(pos + m.length).replace(/^️/, '').charAt(0);
+      if (!/^[ \t]/.test(m) && /[\p{L}\p{N}]/u.test(antes) && /[\p{L}\p{N}]/u.test(depois)) return ' → ';
       return '';
     })
     .replace(/[ \t]+$/gm, '')
@@ -725,10 +733,135 @@ export function limparBaloes(baloes, { jaFalou = false, anteriores = [], ultimoC
     if (VAZAMENTO.test(t)) { avisos.push(`Balão barrado (vazava instrução): "${t.slice(0, 120)}"`); continue; }
     if (NUMERO_DE_VAGA.test(t)) { avisos.push(`Balão barrado (citava quantidade de vagas): "${t.slice(0, 120)}"`); continue; }
     if (repete(saida, t)) { avisos.push(`Balão repetido tirado: "${t.slice(0, 120)}"`); continue; }
-    saida.push(t.slice(0, 900));
+    saida.push(t);
   }
-  if (saida.length > 3) avisos.push(`Cortei ${saida.length - 3} balão(ões) a mais: no máximo 3 por resposta.`);
-  return { baloes: saida.slice(0, 3), avisos };
+  // 10/12 (Gabriela, roteiro dia a dia): cortar o 4º balão em diante perdia o
+  // conteúdo e o cliente ficava com "Dia 1, Dia 2" e mais nada. Agora o que passa
+  // de 3 vai junto no 3º; se ficar grande demais, corta no fim de um parágrafo e
+  // avisa (`cortouTexto`) pra quem chamou pôr o link da página no lugar do resto.
+  let cortouTexto = false;
+  if (saida.length > 3) {
+    avisos.push(`Juntei ${saida.length - 2} balões no último: no máximo 3 por resposta.`);
+    saida.splice(2, saida.length - 2, saida.slice(2).join('\n\n'));
+  }
+  const final = saida.map((t) => {
+    if (t.length <= TETO_BALAO) return t;
+    cortouTexto = true;
+    const corte = t.slice(0, TETO_BALAO);
+    const fim = Math.max(corte.lastIndexOf('\n\n'), corte.lastIndexOf('\n'));
+    return (fim > TETO_BALAO * 0.4 ? corte.slice(0, fim) : corte.replace(/[^.!?\n]*$/, '')).trim() || corte.trim();
+  });
+  if (cortouTexto) avisos.push('Texto longo demais pro WhatsApp: cortei no fim de um parágrafo.');
+  return { baloes: final, avisos, cortouTexto };
+}
+
+const TETO_BALAO = 1200;
+
+// ── 10/12: revisão da resposta antes de mandar (conversas reais de 08–10/12) ──
+
+/** "marquei", "está marcado", "reunião confirmada"… sem a reunião ter sido marcada. */
+const FINGIU_MARCAR = /\b(marquei|agendei|reservei|deixei (?:marcad|agendad|reservad)\w*|(?:j[áa] )?(?:est[áa]|ficou|foi) (?:marcad|agendad|confirmad)\w*)/i;
+/** "vou checar com o especialista", "te retorno assim que…": promessa que ninguém cumpre. */
+const PROMESSA = /\b(?:vou|irei|deixa eu|preciso|vamos)\s+(?:s[óo]\s+)?(?:checar|verificar|confirmar|consultar|perguntar|conferir|ver)\b[^.!?\n]{0,60}?\b(?:especialista|time|equipe|agenda|possibilidade|disponibilidade|retorno|te (?:aviso|falo|retorno|confirmo))|\bte (?:retorno|dou (?:um )?retorno|aviso|confirmo)\b[^.!?\n]{0,30}?\b(?:j[áa]|em breve|logo|depois|assim que|mais tarde)/i;
+
+const DESTINOS_RE = new RegExp('\\b(' + [
+  'tail[âa]ndia', 'jap[ãa]o', 'china', 'isl[âa]ndia', 'peru', 'egito', 'turquia', 'gr[ée]cia', 'it[áa]lia', 'amalfi',
+  'amaz[ôo]nia', 'marrocos', '[íi]ndia', 'vietn[ãa]', 'bali', 'portugal', 'espanha', 'fran[çc]a', 'su[íi][çc]a', 'europa',
+  '[áa]sia', 'atacama', 'patag[ôo]nia', 'chile', 'argentina', 'bol[íi]via', 'len[çc][óo]is', 'canc[úu]n', 'xcaret', 'm[ée]xico',
+  'caribe', 'cuba', 'dubai', 'jord[âa]nia', '[áa]frica',
+].join('|') + ')', 'i');
+
+/** Assuntos que a IA pergunta e o cliente costuma responder sem ser perguntado. */
+const TEMAS_RESPONDIDOS = [
+  {
+    tema: 'quem vai junto',
+    pergunta: /sozinh|com (?:mais )?algu[ée]m|quantas pessoas|quem (?:vai|viaja)|acompanhad|vai com quem|mais algu[ée]m|vem algu[ée]m/i,
+    resposta: /\b(?:eu e|com (?:o |a )?(?:meu|minha)|marido|esposa|esposo|namorad|noiv|amig|filh|m[ãa]e|pai\b|irm[ãa]|fam[íi]lia|casal|sozinh|s[óo] eu|somos \d|\d+ (?:pessoas|adultos)|adultos|crian[çc]a)/i,
+  },
+  {
+    tema: 'destino',
+    pergunta: /qual (?:o )?(?:destino|expedi)|destino ou expedi|pra onde|que destino|(?:destino|expedi[çc][ãa]o) (?:voc[êe]s? )?tem interesse/i,
+    resposta: DESTINOS_RE,
+  },
+  {
+    tema: 'quando quer viajar',
+    pergunta: /quando (?:voc|pretend|gostari|quer|vai|v[ãa]o)|m[êe]s ou [ée]poca|previs[ãa]o de quando|qual [ée]poca|que m[êe]s/i,
+    resposta: /\b(?:janeiro|fevereiro|mar[çc]o|abril|maio|junho|julho|agosto|setembro|outubro|novembro|dezembro|ano que vem|pr[óo]ximo ano|f[ée]rias|carnaval|natal|r[ée]veillon|\d{1,2}\/\d{1,2})\b/i,
+  },
+];
+/** A mensagem automática do formulário ("acabei de preencher o formulário da Expedição X 2027") não responde "quando". */
+const MSG_DO_FORMULARIO = /acabei de preencher o formul[áa]rio/i;
+
+/** Perguntas da resposta sobre algo que o cliente JÁ disse. Devolve [{ tema, pergunta, disse }]. */
+export function perguntasJaRespondidas(baloes, historico = []) {
+  const doCliente = (historico || []).filter((h) => h?.papel === 'cliente').map((h) => String(h.texto || ''));
+  const achados = [];
+  for (const p of perguntasDe((baloes || []).join('\n'))) {
+    for (const t of TEMAS_RESPONDIDOS) {
+      if (!t.pergunta.test(p)) continue;
+      const fala = doCliente.flatMap((c) => c.split('\n')).find((l) => t.resposta.test(l) && !(t.tema === 'quando quer viajar' && MSG_DO_FORMULARIO.test(l)));
+      if (fala) { achados.push({ tema: t.tema, pergunta: p, disse: fala.trim().slice(0, 120) }); break; }
+    }
+  }
+  return achados;
+}
+
+/**
+ * O que está errado na resposta, em recados pro modelo refazer (1 vez).
+ * baloes: o que ela quer mandar; ctx: estado depois das ferramentas; historico: a conversa.
+ */
+export function problemasDaResposta(baloes, { ctx = {}, historico = [] } = {}) {
+  const texto = (baloes || []).map((b) => String(b || '')).join('\n');
+  const probs = [];
+  if (!texto.trim()) return probs;
+  if (ctx.estado !== 'agendou' && FINGIU_MARCAR.test(texto)) {
+    probs.push('Você escreveu que a reunião está marcada, mas ela NÃO foi marcada (agendar_reuniao não rodou com sucesso). Se o cliente já escolheu o horário e você tem o e-mail, chame agendar_reuniao agora. Se falta o e-mail, só peça o e-mail ("pra eu deixar marcado"), sem dizer que marcou.');
+  }
+  if (ctx.estado !== 'transferiu' && PROMESSA.test(texto)) {
+    probs.push('Você prometeu checar, confirmar ou dar retorno depois, mas ninguém vai fazer isso por você (você só responde quando o cliente escreve). Ou responda agora com o que as ferramentas trazem, ou, se o pedido foge do que você pode resolver (horário à noite, dia que ver_horarios não oferece, condição especial), chame passar_para_sdr com o pedido do cliente no resumo.');
+  }
+  for (const a of perguntasJaRespondidas(baloes, historico)) {
+    probs.push(`O cliente já respondeu sobre ${a.tema} ("${a.disse}"). Não pergunte "${a.pergunta}": use a resposta dele (salve com salvar_ficha) e siga para o próximo assunto.`);
+  }
+  if ((baloes || []).length > 3 || texto.length > TETO_BALAO * 1.5) {
+    probs.push('Ficou longo demais pro WhatsApp. Não cole roteiro dia a dia nem listas grandes: resuma em 2 ou 3 linhas e mande o link da página oficial (pagina_oficial de ver_expedicao), que tem tudo. No máximo 3 balões.');
+  }
+  return probs;
+}
+
+/** Corta as frases que batem com `re` (ex.: "marquei para segunda…"). */
+function semFrases(baloes, re) {
+  return baloes.map((b) => String(b).split('\n').map((l) => (l.match(/[^.!?…]+[.!?…]*\s*/g) || [l]).filter((f) => !re.test(f)).join('').trimEnd()).join('\n').replace(/\n{3,}/g, '\n\n').trim()).filter(Boolean);
+}
+
+/**
+ * Última barreira, se mesmo refeita a resposta ainda tem o problema. MUTA ctx
+ * (promessa vira passagem pro SDR, pra promessa virar tarefa de alguém).
+ */
+export function corrigirResposta(baloes, { ctx = {}, historico = [] } = {}) {
+  const avisos = [];
+  let out = [...baloes];
+  if (ctx.estado !== 'agendou' && FINGIU_MARCAR.test(out.join('\n'))) {
+    out = semFrases(out, FINGIU_MARCAR);
+    const temEmail = !!String(ctx.ficha?.email || '').trim();
+    if (!temEmail && (ctx.opcoes || []).length && !/e-?mail/i.test(out.join('\n'))) out.push('Me passa seu e-mail? É pra onde vai o convite da reunião');
+    avisos.push('Tirei "marquei/está marcado": a reunião não tinha sido marcada.');
+  }
+  if (ctx.estado !== 'transferiu' && ctx.estado !== 'agendou' && PROMESSA.test(out.join('\n'))) {
+    const frase = (out.join('\n').match(new RegExp(`[^.!?\\n]*(?:${PROMESSA.source})[^.!?\\n]*`, 'i')) || [''])[0].trim();
+    ctx.estado = 'transferiu';
+    ctx.desfecho = { tipo: 'transferiu', motivo: 'a IA disse ao cliente que ia checar algo: confira e responda', resumo: frase.slice(0, 300) };
+    avisos.push(`Ela prometeu checar algo ("${frase.slice(0, 100)}"): passei pro SDR, que recebe a tarefa.`);
+  }
+  const rep = perguntasJaRespondidas(out, historico);
+  if (rep.length) {
+    const cortado = semFrases(out, new RegExp(rep.map((a) => escRe(a.pergunta)).join('|')));
+    if (cortado.join('').replace(/[^\p{L}]/gu, '').length >= 12) {
+      out = cortado;
+      avisos.push(...rep.map((a) => `Tirei a pergunta sobre ${a.tema}: o cliente já tinha dito "${a.disse.slice(0, 60)}".`));
+    }
+  }
+  return { baloes: out, avisos };
 }
 
 // ── O agente ─────────────────────────────────────────────────────────────────
@@ -768,10 +901,14 @@ export async function rodarAgente({ config, sdr, perfil, licoes, historico, ctx,
   const chamadas = [];
   const uso = { entrada: 0, saida: 0 };
   let final = null;
+  // 10/12: a resposta pronta passa por uma revisão (fingiu marcar, prometeu checar,
+  // perguntou o que o cliente já disse, texto enorme). Achou problema: refaz 1 vez.
+  let refez = 0;
+  const avisosRevisao = [];
 
-  for (let rodada = 0; rodada <= MAX_RODADAS; rodada++) {
+  for (let rodada = 0; rodada <= MAX_RODADAS + refez; rodada++) {
     const restante = prazo - Date.now();
-    const podeFerramenta = rodada < MAX_RODADAS && restante > 15_000;
+    const podeFerramenta = rodada < MAX_RODADAS + refez && restante > 15_000;
     const { msg, uso: u } = await chamarOpenAI({
       modelo: config.modelo,
       messages,
@@ -784,7 +921,22 @@ export async function rodarAgente({ config, sdr, perfil, licoes, historico, ctx,
     uso.saida += u?.completion_tokens || 0;
     if (!msg) break;
     const tcs = podeFerramenta && Array.isArray(msg.tool_calls) ? msg.tool_calls : [];
-    if (!tcs.length) { final = msg.content; break; }
+    if (!tcs.length) {
+      final = msg.content;
+      if (!refez && prazo - Date.now() > 12_000) {
+        const jj = lerJson(final);
+        const rascunho = Array.isArray(jj?.baloes) ? jj.baloes : String(final || '').split(/\n{2,}/);
+        const probs = problemasDaResposta(rascunho, { ctx, historico });
+        if (probs.length) {
+          refez = 1;
+          avisosRevisao.push(`Refeita antes de enviar: ${probs.map((p) => p.split('.')[0]).join(' / ').slice(0, 300)}`);
+          messages.push({ role: 'assistant', content: final || '' });
+          messages.push({ role: 'system', content: 'REVISE ANTES DE MANDAR (o cliente ainda NÃO viu a resposta acima):\n' + probs.map((p) => `- ${p}`).join('\n') + '\nEscreva a resposta de novo, no mesmo formato JSON. Pode chamar ferramenta se precisar.' });
+          continue;
+        }
+      }
+      break;
+    }
     messages.push({ role: 'assistant', content: msg.content || null, tool_calls: tcs });
     for (const c of tcs) {
       let args = {};
@@ -804,12 +956,25 @@ export async function rodarAgente({ config, sdr, perfil, licoes, historico, ctx,
   const silencio = j?.silencio === true && !brutos.some((b) => String(b || '').trim());
   if (silencio) return { baloes: [], silencio: true, ctx, chamadas, avisos: ['Ficou em silêncio: o cliente estava só encerrando a conversa.'], uso, ms: Date.now() - t0, prompt: sistema };
   const anteriores = historico.filter((h) => h.papel !== 'cliente').map((h) => String(h.texto || ''));
-  const { baloes, avisos } = limparBaloes(brutos, {
+  const limpo = limparBaloes(brutos, {
     jaFalou: anteriores.length > 0,
     anteriores,
     ultimoCliente: String(historico[historico.length - 1]?.texto || ''),
     nomeCliente: ctx.lead?.first_name || ctx.lead?.full_name || ctx.nomeCliente || '',
   });
+  const avisos = [...avisosRevisao, ...limpo.avisos];
+  // Última barreira: o que a revisão não resolveu, o código resolve.
+  const corr = corrigirResposta(limpo.baloes, { ctx, historico });
+  const baloes = corr.baloes;
+  avisos.push(...corr.avisos);
+  // Texto cortado por tamanho: o resto está na página oficial — vai o link.
+  if (limpo.cortouTexto && baloes.length) {
+    const link = chamadas.map((c) => c.resultado?.pagina_oficial).find(Boolean);
+    if (link && !baloes.some((b) => b.includes(link))) {
+      baloes[baloes.length - 1] += `\n\nO resto está aqui, dia a dia: ${link}`;
+      avisos.push('Coloquei o link da página no lugar do texto cortado.');
+    }
+  }
   // Passou pro SDR: o último recado não pode puxar assunto nem dizer "vou seguir
   // aqui com você" (teste de 30/11, cliente bravo). Corta frases com pergunta ou
   // promessa de continuar; se não sobrar nada, recado padrão.

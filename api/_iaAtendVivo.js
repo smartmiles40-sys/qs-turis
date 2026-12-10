@@ -110,6 +110,9 @@ async function soltar(leadId, extra = {}) {
   }).catch((e) => console.warn('[ia-vivo] não soltei a trava:', e?.message));
 }
 
+/** O aviso que api/_metaEntrada.js grava quando a Meta não repassa o conteúdo. */
+const AVISO_DA_META = /^⚠️ Mensagem( do tipo "[^"]*")? que o WhatsApp não repassa ao sistema/;
+
 /** Tira a assinatura "*Nome*" da 1ª linha (pro histórico que a IA lê). */
 const semAssinatura = (t) => String(t || '').replace(/^\*[^*\n]{1,40}\*\n/, '');
 
@@ -120,6 +123,9 @@ function historicoDoWhatsApp(msgs) {
     let texto = m.direction === 'in'
       ? (m.transcricao || m.content || (m.attachments?.length ? '[mandou um arquivo/foto]' : ''))
       : semAssinatura(m.content);
+    // 10/12: o aviso interno "⚠️ Mensagem do tipo "unknown" que o WhatsApp não repassa…"
+    // chegava pra IA como fala do cliente e ela respondia "recebi uma mensagem tipo unknown".
+    if (m.direction === 'in' && AVISO_DA_META.test(String(texto))) texto = '[mandou uma mensagem que não abre por aqui]';
     if (!String(texto).trim()) continue;
     // 02/12: pausa grande antes de uma fala do cliente vira marca de tempo, pra
     // ela saber que ele está RETOMANDO (e não continuando o assunto de agora).
