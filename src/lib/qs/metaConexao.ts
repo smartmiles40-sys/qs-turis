@@ -31,6 +31,29 @@ export interface NumeroMeta {
   ultimaEntrada: string | null;
   /** Só número de SDR (conta própria na Coexistence): modelos da conta dele. */
   modelos?: { aprovados: number; pendentes: number; recusados: number; total: number; erro?: string } | null;
+  /** Saúde na Meta (0519): o vigia lê a cada ~20 min. */
+  saude?: SaudeNumero;
+}
+
+export interface SaudeNumero {
+  podeEnviar: "AVAILABLE" | "LIMITED" | "BLOCKED" | string | null;
+  erros: { onde?: string; codigo?: number | string | null; texto?: string | null; solucao?: string | null }[];
+  marketingTravadoAte: string | null;
+  tudoTravadoAte: string | null;
+  motivo: string | null;
+  em: string | null;
+}
+
+export interface EventoSaude {
+  id: number;
+  phone_number_id: string | null;
+  waba_id: string | null;
+  tipo: string;
+  nivel: "alto" | "medio" | "info";
+  titulo: string;
+  detalhe: string | null;
+  valido_ate: string | null;
+  criado_em: string;
 }
 
 export interface PainelMeta {
@@ -38,6 +61,8 @@ export interface PainelMeta {
   cadastro: { appId: string | null; configId: string | null; podeTrocarCodigo: boolean };
   entrada: { ok: boolean | null; motivo: string | null; ultimoValidoEm?: string | null } | null;
   sdrs: { id: string; nome: string; papel?: string }[];
+  /** Últimos avisos da Meta e alertas do QS sobre os números (0519). */
+  eventos?: EventoSaude[];
 }
 
 async function post(body: Record<string, unknown>): Promise<Record<string, unknown>> {
@@ -54,6 +79,7 @@ export async function carregarPainelMeta(): Promise<PainelMeta> {
   return d as PainelMeta;
 }
 
+export const atualizarSaudeMeta = () => post({ acao: "meta-saude-atualizar" });
 export const salvarConfigId = (configId: string) => post({ acao: "meta-cadastro-salvar", configId });
 export const desconectarNumeroMeta = (phoneId: string) => post({ acao: "meta-desconectar", phoneId });
 export const copiarModelosDoOficial = (phoneId: string) => post({ acao: "meta-copiar-modelos", phoneId }) as Promise<{

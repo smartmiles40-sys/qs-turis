@@ -58,6 +58,7 @@ import { insert, rest } from './_supabaseAdmin.js';
 import { findLeadByPhone } from './_wa.js';
 import { processarMensagensDaMeta } from './_metaEntrada.js';
 import { eventoDaConta } from './_metaConexao.js';
+import { tratarAvisoDaMeta, registrarFalhas } from './_metaSaude.js';
 import {
   gravarPermissao, lerRespostaDePermissao, permissaoPorLigacaoDoCliente,
   moverParaCadenciaDePermissao,
@@ -238,6 +239,8 @@ async function handler(req, res) {
   const mensagensMeta = [];
   // Coexistence: offboarded/reconnected chegam no campo account_update.
   const eventosDeConta = [];
+  const avisosDeSaude = [];
+  const falhasDeSaude = [];
   for (const entry of Array.isArray(body?.entry) ? body.entry : []) {
     for (const ch of Array.isArray(entry?.changes) ? entry.changes : []) {
       // ── CAMPO `messages`: só a resposta de permissão nos interessa ─────────
@@ -247,6 +250,14 @@ async function handler(req, res) {
       if (ch?.field === 'account_update') {
         console.log(`[wa-calls] account_update da conta ${entry?.id}: ${JSON.stringify(ch.value || {}).slice(0, 400)}`);
         eventosDeConta.push({ wabaId: entry?.id, value: ch.value || {} });
+        avisosDeSaude.push({ field: ch.field, wabaId: entry?.id, value: ch.value || {} });
+        continue;
+      }
+      // Saúde do número (0519): qualidade/limite, modelo pausado, categoria trocada.
+      if (ch?.field === 'phone_number_quality_update' || ch?.field === 'message_template_status_update'
+          || ch?.field === 'template_category_update') {
+        console.log(`[wa-calls] ${ch.field} da conta ${entry?.id}: ${JSON.stringify(ch.value || {}).slice(0, 400)}`);
+        avisosDeSaude.push({ field: ch.field, wabaId: entry?.id, value: ch.value || {} });
         continue;
       }
       if (ch?.field === 'smb_message_echoes' || ch?.field === 'history') {
@@ -255,6 +266,11 @@ async function handler(req, res) {
       }
       if (ch?.field === 'messages') {
         mensagensMeta.push(ch);
+        // Falhas com código que pesa (0519): contadas por número pro alerta de cansaço.
+        for (const st of Array.isArray(ch.value?.statuses) ? ch.value.statuses : []) {
+          if (String(st?.status || '').toLowerCase() !== 'failed') continue;
+          falhasDeSaude.push({ phoneId: ch.value?.metadata?.phone_number_id || null, codigo: st?.errors?.[0]?.code, wamid: st?.id || null });
+        }
         for (const m of Array.isArray(ch.value?.messages) ? ch.value.messages : []) {
           const p = lerRespostaDePermissao(m);
           if (p) permissoes.push(p);
@@ -306,6 +322,11 @@ async function handler(req, res) {
   for (const e of eventosDeConta) {
     try { await eventoDaConta(e.wabaId, e.value); }
     catch (err) { console.error('[wa-calls] account_update falhou:', err?.message); }
+  }
+  for (const a of avisosDeSaude) await tratarAvisoDaMeta(a.field, a.wabaId, a.value);
+  if (falhasDeSaude.length) {
+    try { await registrarFalhas(falhasDeSaude); }
+    catch (err) { console.warn('[wa-calls] falhas de saúde não registradas:', err?.message); }
   }
 
   let mensagens = null;

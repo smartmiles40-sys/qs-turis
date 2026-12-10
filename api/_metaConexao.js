@@ -19,6 +19,7 @@
 // (qs_settings.meta_cadastro.config_id), que o admin cola na tela.
 // -----------------------------------------------------------------------------
 
+import { ultimosEventos } from './_metaSaude.js';
 import { rest } from './_supabaseAdmin.js';
 import { graph, credenciaisDaMeta, limparCacheMeta, apontarWebhookProQs, garantirNumeroDaVercel, copiarModelosDoOficial, contarModelos, descobrirWaba } from './_meta.js';
 import { saudeDaCaixaOficial } from './_waSaude.js';
@@ -274,7 +275,7 @@ export async function desconectarNumero(phoneId) {
 export async function listarConexoes() {
   await garantirNumeroDaVercel();
   const [linhas, cfg, saude, users] = await Promise.all([
-    rest('qs_wa_numeros_meta?select=phone_number_id,user_id,rotulo,waba_id,numero,nome_verificado,modo,status,segredo_id,conectado_em,cw_inbox_id,ultimo_erro,setor&order=criado_em.asc')
+    rest('qs_wa_numeros_meta?select=phone_number_id,user_id,rotulo,waba_id,numero,nome_verificado,modo,status,segredo_id,conectado_em,cw_inbox_id,ultimo_erro,setor,pode_enviar,saude_erros,marketing_travado_ate,travado_tudo_ate,restricao_motivo,saude_em&order=criado_em.asc')
       .catch(() => []),
     lerConfigCadastro(),
     saudeDaCaixaOficial().catch(() => null),
@@ -350,12 +351,23 @@ export async function listarConexoes() {
       metaErro,
       ultimaEntrada,
       modelos,
+      // Saúde na Meta (0519) — o vigia grava a cada ~20 min.
+      saude: {
+        podeEnviar: n.pode_enviar || null,          // AVAILABLE | LIMITED | BLOCKED
+        erros: Array.isArray(n.saude_erros) ? n.saude_erros : [],
+        marketingTravadoAte: n.marketing_travado_ate && new Date(n.marketing_travado_ate) > new Date() ? n.marketing_travado_ate : null,
+        tudoTravadoAte: n.travado_tudo_ate && new Date(n.travado_tudo_ate) > new Date() ? n.travado_tudo_ate : null,
+        motivo: n.restricao_motivo || null,
+        em: n.saude_em || null,
+      },
     };
   }));
 
+  const eventos = await ultimosEventos(30);
   return {
     ok: true,
     numeros,
+    eventos,
     cadastro: cfg,
     entrada: saude,
     sdrs: (users || []).filter((u) => u.role === 'sdr' || u.role === 'closer').map((u) => ({ id: u.id, nome: u.name, papel: u.role })),

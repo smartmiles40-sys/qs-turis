@@ -303,6 +303,18 @@ export const APOIO: SetorFluxo = {
           regras: ["Só lê, não corrige."], status: "no-ar", arquivos: ["api/qs-alertas.js"],
         },
         {
+          id: "apo-saude-whatsapp", titulo: "Saúde dos números do WhatsApp", quem: "Sistema", tela: "Configurações › WhatsApp (Meta) › Saúde dos números na Meta",
+          oque: "Vigia cada número na Meta (qualidade, limite por dia, restrição, modelo pausado) e avisa antes e depois da punição.",
+          regras: [
+            "Aviso da Meta chega na hora pelo webhook; a cada ~20 min o QS também lê a situação de cada número.",
+            "Alerta/atenção vira cartão no #ti (TI avisado) + sino do dono do número.",
+            "Avisa antes: 10+ mensagens de marketing seguradas (131049/131050) ou 100+ modelos de marketing num número em 24 h.",
+            "Número restringido: o QS barra modelo de marketing por ele (ou todo modelo, se a restrição for geral). Utilidade e conversa nas 24 h seguem.",
+          ],
+          proximos: [{ id: "apo-reportes-ti", quando: "alerta" }],
+          status: "nao-testado", obs: "No ar 10/12 (0519); ainda não chegou aviso real da Meta depois do deploy.", arquivos: ["api/_metaSaude.js", "api/wa-calls.js", "src/components/sdr/settings/ConexaoMeta.tsx"],
+        },
+        {
           id: "apo-pessoa-bitrix", titulo: "Toda pessoa vira contato Bitrix", quem: "Sistema", tela: "ficha › Contato › \"Enviar agora\"",
           oque: "Pessoa criada no QS deveria nascer como contato no Bitrix, com fila de pendências.",
           status: "desligado", obs: "REL_PESSOA_BITRIX_LIGADO não existe; só o envio manual.", arquivos: ["api/_relPessoaBitrix.js"],

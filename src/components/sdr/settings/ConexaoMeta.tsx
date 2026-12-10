@@ -17,8 +17,8 @@
 
 import { useCallback, useEffect, useState } from "react";
 import {
-  carregarPainelMeta, conectarPelaMeta, copiarModelosDoOficial, desconectarNumeroMeta, registrarNumeroMeta, salvarConfigId,
-  type NumeroMeta, type PainelMeta,
+  atualizarSaudeMeta, carregarPainelMeta, conectarPelaMeta, copiarModelosDoOficial, desconectarNumeroMeta, registrarNumeroMeta, salvarConfigId,
+  type EventoSaude, type NumeroMeta, type PainelMeta,
 } from "@/lib/qs/metaConexao";
 import { notifyError, notifySuccess } from "@/lib/qs/notify";
 import { apontarWebhookDaMeta } from "@/lib/qs/waInbox";
@@ -66,6 +66,124 @@ function modoDoDono(painel: PainelMeta, userId: string, atual: Pedido["modo"]): 
   return painel.sdrs.find((s) => s.id === userId)?.papel === "closer" ? "cloud" : "coexistencia";
 }
 
+const NIVEL_COR: Record<EventoSaude["nivel"], { fundo: string; cor: string; rotulo: string }> = {
+  alto: { fundo: "#FEE4E2", cor: "#B42318", rotulo: "Alerta" },
+  medio: { fundo: "#FEF0C7", cor: "#B54708", rotulo: "Atenção" },
+  info: { fundo: "#F4F6FA", cor: "#334155", rotulo: "Info" },
+};
+
+const PODE_TXT: Record<string, { txt: string; cor: string }> = {
+  AVAILABLE: { txt: "Meta: envio liberado", cor: "#0F7B34" },
+  LIMITED: { txt: "Meta: envio LIMITADO", cor: "#B54708" },
+  BLOCKED: { txt: "Meta: envio BLOQUEADO", cor: "#B42318" },
+};
+
+/** Faixa de saúde dentro do cartão do número (0519). */
+function SaudeDoNumero({ n }: { n: NumeroMeta }) {
+  const s = n.saude;
+  if (!s) return null;
+  const pode = s.podeEnviar ? PODE_TXT[s.podeEnviar] : null;
+  return (
+    <div className="flex flex-col gap-1">
+      {pode && <div className="text-[12px] font-medium" style={{ color: pode.cor }}>● {pode.txt}</div>}
+      {s.tudoTravadoAte && (
+        <div className="p-2 rounded-lg text-[12px]" style={{ background: "#FEE4E2", color: "#B42318" }}>
+          <strong>Restringido pela Meta até {quando(s.tudoTravadoAte)}:</strong> nenhum modelo sai por este número
+          (o QS barra). Responder quem escreveu nas últimas 24h continua.{s.motivo ? ` (${s.motivo})` : ""}
+        </div>
+      )}
+      {!s.tudoTravadoAte && s.marketingTravadoAte && (
+        <div className="p-2 rounded-lg text-[12px]" style={{ background: "#FEF0C7", color: "#B54708" }}>
+          <strong>Sem MARKETING até {quando(s.marketingTravadoAte)}:</strong> o QS barra modelo de marketing por este
+          número. Utilidade e conversa dentro das 24h seguem.{s.motivo ? ` (${s.motivo})` : ""}
+        </div>
+      )}
+      {s.podeEnviar && s.podeEnviar !== "AVAILABLE" && s.erros.length > 0 && (
+        <ul className="text-[12px] text-gray-700 list-disc pl-4">
+          {s.erros.slice(0, 4).map((e, i) => (
+            <li key={i}>{e.texto || "Sem descrição"}{e.codigo ? ` [${e.codigo}]` : ""}{e.solucao ? <span className="text-gray-500"> — {e.solucao}</span> : null}</li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
+/** Quadro geral: situação de cada número + últimos avisos da Meta (0519). */
+function QuadroSaude({ painel, ocupado, onAtualizar }: { painel: PainelMeta; ocupado: boolean; onAtualizar: () => void }) {
+  const [aberto, setAberto] = useState<number | null>(null);
+  const nomes = new Map(painel.numeros.map((n) => [n.phoneId, n.dono || n.nome || n.numero || n.phoneId]));
+  const eventos = (painel.eventos || []).slice(0, 15);
+  const leituras = painel.numeros.map((n) => n.saude?.em).filter(Boolean) as string[];
+  const ultima = leituras.sort().pop() || null;
+  return (
+    <section className="rounded-xl border border-gray-200 p-4 flex flex-col gap-3">
+      <div className="flex items-start justify-between gap-2">
+        <div>
+          <h3 className="text-sm font-bold text-gray-900">Saúde dos números na Meta</h3>
+          <p className="text-[12px] text-gray-500">
+            O QS lê qualidade, limite e restrições a cada ~20 min e recebe os avisos da Meta na hora. Alerta e atenção
+            viram cartão no #ti e avisam o dono do número. Última leitura: {quando(ultima)}.
+          </p>
+        </div>
+        <button disabled={ocupado} onClick={onAtualizar}
+          className="qs-tam-sm shrink-0 rounded-md px-2 py-1 text-[12px] font-medium border border-gray-300 bg-white hover:bg-gray-50 disabled:opacity-40">
+          Ler agora na Meta
+        </button>
+      </div>
+      <div className="overflow-x-auto">
+        <table className="w-full text-[12px]">
+          <thead>
+            <tr className="text-left text-gray-500">
+              <th className="py-1 pr-2 font-medium">Número</th>
+              <th className="py-1 pr-2 font-medium">Qualidade</th>
+              <th className="py-1 pr-2 font-medium">Limite/dia</th>
+              <th className="py-1 pr-2 font-medium">Envio</th>
+              <th className="py-1 font-medium">Trava</th>
+            </tr>
+          </thead>
+          <tbody>
+            {painel.numeros.filter((n) => n.status === "conectado").map((n) => {
+              const q = n.qualidade ? QUALIDADE[n.qualidade] : null;
+              const pode = n.saude?.podeEnviar ? PODE_TXT[n.saude.podeEnviar] : null;
+              const trava = n.saude?.tudoTravadoAte ? `tudo até ${quando(n.saude.tudoTravadoAte)}`
+                : n.saude?.marketingTravadoAte ? `marketing até ${quando(n.saude.marketingTravadoAte)}` : "—";
+              return (
+                <tr key={n.phoneId} className="border-t border-gray-100">
+                  <td className="py-1 pr-2">{n.dono || n.nome || "—"} <span className="text-gray-400">{n.numero || ""}</span>
+                    {n.setor && n.setor !== "comercial" ? <span className="text-gray-400"> · {n.setor}</span> : null}</td>
+                  <td className="py-1 pr-2" style={{ color: q?.cor }}>{q ? q.txt.split(" —")[0] : "—"}</td>
+                  <td className="py-1 pr-2">{n.limite ? (LIMITE[n.limite] || n.limite).replace(" conversas novas/dia", "") : "—"}</td>
+                  <td className="py-1 pr-2" style={{ color: pode?.cor }}>{pode ? pode.txt.replace("Meta: envio ", "") : "—"}</td>
+                  <td className="py-1" style={{ color: trava === "—" ? undefined : "#B42318" }}>{trava}</td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+      <div>
+        <div className="text-[12px] font-semibold text-gray-700 mb-1">Últimos avisos</div>
+        {eventos.length === 0 && <div className="text-[12px] text-gray-500">Nenhum aviso da Meta ainda.</div>}
+        <ul className="flex flex-col gap-1">
+          {eventos.map((e) => {
+            const c = NIVEL_COR[e.nivel] || NIVEL_COR.info;
+            return (
+              <li key={e.id} className="rounded-lg px-2 py-1 text-[12px]" style={{ background: c.fundo, color: c.cor }}>
+                <button className="w-full text-left" onClick={() => setAberto(aberto === e.id ? null : e.id)}>
+                  <strong>{c.rotulo}</strong> · {quando(e.criado_em)} · {e.titulo}
+                  {e.phone_number_id && nomes.get(e.phone_number_id) && !e.titulo.includes(String(nomes.get(e.phone_number_id))) ? ` (${nomes.get(e.phone_number_id)})` : ""}
+                </button>
+                {aberto === e.id && e.detalhe && <div className="mt-1 whitespace-pre-line text-gray-700">{e.detalhe}</div>}
+              </li>
+            );
+          })}
+        </ul>
+      </div>
+    </section>
+  );
+}
+
 export default function ConexaoMeta() {
   const [painel, setPainel] = useState<PainelMeta | null>(null);
   const [erro, setErro] = useState<string | null>(null);
@@ -85,6 +203,19 @@ export default function ConexaoMeta() {
   }, []);
 
   useEffect(() => { void carregar(); }, [carregar]);
+
+  async function lerSaude() {
+    setOcupado(true);
+    try {
+      await atualizarSaudeMeta();
+      await carregar();
+      notifySuccess("Saúde dos números lida na Meta.");
+    } catch (e) {
+      notifyError(e instanceof Error ? e.message : "Não consegui ler na Meta.");
+    } finally {
+      setOcupado(false);
+    }
+  }
 
   async function guardarConfig() {
     setOcupado(true);
@@ -214,6 +345,8 @@ export default function ConexaoMeta() {
         </div>
       )}
 
+      <QuadroSaude painel={painel} ocupado={ocupado} onAtualizar={() => void lerSaude()} />
+
       {/* ── Números ──────────────────────────────────────────────────────── */}
       <section className="grid gap-3 sm:grid-cols-2">
         {painel.numeros.filter((n) => n.setor !== "relacionamento" && n.setor !== "marketing").map((n) => {
@@ -236,6 +369,7 @@ export default function ConexaoMeta() {
               </div>
               {q && <div className="text-[12px] font-medium" style={{ color: q.cor }}>● {q.txt}</div>}
               {n.limite && <div className="text-[12px] text-gray-600">Limite: {LIMITE[n.limite] || n.limite}</div>}
+              <SaudeDoNumero n={n} />
               {n.metaErro && <div className="text-[12px]" style={{ color: "#B42318" }}>A Meta respondeu: {n.metaErro}</div>}
               {ligado && n.statusMeta && n.statusMeta !== "CONNECTED" && (
                 <div className="p-2 rounded-lg text-[12px]" style={{ background: "#FEF0C7", color: "#B54708" }}>

@@ -25,6 +25,7 @@ export const VISAO_GERAL: { setor: string; titulo: string; texto: string }[] = [
 ];
 
 export const MUDANCAS: Mudanca[] = [
+  { data: "10/12/2026", setor: "apoio", texto: "Saúde dos números do WhatsApp: avisos da Meta (restrição, qualidade, limite, modelo pausado) viram cartão no #ti + sino do dono; alerta antes da punição; número restringido não manda marketing; quadro em Config › WhatsApp (Meta) (0519)." },
   { data: "09/12/2026", setor: "marketing", texto: "Conversas do WhatsApp e DMs do Instagram do Marketing em páginas de 50 (Anterior/Próxima): abre mais rápido; busca e filtros procuram em todas as conversas." },
   { data: "09/12/2026", setor: "comercial", texto: "Conversas (SDR e closer) em páginas de 50 (Anterior/Próxima) direto do banco: abre na hora em vez de baixar milhares de conversas; abas, filtros e busca valem na lista inteira (0518)." },
   { data: "09/12/2026", setor: "relacionamento", texto: "Atendimento (Conversas, Em viagem e Grupos; também no Financeiro) em páginas de 50 (Anterior/Próxima): o banco filtra e conta, a tela abre na hora e a cada 10 s atualiza só a página aberta (0517)." },

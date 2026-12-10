@@ -8,6 +8,7 @@
 //      hoje (1 aviso por pessoa por dia) e o resumo das tarefas atrasadas do
 //      SDR às 9h. Tudo idempotente: a chave do aviso impede repetir.
 //   1b. qs_avisos_vagas() → expedição acima do limite de vagas (0490), pro Ops.
+//   1c. vigiarSaude()     → saúde dos números na Meta (0519, a cada ~20 min).
 //   2. qs_avisos_limpar() → apaga avisos lidos há mais de 30 dias.
 //
 // Os avisos "de ação" (pedido novo, passou pra você, concluída, comentário…)
@@ -16,6 +17,7 @@
 
 import { rest, segredoConfere } from './_supabaseAdmin.js';
 import { comSentry } from './_sentry.js';
+import { vigiarSaude } from './_metaSaude.js';
 
 async function handler(req, res) {
   res.setHeader('Cache-Control', 'no-store');
@@ -43,6 +45,12 @@ async function handler(req, res) {
     saida.vagas = await rest('rpc/qs_avisos_vagas', { method: 'POST', body: {} });
   } catch (e) {
     console.warn('[avisos] vagas falhou:', String(e?.message || '').slice(0, 200));
+  }
+  // 0519: saúde dos números na Meta (qualidade, limite, restrição) — a cada ~20 min.
+  try {
+    saida.metaSaude = await vigiarSaude();
+  } catch (e) {
+    console.warn('[avisos] saúde da Meta falhou:', String(e?.message || '').slice(0, 200));
   }
   try {
     saida.apagados = await rest('rpc/qs_avisos_limpar', { method: 'POST', body: {} });

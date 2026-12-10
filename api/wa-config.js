@@ -27,6 +27,7 @@ import { diagAutorizado, diagnosticoMeta } from './_metaDiag.js';
 import { sincronizarPermissao, gravarPermissao, lerPermissaoLocal, permissaoVale } from './_permissaoLigacao.js';
 import { coordenaSetor } from './_coordena.js';
 import { comSentry } from './_sentry.js';
+import { vigiarSaude } from './_metaSaude.js';
 
 /** Só admin/gestor mexe nos modelos e nas respostas prontas. */
 async function ehAdmin(userId) {
@@ -492,6 +493,11 @@ async function handler(req, res) {
       const r = await pedirHistorico(String(body.phoneId || ''));
       if (r.erro) return res.status(400).json({ error: r.erro });
       console.log(`[wa-config] pedir histórico ${body.phoneId}: ${JSON.stringify(r).slice(0, 600)}`);
+      return res.status(200).json(r);
+    }
+    // Saúde dos números (0519): lê agora na Meta, sem esperar o vigia de 20 min.
+    if (body.acao === 'meta-saude-atualizar') {
+      const r = await vigiarSaude({ forcar: true });
       return res.status(200).json(r);
     }
     if (body.acao === 'meta-cadastro-salvar') {

@@ -196,7 +196,32 @@ export async function origemDasCredenciais() {
   };
 }
 
-export async function graph(path, { method = 'GET', body, token, timeoutMs = 12_000 } = {}) {
+export async function graph(path, opcoes = {}) {
+  // SAÚDE DOS NÚMEROS (0519, 10/12/2026): todo envio de MODELO passa por aqui —
+  // SDR, Rel, MKT. Número restringido pela Meta não manda (trava) e cada modelo
+  // de marketing que sai é contado (alerta de volume). Ver _metaSaude.js.
+  const { method = 'GET', body } = opcoes;
+  const envioDeModelo = method === 'POST' && body?.type === 'template' && /^\/\d+\/messages$/.test(String(path));
+  if (!envioDeModelo) return graphCru(path, opcoes);
+  const phoneId = String(path).split('/')[1];
+  const nome = body?.template?.name || '';
+  const saude = await import('./_metaSaude.js');
+  const { bloqueio, categoria } = await saude.conferirEnvioDeModelo(phoneId, nome, listarModelos);
+  if (bloqueio) {
+    console.warn(`[meta] modelo "${nome}" barrado no ${phoneId}: ${bloqueio}`);
+    const err = new Error(bloqueio);
+    err.metaCode = 'travado-qs';
+    err.status = 423;
+    throw err;
+  }
+  const j = await graphCru(path, opcoes);
+  if (categoria === 'MARKETING') {
+    await saude.registrarEnvioMkt(phoneId, nome, j?.messages?.[0]?.id || null).catch(() => {});
+  }
+  return j;
+}
+
+async function graphCru(path, { method = 'GET', body, token, timeoutMs = 12_000 } = {}) {
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), timeoutMs);
   try {
@@ -995,6 +1020,7 @@ export async function apontarWebhookProQs(urlBase) {
   // lista mínima em vez de deixar o número sem webhook.
   const callback = `${String(urlBase).replace(/\/+$/, '')}/api/wa-calls`;
   const listas = [
+    'messages,calls,smb_message_echoes,smb_app_state_sync,history,account_update,message_template_status_update,phone_number_quality_update,template_category_update',
     'messages,calls,smb_message_echoes,smb_app_state_sync,history,account_update,message_template_status_update,phone_number_quality_update',
     'messages,calls',
   ];
