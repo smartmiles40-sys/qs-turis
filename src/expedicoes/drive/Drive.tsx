@@ -43,8 +43,10 @@ type Pasta = CategoriaArquivo | "Todos";
 
 export default function Drive({ expedicaoId, passageiroId = null, somenteLeitura: soLerProp, pastaInicial, categorias = CATEGORIA_ARQUIVO, onMudou,
   pasta: pastaFora, onPasta, ocultarPastas = false, onArquivos }: PropsDrive) {
-  const { somenteLeitura: soLerCtx, avisar } = useExp();
-  const soLer = soLerCtx || Boolean(soLerProp);
+  // 10/12 (0521): o Drive segue podeMexerArquivos — o Relacionamento, que só lê o
+  // resto de Expedições, sobe/renomeia/apaga arquivos aqui.
+  const { podeMexerArquivos, avisar } = useExp();
+  const soLer = !podeMexerArquivos || Boolean(soLerProp);
   const inicial = (categorias as readonly string[]).includes(pastaInicial ?? "") ? (pastaInicial as CategoriaArquivo) : "Todos";
   const [pastaLocal, setPastaLocal] = useState<Pasta>(inicial);
   const pasta: Pasta = pastaFora ?? pastaLocal;

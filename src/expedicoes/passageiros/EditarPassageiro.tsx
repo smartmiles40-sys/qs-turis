@@ -222,7 +222,7 @@ export default function EditarPassageiro({ exp, pax, dados, resultado, posicao, 
 
             <Bloco titulo="Documentos do passageiro">
               <PassaporteAnexo exp={exp} pax={pax} arquivos={dados.arquivos} onMudou={onMudou} />
-              <div className="mt-3"><Drive expedicaoId={exp.id} passageiroId={pax.id} somenteLeitura={somenteLeitura} categorias={PASTAS_PAX} onMudou={onMudou} /></div>
+              <div className="mt-3"><Drive expedicaoId={exp.id} passageiroId={pax.id} categorias={PASTAS_PAX} onMudou={onMudou} /></div>
             </Bloco>
             <Bloco titulo="Quarto e acompanhante">
               <QuartoAcompanhante pax={pax} quartos={dados.quartos} alocacoes={dados.alocacoes} todos={dados.pax} />

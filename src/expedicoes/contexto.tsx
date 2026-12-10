@@ -17,6 +17,8 @@ export interface ExpCtx {
   emValidacao: boolean;
   /** Relacionamento só vê, mas aprova/recusa inscrições (regra do app antigo). */
   podeDecidirInscricao: boolean;
+  /** 10/12 (0521): Relacionamento só vê, mas sobe/renomeia/apaga ARQUIVOS (Drive). */
+  podeMexerArquivos: boolean;
   /** Aberto de dentro do Relacionamento (03/12: lá não há atalhos pro Pronto pro app/Saúde do Ops). */
   setorRelacionamento: boolean;
   usuarios: UsuarioRow[];
@@ -52,6 +54,7 @@ export function ExpProvider({ ir, setorRelacionamento, children }: {
   children: ReactNode;
 }) {
   const [somenteLeitura, setSomenteLeitura] = useState(true);
+  const [arquivosLivres, setArquivosLivres] = useState(false);
   const [usuarios, setUsuarios] = useState<UsuarioRow[]>([]);
   const [sinal, setSinal] = useState(0);
   const [toast, setToast] = useState<{ texto: string; tom: "ok" | "erro" } | null>(null);
@@ -74,6 +77,7 @@ export function ExpProvider({ ir, setorRelacionamento, children }: {
   }, []);
   useEffect(() => {
     supabase.rpc("is_readonly").then(({ data, error }) => setSomenteLeitura(error ? true : Boolean(data)));
+    supabase.rpc("exp_pode_mexer_arquivos").then(({ data, error }) => setArquivosLivres(!error && Boolean(data)));
   }, []);
   // Mesma leitura guardada que os agregados usam (lib/cache.ts) — uma ida só ao banco.
   useEffect(() => { listarUsuarios().then(setUsuarios).catch(() => setUsuarios([])); }, [sinal]);
@@ -100,6 +104,7 @@ export function ExpProvider({ ir, setorRelacionamento, children }: {
     somenteLeitura: somenteLeitura || emValidacao,
     emValidacao,
     podeDecidirInscricao: !emValidacao && (!somenteLeitura || setorRelacionamento),
+    podeMexerArquivos: !emValidacao && (!somenteLeitura || arquivosLivres),
     setorRelacionamento,
     usuarios,
     recarregarUsuarios: () => { esquecer("usuarios"); setSinal((n) => n + 1); },
@@ -117,7 +122,7 @@ export function ExpProvider({ ir, setorRelacionamento, children }: {
       )}
       {somenteLeitura && !emValidacao && (
         <div className="mb-3 px-3 py-2 rounded-lg text-[12.5px]" style={{ background: "var(--warn-bg)", color: "var(--warn-ink)", border: "1px solid var(--warn-line)" }}>
-          Modo leitura — você vê tudo das Expedições.{setorRelacionamento ? " Pode aprovar e recusar inscrições, mas não editar o resto." : " Edições ficam desativadas."}
+          Modo leitura — você vê tudo das Expedições.{setorRelacionamento || arquivosLivres ? " Pode aprovar e recusar inscrições e subir arquivos, mas não editar o resto." : " Edições ficam desativadas."}
         </div>
       )}
       {children}

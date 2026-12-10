@@ -25,6 +25,7 @@ export const VISAO_GERAL: { setor: string; titulo: string; texto: string }[] = [
 ];
 
 export const MUDANCAS: Mudanca[] = [
+  { data: "10/12/2026", setor: "rel", texto: "Relacionamento sobe arquivo nas Expedições: envia, renomeia, muda de pasta e apaga arquivos (da expedição e do passageiro). O resto de Expedições continua só leitura pro Rel (0521)." },
   { data: "10/12/2026", setor: "financeiro", texto: "Nova área restrita \"Financeiro - STFV\" no Trocar de setor (#financeiro-stfv), só para o dono. Por enquanto vazia." },
   { data: "10/12/2026", setor: "ops", texto: "Perfil único em Expedições: lista de passageiros, matriz, prontidão, Rooming da Logística e Clube de viajantes abrem o MESMO perfil da pessoa. No Rooming, clicar no nome abre o perfil sem sair do quadro. Saíram a página completa, a gaveta de prontidão e o perfil antigo do Clube (o que só eles tinham foi pro perfil: pedir a outro setor, acesso ao app, aba Expedições e Excluir da base)." },
   { data: "10/12/2026", setor: "comercial", texto: "IA de atendimento revisa a resposta antes de mandar: não diz \"marquei\" sem ter marcado, não repete pergunta que o cliente já respondeu, promessa de \"vou checar\" vira tarefa pro SDR, roteiro longo vira resumo + link, e mensagem que não abre não aparece mais como \"unknown\"." },

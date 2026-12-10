@@ -117,7 +117,7 @@ function GavetaContrato({ exp, pax, onFechar, onMudou }: { exp: ExpedicaoRow; pa
         Contrato assinado
       </label>
       <p className="text-[12px] mt-3 mb-2" style={{ color: "var(--ink3)" }}>Anexe o PDF/imagem do contrato assinado. Fica na pasta "Contrato" do passageiro.</p>
-      <Drive expedicaoId={exp.id} passageiroId={pax.id} somenteLeitura={somenteLeitura} pastaInicial="Contrato" categorias={["Contrato"]} onMudou={onMudou} />
+      <Drive expedicaoId={exp.id} passageiroId={pax.id} pastaInicial="Contrato" categorias={["Contrato"]} onMudou={onMudou} />
     </Gaveta>
   );
 }
