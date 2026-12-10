@@ -3,8 +3,10 @@
 // Planilha com edição na própria célula, busca e filtros (status/tipo/formulário
 // pendente), KPIs, Líderes separados, divisão G1/G2 (admin), quarto do 1º trecho,
 // prontidão por passageiro, criar/puxar da base/importar CSV e exportar .xlsx.
-// Endereços: …/passageiros/pax/<id> (gaveta do pax), …/pax/<id>/perfil (página
-// completa) e …/passageiros/prontidao/<id> (gaveta de prontidão).
+// Endereços: …/passageiros/pax/<id> (o perfil único, PerfilViajante) e
+// …/passageiros/prontidao/<id> (o mesmo perfil, já na aba Prontidão). 10/12: a
+// "página completa" (…/pax/<id>/perfil) e a gaveta de prontidão separada saíram —
+// links antigos com /perfil abrem o mesmo perfil.
 // Cockpit (redesign 29/10, spec §3.2 + §4.2): alterna "Matriz" (padrão — uma coluna
 // por requisito, com placar) e "Planilha" (esta tabela de sempre, com todas as
 // edições). Depois do embarque os KPIs viram "pendências administrativas" (nada
@@ -36,10 +38,8 @@ import type { InscricaoPendenteRow } from "../lib/database";
 const InscricoesDaViagem = lazy(() => import("../paginas/Inscricoes"));
 import { exportarPassageiros } from "./exportar";
 import { AdicionarExistente, ImportarPassageiros, NovoPassageiro } from "./Criar";
-import EditarPassageiro from "./EditarPassageiro";
+import PerfilViajante from "./PerfilViajante";
 import CancelarVendaModal from "@/cancelamento/CancelarVendaModal";
-import PerfilPax from "./PerfilPax";
-import { GavetaProntidao } from "./Prontidao";
 import { FotoPax, SeloFidelidade, SeloProntidao, SeloSemFicha, SeloStatus, SeloTipo } from "./pecas";
 import { Segmented } from "@/components/ui";
 import MatrizPassageiros from "./MatrizPassageiros";
@@ -184,15 +184,10 @@ export default function PainelPassageiros({ exp, sub, onMudou }: { exp: Expedica
   }, [filtrados, sort, usaGrupos, indice, pront, quartosDoPax]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // ── endereço: pax / perfil / prontidão
-  const [modo, alvoId, extra] = sub;
+  const [modo, alvoId] = sub;
   const alvo = alvoId ? dados?.pax.find((p) => p.id === alvoId) : undefined;
 
   if (!dados) return <Carregando />;
-
-  if (modo === "pax" && extra === "perfil" && alvo) {
-    return <PerfilPax exp={exp} pax={alvo} dados={dados} posicao={posicoes[alvo.id]} admin={admin} onMudou={recarregar}
-      onVoltar={() => irSub()} onEditar={() => irSub(`pax/${alvo.id}`)} />;
-  }
 
   const kpi = {
     total: dados.pax.length,
@@ -492,14 +487,9 @@ export default function PainelPassageiros({ exp, sub, onMudou }: { exp: Expedica
       <CancelarVendaModal aberto={!!cancelarPax} area="operacional" passageiros={cancelarPax ? [cancelarPax] : []}
         onFechar={() => setCancelarPax(null)}
         onFeito={(_r, msg) => { setCancelarPax(null); avisar(msg); recarregar(); }} />
-      {modo === "pax" && alvo && (
-        <EditarPassageiro key={alvo.id} exp={exp} pax={alvo} dados={dados} resultado={pront.get(alvo.id)} posicao={posicoes[alvo.id]} admin={admin}
-          onFechar={() => irSub()} onMudou={recarregar} onPerfil={() => irSub(`pax/${alvo.id}/perfil`)}
-          onMovido={(nova) => { carregarPessoas(); onMudou(); ir(tela, `${nova}/passageiros/pax/${alvo.id}`); }} />
-      )}
-      {modo === "prontidao" && alvo && (
-        <GavetaProntidao exp={exp} pax={alvo} resultado={pront.get(alvo.id)} requisitos={dados.requisitos.filter((r) => r.passageiro_id === alvo.id)}
-          arquivos={dados.arquivos} onMudou={recarregar} onFechar={() => irSub()} />
+      {(modo === "pax" || modo === "prontidao") && alvo && (
+        <PerfilViajante key={alvo.id} paxId={alvo.id} exp={exp} dados={dados} abaInicial={modo === "prontidao" ? "prontidao" : "dados"}
+          onFechar={() => irSub()} onMudou={() => { recarregar(); carregarPessoas(); }} />
       )}
       {(modo === "pax" || modo === "prontidao") && alvoId && !alvo && (
         <p className="text-[12.5px]" style={{ color: "var(--ink3)" }}>Esse passageiro não está mais nesta expedição. <button className="underline" onClick={() => irSub()}>Fechar</button></p>

@@ -14,7 +14,7 @@ import { ANEXO_OPCIONAL, REQUISITOS_COM_ANEXO_OBRIGATORIO, REQUISITOS_DE_COLUNA,
 import { requisitosDoDestino } from "../lib/prontidao/requisitos-destino";
 import { formatDate } from "../lib/utils";
 import type { ArquivoRow, CategoriaArquivo, ExpedicaoRow, PassageiroRequisitoRow, PassageiroRow, StatusRequisito, TipoRequisito } from "../lib/database";
-import { Opcao, Ponto, SeloProntidao, useVerArquivo } from "./pecas";
+import { Opcao, Ponto, useVerArquivo } from "./pecas";
 import { apagarArquivo, atualizarPassageiro, criarInstancia, enviarArquivo, espalharVacina, gerarRequisitos, propagarVacina, salvarRequisito } from "./dados";
 import { camposVacinaAEspelhar } from "../lib/prontidao/vacina-regra";
 
@@ -99,18 +99,6 @@ export function ProntidaoConteudo({ exp, pax, resultado, requisitos, arquivos, o
         <GavetaRequisito exp={exp} pax={pax} req={aberto.req} arquivos={arquivos} onMudou={onMudou} onFechar={() => setAberto(null)} />
       )}
     </div>
-  );
-}
-
-/** Gaveta aberta pelo selo da tabela (#…/passageiros/prontidao/<paxId>). */
-export function GavetaProntidao(p: Base & { resultado?: ResultadoProntidao; onFechar: () => void }) {
-  return (
-    <Gaveta aberta titulo={p.pax.nome_completo} onFechar={p.onFechar} largura={520}
-      subtitulo={<span className="inline-flex items-center gap-2">Prontidão de embarque {p.resultado && <SeloProntidao p={p.resultado.prontidao} />}</span>}
-      rodape={<Botao onClick={p.onFechar}>Fechar</Botao>}>
-      <p className="text-[12px] mb-3" style={{ color: "var(--ink3)" }}>Clique numa exigência para editar ou anexar.</p>
-      <ProntidaoConteudo {...p} />
-    </Gaveta>
   );
 }
 

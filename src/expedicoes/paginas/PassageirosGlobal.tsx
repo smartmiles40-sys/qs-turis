@@ -12,17 +12,18 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { Botao, Campo, Entrada, Vazio } from "@/rel/ui";
 import { useExp } from "../contexto";
 import { Carregando, Gaveta, Selo, useAoVivo } from "../ui";
-import { lerPorIds, listarExpedicoes } from "../lib/banco";
+import { listarExpedicoes } from "../lib/banco";
 import type { PessoaAgregada } from "../lib/pessoas";
 import { listPessoasUnificadas, type PessoaUnificada } from "./_globais/pessoasUnificadas";
 import { esquecer } from "../lib/cache";
 import { nivelFidelidade } from "../lib/fidelidade";
 import { mascaraCpf } from "../lib/cpf";
 import { formatDate } from "../lib/utils";
-import type { ArquivoRow, ExpedicaoRow } from "../lib/database";
+import type { ExpedicaoRow } from "../lib/database";
 import { FotoAvatar, Pilula, useLinksDeArquivos } from "./_globais/pecas";
 import { exportarPassageirosXlsx, idadeDe } from "./_globais/excel";
-import { ListaExpedicoes, PessoaGaveta } from "./_globais/PessoaGaveta";
+import PerfilViajante from "../passageiros/PerfilViajante";
+import type { AbaPerfil } from "../passageiros/EditarPassageiro";
 import { ImportarCsvGlobal } from "./_globais/ImportarCsvGlobal";
 import { criarPassageiroAvulso } from "./_globais/pessoaAcoes";
 
@@ -42,7 +43,7 @@ const COLUNAS: Coluna[] = [
 ];
 
 export default function PassageirosGlobal() {
-  const { somenteLeitura, ir, avisar } = useExp();
+  const { somenteLeitura, avisar } = useExp();
   const [pessoas, setPessoas] = useState<PessoaUnificada[] | null>(null);
   const [expedicoes, setExpedicoes] = useState<ExpedicaoRow[]>([]);
   const [erro, setErro] = useState<string | null>(null);
@@ -51,9 +52,13 @@ export default function PassageirosGlobal() {
   const [ordemCol, setOrdemCol] = useState("nome");
   const [ordemDir, setOrdemDir] = useState<"asc" | "desc">("asc");
   const [filtrosCol, setFiltrosCol] = useState<Record<string, string>>({});
-  const [abertaChave, setAbertaChave] = useState<string | null>(null);
-  const [arquivosAberta, setArquivosAberta] = useState<ArquivoRow[]>([]);
-  const [expedicoesDe, setExpedicoesDe] = useState<PessoaAgregada | null>(null);
+  // 10/12: o Clube abre o MESMO perfil do resto de Expedições (PerfilViajante),
+  // na reserva mais recente da pessoa; dali a aba Expedições troca de viagem.
+  const [perfil, setPerfil] = useState<{ paxId: string; aba: AbaPerfil } | null>(null);
+  const abrirPessoa = (p: PessoaAgregada, aba: AbaPerfil = "dados") => {
+    const paxId = p.passageiroIdAncora ?? p.idsPassageiros[0];
+    if (paxId) setPerfil({ paxId, aba });
+  };
   const [novo, setNovo] = useState(false);
   const [importar, setImportar] = useState(false);
   const [exportando, setExportando] = useState(false);
@@ -70,19 +75,6 @@ export default function PassageirosGlobal() {
   }, []);
   useEffect(() => { void carregar(false); }, [carregar]);
   useAoVivo([{ tabela: "passageiros" }], carregar, 2000);
-
-  // A pessoa aberta é procurada pela chave a cada recarga (pega os dados novos depois de salvar).
-  const aberta = useMemo(() => (abertaChave ? pessoas?.find((p) => p.chave === abertaChave) ?? null : null), [pessoas, abertaChave]);
-  const idsAberta = aberta?.idsPassageiros.join(",") ?? "";
-  const carregarArquivos = useCallback(async () => {
-    if (!idsAberta) { setArquivosAberta([]); return; }
-    try { setArquivosAberta(await lerPorIds<ArquivoRow>("arquivos", "passageiro_id", idsAberta.split(","))); } catch { setArquivosAberta([]); }
-  }, [idsAberta]);
-  useEffect(() => { void carregarArquivos(); }, [carregarArquivos]);
-
-  const tipoExp = useMemo(() => new Map(expedicoes.map((e) => [e.id, e.tipo])), [expedicoes]);
-  const abrirExp = (expId: string, paxId?: string) =>
-    ir(tipoExp.get(expId) === "pacote" ? "pacotes" : "expedicoes", paxId ? `${expId}/passageiros/pax/${paxId}` : `${expId}/passageiros`);
 
   const termo = busca.trim().toLowerCase();
   const algumFiltro = termo.length > 0 || Object.values(filtrosCol).some((v) => v.trim());
@@ -177,7 +169,7 @@ export default function PassageirosGlobal() {
           </div>
           {ordenadas.length === 0 ? <SemResultado /> : (
             <div className="grid gap-3" style={{ gridTemplateColumns: "repeat(auto-fill, minmax(250px, 1fr))" }}>
-              {ordenadas.map((p) => <CardViajante key={p.chave} pessoa={p} foto={p.foto_arquivo_id ? fotos[p.foto_arquivo_id] : null} onAbrir={() => setAbertaChave(p.chave)} />)}
+              {ordenadas.map((p) => <CardViajante key={p.chave} pessoa={p} foto={p.foto_arquivo_id ? fotos[p.foto_arquivo_id] : null} onAbrir={() => abrirPessoa(p)} />)}
             </div>
           )}
         </>
@@ -195,7 +187,7 @@ export default function PassageirosGlobal() {
               ) : ordenadas.map((p) => {
                 const idade = idadeDe(p.data_nascimento);
                 return (
-                  <tr key={p.chave} onClick={() => setAbertaChave(p.chave)} title="Abrir perfil do passageiro" className="border-t rel-linha cursor-pointer" style={{ borderColor: "var(--line)" }}>
+                  <tr key={p.chave} onClick={() => abrirPessoa(p)} title="Abrir perfil do passageiro" className="border-t rel-linha cursor-pointer" style={{ borderColor: "var(--line)" }}>
                     <td className="px-3 py-1.5 whitespace-nowrap">
                       <span className="inline-flex items-center gap-2 font-semibold" style={{ color: "var(--rel-ink)" }}>
                         <FotoAvatar nome={p.nome_completo} url={p.foto_arquivo_id ? fotos[p.foto_arquivo_id] : null} tamanho={24} />{p.nome_completo}
@@ -208,7 +200,7 @@ export default function PassageirosGlobal() {
                     <td className="px-3 py-1.5 text-[12px]" style={{ color: "var(--ink2)" }}>{p.email ?? "—"}</td>
                     <td className="px-3 py-1.5 text-[12px] whitespace-nowrap" style={{ color: "var(--ink2)" }}>{p.telefone ?? "—"}</td>
                     <td className="px-3 py-1.5 text-center" onClick={(e) => e.stopPropagation()}>
-                      <button type="button" disabled={p.totalExpedicoes === 0} onClick={() => setExpedicoesDe(p)} title={p.totalExpedicoes > 0 ? "Ver as expedições desta pessoa" : "Sem expedições"} className="disabled:opacity-60 disabled:cursor-default">
+                      <button type="button" disabled={p.totalExpedicoes === 0} onClick={(e) => { e.stopPropagation(); abrirPessoa(p, "expedicoes"); }} title={p.totalExpedicoes > 0 ? "Ver as expedições desta pessoa" : "Sem expedições"} className="disabled:opacity-60 disabled:cursor-default">
                         <Selo tom={p.totalExpedicoes > 0 ? "lista" : "neutro"}>✈ {p.totalExpedicoes}</Selo>
                       </button>
                     </td>
@@ -220,16 +212,10 @@ export default function PassageirosGlobal() {
         </div>
       )}
 
-      {aberta && (
-        <PessoaGaveta key={aberta.chave} pessoa={aberta} arquivos={arquivosAberta} fotoUrl={aberta.foto_arquivo_id ? fotos[aberta.foto_arquivo_id] : null}
-          onFechar={() => setAbertaChave(null)} onMudou={() => { void carregar(); void carregarArquivos(); }} abrirExp={abrirExp} />
+      {perfil && (
+        <PerfilViajante key={perfil.paxId} paxId={perfil.paxId} abaInicial={perfil.aba}
+          onFechar={() => setPerfil(null)} onMudou={() => void carregar()} />
       )}
-
-      <Gaveta aberta={!!expedicoesDe} titulo={expedicoesDe?.nome_completo ?? ""} onFechar={() => setExpedicoesDe(null)}
-        subtitulo={expedicoesDe ? `${expedicoesDe.expedicoes.length} expediç${expedicoesDe.expedicoes.length === 1 ? "ão" : "ões"} — clique para abrir.` : undefined}
-        rodape={<Botao onClick={() => setExpedicoesDe(null)}>Fechar</Botao>}>
-        {expedicoesDe && <ListaExpedicoes pessoa={expedicoesDe} abrirExp={abrirExp} />}
-      </Gaveta>
 
       <NovoPassageiro aberta={novo} onFechar={() => setNovo(false)} onCriado={() => { setNovo(false); void carregar(); }} />
       <ImportarCsvGlobal aberta={importar} expedicoes={expedicoes} onFechar={() => setImportar(false)} onImportou={() => void carregar()} />

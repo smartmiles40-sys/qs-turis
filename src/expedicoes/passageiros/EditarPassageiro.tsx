@@ -6,6 +6,10 @@
 // reservas da pessoa. Embaixo: documentos (passaporte + Drive do pax), quarto e
 // acompanhante, perfil, passeios/extensões, ExpedAmigo (admin), mudar de
 // expedição e remover desta expedição.
+// 10/12 (Bruno: "só 1 tipo de perfil dentro de expedições"): esta gaveta é o PERFIL
+// ÚNICO. Abre sempre por PerfilViajante.tsx (que carrega o que falta). Ganhou o que
+// só a página completa (PerfilPax) e o Clube (PessoaGaveta) tinham: pedir a outro
+// setor, acesso ao app, aba Expedições (troca de reserva aqui mesmo) e excluir da base.
 import { useMemo, useState } from "react";
 import { Botao, Campo, Entrada } from "@/rel/ui";
 import { Abas, BotaoExcluir, Gaveta } from "../ui";
@@ -27,6 +31,13 @@ import BlocoFichaCliente from "@/clientes/BlocoFichaCliente";
 import { BlocoValoresPax } from "../valores/PainelValores";
 import CancelarVendaModal from "@/cancelamento/CancelarVendaModal";
 import ExtrairDadosClaude from "../extrair/ExtrairDadosClaude";
+import AcessoAppDoPassageiro from "../acessoApp/AcessoAppDoPassageiro";
+import { useQsAuth } from "@/contexts/QsAuthContext";
+import { BotaoPedirOutroSetor } from "@/solicitacoes/PedirOutroSetor";
+import { SETORES as SETORES_CENTRAL } from "@/solicitacoes/lib";
+import { ListaExpedicoes } from "../paginas/_globais/PessoaGaveta";
+import { excluirPessoa } from "../paginas/_globais/pessoaAcoes";
+import type { PessoaAgregada } from "../lib/pessoas";
 
 const CAMPOS_TEXTO = [
   "nome_completo", "cpf", "telefone", "passaporte", "validade_passaporte", "data_nascimento", "email", "observacoes",
@@ -43,14 +54,29 @@ function formDe(p: PassageiroRow): Form {
   return f;
 }
 
+export type AbaPerfil = "dados" | "prontidao" | "saude" | "expedicoes" | "cliente";
+
 type Props = {
   exp: ExpedicaoRow; pax: PassageiroRow; dados: DadosAba; resultado?: ResultadoProntidao; posicao?: number; admin: boolean;
-  onFechar: () => void; onMudou: () => void; onPerfil: () => void; onMovido: (novaExpId: string) => void;
+  abaInicial?: AbaPerfil;
+  /** A pessoa na base (todas as reservas dela) — liga a aba Expedições. */
+  pessoa?: PessoaAgregada | null;
+  /** Abre outra reserva da mesma pessoa nesta mesma gaveta. */
+  abrirReserva?: (expedicaoId: string, passageiroId: string) => void;
+  onFechar: () => void; onMudou: () => void; onMovido: (novaExpId: string) => void;
 };
 
-export default function EditarPassageiro({ exp, pax, dados, resultado, posicao, admin, onFechar, onMudou, onPerfil, onMovido }: Props) {
+export default function EditarPassageiro({ exp, pax, dados, resultado, posicao, admin, abaInicial = "dados", pessoa, abrirReserva, onFechar, onMudou, onMovido }: Props) {
   const { somenteLeitura, avisar, ir } = useExp();
-  const [aba, setAba] = useState<"dados" | "prontidao" | "saude" | "cliente">("dados");
+  const [aba, setAba] = useState<AbaPerfil>(abaInicial);
+  const { area } = useQsAuth();
+  const podePedir = SETORES_CENTRAL.includes(area);
+  const nReservas = pessoa?.expedicoes.length ?? 0;
+  // Outra reserva da pessoa: abre aqui mesmo (ou navega, se quem abriu não sabe trocar).
+  const abrirIda = (expId: string, paxId?: string) => {
+    if (paxId && abrirReserva) abrirReserva(expId, paxId);
+    else ir("expedicoes", paxId ? `${expId}/passageiros/pax/${paxId}` : `${expId}/passageiros`);
+  };
   const inicial = useMemo(() => formDe(pax), [pax]);
   const [f, setF] = useState<Form>(inicial);
   const [salvando, setSalvando] = useState(false);
@@ -115,7 +141,7 @@ export default function EditarPassageiro({ exp, pax, dados, resultado, posicao, 
       subtitulo={<span className="flex flex-wrap items-center gap-2">
         <SeloFidelidade posicao={posicao} />
         <span>Dados pessoais, prontidão e saúde do passageiro.</span>
-        <button className="underline" style={{ color: "var(--rel-ink)" }} onClick={onPerfil}>Abrir página completa</button>
+        {podePedir && <BotaoPedirOutroSetor deSetor={area} alvo={{ clienteId: pax.cliente_id ?? null, sobre: pax.nome_completo }} />}
         <ExtrairDadosClaude expedicaoId={exp.id} passageiroId={pax.id}
           gatilho={(abrir) => <button className="underline" style={{ color: "var(--rel-ink)" }} onClick={abrir} title="Extrair os dados deste passageiro pra conferir na Claude">Extrair p/ Claude</button>} />
       </span>}
@@ -127,9 +153,10 @@ export default function EditarPassageiro({ exp, pax, dados, resultado, posicao, 
         { id: "dados", rotulo: "Passageiro" },
         { id: "prontidao", rotulo: "Prontidão" },
         { id: "saude", rotulo: "Saúde" },
+        ...(nReservas > 0 ? [{ id: "expedicoes" as const, rotulo: `Expedições (${nReservas})` }] : []),
         { id: "cliente", rotulo: "Cliente" },
       ]} />
-      {resultado && aba !== "prontidao" && aba !== "cliente" && (
+      {resultado && aba !== "prontidao" && aba !== "cliente" && aba !== "expedicoes" && (
         <button className="mt-2 inline-flex items-center gap-1.5 text-[12px]" style={{ color: "var(--ink2)" }} onClick={() => setAba("prontidao")}>
           <Ponto s={resultado.prontidao === "Apto" ? "ok" : resultado.prontidao === "Atenção" ? "atencao" : "bloqueio"} /> Prontidão: {resultado.prontidao}
         </button>
@@ -203,6 +230,8 @@ export default function EditarPassageiro({ exp, pax, dados, resultado, posicao, 
             <PerfilConexoes pax={pax} fotoUrl={pax.foto_arquivo_id ? dados.fotos[pax.foto_arquivo_id] : null} />
             <PasseiosEExtensoes expId={exp.id} paxId={pax.id} />
             {admin && <LiberarExpedAmigo pax={pax} onMudou={onMudou} />}
+            {/* 0487: acesso ao app nasce na venda consolidada; aqui confere, copia o convite ou revoga (era da página completa). */}
+            <AcessoAppDoPassageiro clienteId={pax.cliente_id} passageiroId={pax.id} nome={pax.nome_completo} somenteLeitura={somenteLeitura} />
 
             {!somenteLeitura && (
               <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t" style={{ borderColor: "var(--line)" }}>
@@ -212,12 +241,20 @@ export default function EditarPassageiro({ exp, pax, dados, resultado, posicao, 
                 )}
                 <span className="inline-flex items-center gap-1 text-[12.5px]" style={{ color: "var(--err-ink)" }}>
                   <BotaoExcluir icone={false} rotulo="Remover desta expedição" titulo={`Remover "${pax.nome_completo}" desta expedição?`}
-                    descricao="Remove o passageiro apenas desta expedição. A pessoa continua no sistema (na base global e em outras expedições, se houver) e os arquivos dela ficam guardados. Para apagá-la de vez, use o perfil em Passageiros."
+                    descricao="Remove o passageiro apenas desta expedição. A pessoa continua no sistema (na base global e em outras expedições, se houver) e os arquivos dela ficam guardados. Para apagá-la de vez, use Excluir da base."
                     onConfirmar={async () => {
                       const r = await removerPassageiro(pax.id);
                       avisar(r === "avulso" ? "Removido da expedição — a pessoa continua na base." : "Removido desta expedição.");
                       onMudou(); onFechar();
                     }} />
+                </span>
+                {/* Era do perfil do Clube de viajantes (PessoaGaveta). */}
+                <span className="inline-flex items-center gap-1 text-[12.5px]" style={{ color: "var(--err-ink)" }}>
+                  <BotaoExcluir icone={false} rotulo="Excluir da base" titulo={`Excluir "${pax.nome_completo}" da base?`} sucesso="Pessoa excluída da base"
+                    descricao={nReservas > 1
+                      ? `Esta pessoa está em ${nReservas} reservas. Excluir remove TODOS os registros dela do sistema, inclusive dessas expedições. Esta ação não pode ser desfeita.`
+                      : "Remove a pessoa do sistema inteiro (desta expedição e da base). Esta ação não pode ser desfeita."}
+                    onConfirmar={async () => { await excluirPessoa(pax.id); onMudou(); onFechar(); }} />
                 </span>
               </div>
             )}
@@ -235,9 +272,15 @@ export default function EditarPassageiro({ exp, pax, dados, resultado, posicao, 
             <SaudeCampos value={f.saude} onChange={(s) => setF((x) => ({ ...x, saude: s }))} expedicaoId={exp.id} passageiroId={pax.id} />
           </div>
         )}
+        {aba === "expedicoes" && pessoa && (
+          <div>
+            <p className="text-[12px] mb-3" style={{ color: "var(--ink3)" }}>Todas as viagens desta pessoa. Clique pra abrir a reserva aqui mesmo.</p>
+            <ListaExpedicoes pessoa={pessoa} abrirExp={abrirIda} />
+          </div>
+        )}
         {aba === "cliente" && (
           <BlocoFichaCliente passageiroIds={[pax.id]} passageiroAtual={pax.id} somenteLeitura={somenteLeitura} avisar={avisar} onMudou={onMudou}
-            abrirIda={(i) => ir(i.expedicao?.tipo === "pacote" ? "pacotes" : "expedicoes", `${i.expedicao_id}/passageiros/pax/${i.id}`)} />
+            abrirIda={(i) => abrirIda(i.expedicao_id, i.id)} />
         )}
       </div>
     </Gaveta>

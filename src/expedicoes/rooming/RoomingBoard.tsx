@@ -25,7 +25,7 @@
 // sozinhos (botão "Renumerar" fecha os buracos); o realtime de passageiro_quarto
 // agora funciona (tabela entrou na publicação na 0162).
 import { corrigirZoomDnd } from "@/lib/escala"; // 16/11: arrastar acompanha o mouse com o zoom do <html>
-import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { DndContext, PointerSensor, TouchSensor, useDraggable, useDroppable, useSensor, useSensors, type DragEndEvent } from "@dnd-kit/core";
 import { CSS } from "@dnd-kit/utilities";
 import { Avatar, Botao, Vazio } from "@/rel/ui";
@@ -38,6 +38,7 @@ import type { DadosRooming } from "./dados";
 import { calcularRooming, capacidade, primeiroNome, quartoCancelado, type Grupo, type GrupoTrecho, type Trecho } from "./calculos";
 import { GavetaCriarQuartos, GavetaDuplicar, GavetaEditarQuarto, type OrigemDuplicar, type PrefillHotel } from "./Gavetas";
 import { exportarRoomingExcel } from "./exportar";
+import PerfilViajante from "../passageiros/PerfilViajante";
 import { calcularPedidos, ROTULO_FONTE } from "./origem";
 
 /** Com quem cada passageiro pediu pra dividir e de onde veio (origem.ts). */
@@ -46,7 +47,9 @@ const CtxQuadro = createContext<{
   pares: Map<string, InfoPar>;
   alocar: (paxId: string, quartoId: string) => void;
   tirar: (paxId: string, t: Trecho) => void;
-}>({ pares: new Map(), alocar: () => {}, tirar: () => {} });
+  /** 10/12: abre o perfil único da pessoa por cima do quadro (PerfilViajante). */
+  abrirPerfil: (paxId: string) => void;
+}>({ pares: new Map(), alocar: () => {}, tirar: () => {}, abrirPerfil: () => {} });
 
 const erroDe = (e: unknown) => (e instanceof Error ? e.message : "Algo deu errado");
 
@@ -115,6 +118,7 @@ export default function RoomingBoard({ expId, dados, recarregar }: { expId: stri
   const [duplicar, setDuplicar] = useState<OrigemDuplicar | null>(null);
   const [recolhidos, setRecolhidos] = useState<Set<string>>(new Set());
   const [exportando, setExportando] = useState(false);
+  const [perfilDe, setPerfilDe] = useState<string | null>(null);
 
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 5 } }),
@@ -202,6 +206,7 @@ export default function RoomingBoard({ expId, dados, recarregar }: { expId: stri
     pares,
     alocar: (a: string, q: string) => void alocar(a, q),
     tirar: (a: string, t: Trecho) => void tirarDoQuarto(a, t),
+    abrirPerfil: (a: string) => setPerfilDe(a),
   }), [pares, localAloc, r]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const alternar = (k: string) => setRecolhidos((s) => { const n = new Set(s); if (n.has(k)) n.delete(k); else n.add(k); return n; });
@@ -260,6 +265,7 @@ export default function RoomingBoard({ expId, dados, recarregar }: { expId: stri
         <GavetaDuplicar expId={expId} origem={duplicar} onFechar={() => setDuplicar(null)} onSalvo={depois} />
       </div>
     </DndContext>
+    {perfilDe && <PerfilViajante paxId={perfilDe} onFechar={() => setPerfilDe(null)} onMudou={depois} />}
     </CtxQuadro.Provider>
   );
 }
@@ -535,8 +541,8 @@ function ZonaSoltar({ id, estilo, desligada, children }: { id: string; estilo: R
 function CartaoPax({ p, trechoKey, conexao, grupo, compacto, onTirar }: {
   p: PassageiroRow; trechoKey: string; conexao?: { cor: string; companheiros: string }; grupo: Grupo | null; compacto?: boolean; onTirar?: () => void;
 }) {
-  const { somenteLeitura, ir } = useExp();
-  const { pares } = useContext(CtxQuadro);
+  const { somenteLeitura } = useExp();
+  const { pares, abrirPerfil } = useContext(CtxQuadro);
   const par = pares.get(p.id);
   const { attributes, listeners, setNodeRef, transform, isDragging } = useDraggable({ id: `${trechoKey}::${p.id}`, disabled: somenteLeitura });
   const style: React.CSSProperties = {
@@ -544,6 +550,10 @@ function CartaoPax({ p, trechoKey, conexao, grupo, compacto, onTirar }: {
     ...(transform ? { transform: CSS.Translate.toString(transform), zIndex: 50, position: "relative" } : null),
     ...(isDragging ? { opacity: 0.6, boxShadow: "0 8px 20px rgba(0,0,0,.15)" } : null),
   };
+  // O nome abre o perfil num clique, mas continua servindo pra arrastar: se houve
+  // arraste, o clique que o navegador solta no fim é ignorado.
+  const arrastou = useRef(false);
+  useEffect(() => { if (isDragging) arrastou.current = true; }, [isDragging]);
   // Botões dentro do cartão não podem começar o arrastar.
   const semArrastar = { onPointerDown: (e: React.PointerEvent) => e.stopPropagation() };
   return (
@@ -552,10 +562,11 @@ function CartaoPax({ p, trechoKey, conexao, grupo, compacto, onTirar }: {
       {conexao && <span className="w-2.5 h-2.5 rounded-full flex-shrink-0" style={{ background: conexao.cor }} title={`Viaja com: ${conexao.companheiros}`} />}
       <Avatar nome={p.nome_completo} tamanho={compacto ? 18 : 20} />
       <div className="flex-1 min-w-0">
-        <div className="text-[12.5px] font-semibold truncate" style={{ color: "var(--ink)" }} title={p.nome_completo}>{p.nome_completo}</div>
+        <button type="button" onPointerDown={() => { arrastou.current = false; }} onClick={(e) => { e.stopPropagation(); if (arrastou.current) { arrastou.current = false; return; } abrirPerfil(p.id); }} title={`Abrir o perfil de ${p.nome_completo}`}
+          className="block max-w-full truncate text-left text-[12.5px] font-semibold hover:underline" style={{ color: "var(--ink)" }}>{p.nome_completo}</button>
         {par && (
-          <button type="button" {...semArrastar} onClick={(e) => { e.stopPropagation(); ir("expedicoes", `${p.expedicao_id ?? ""}/passageiros/pax/${p.id}`); }}
-            title={`De onde veio: ${par.fontes.join(", ")}. Clique pra abrir o cadastro.`}
+          <button type="button" {...semArrastar} onClick={(e) => { e.stopPropagation(); abrirPerfil(p.id); }}
+            title={`De onde veio: ${par.fontes.join(", ")}. Clique pra abrir o perfil.`}
             className="block max-w-full truncate text-left text-[10.5px] hover:underline" style={{ color: "var(--rel-ink)" }}>
             divide com {par.outros.map((o) => primeiroNome(o.nome_completo)).join(", ")} · {par.fontes.join(" + ")} ↗
           </button>

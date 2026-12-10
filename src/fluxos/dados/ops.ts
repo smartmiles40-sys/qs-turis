@@ -110,7 +110,7 @@ export const OPS: SetorFluxo = {
         {
           id: "ops-passageiros-docs", titulo: "Ficha e documentos", quem: "Operações", tela: "Expedição › Passageiros",
           oque: "Uma linha por passageiro: Passaporte, Seguro, Formulário, Quarto, Pagamento, Passagem. As exigências nascem sozinhas pelo destino.",
-          regras: ["Visto saiu da tabela em 08/12.", "Falta de documento aparece em amarelo, nunca vermelho.", "Divergência ficha × passageiro vai pra \"Arrumar cadastros\"."],
+          regras: ["Visto saiu da tabela em 08/12.", "Falta de documento aparece em amarelo, nunca vermelho.", "Divergência ficha × passageiro vai pra \"Arrumar cadastros\".", "Perfil único (10/12): em toda a área de Expedições, clicar numa pessoa abre o MESMO perfil (abas Passageiro, Prontidão, Saúde, Expedições, Cliente). A página completa, a gaveta de prontidão e o perfil do Clube de viajantes saíram."],
           proximos: [{ id: "ops-alertas-prazo" }, { id: "ops-saude" }, { id: "ops-pronto-app" }],
           status: "no-ar", arquivos: ["src/expedicoes/passageiros/MatrizPassageiros.tsx"],
         },
@@ -123,7 +123,7 @@ export const OPS: SetorFluxo = {
         {
           id: "ops-rooming", titulo: "Rooming: quem divide quarto", quem: "Operações", tela: "Expedição › Logística › Rooming",
           oque: "Quartos por hotel com uma vaga desenhada por lugar. O Ops clica na vaga livre e escolhe quem entra; quem pediu pra dividir aparece primeiro. Baixa Excel.",
-          regras: ["Cada um mostra \"divide com X · origem\" (Ops, Venda, Inscrição ou App).", "O banco barra quarto lotado, separar quem viaja junto, cancelado e 2 quartos no mesmo hotel.", "Quem sai da expedição sai do quarto sozinho."],
+          regras: ["Cada um mostra \"divide com X · origem\" (Ops, Venda, Inscrição ou App).", "O banco barra quarto lotado, separar quem viaja junto, cancelado e 2 quartos no mesmo hotel.", "Quem sai da expedição sai do quarto sozinho.", "Clicar no nome (ou no \"divide com\") abre o perfil da pessoa ali mesmo, sem sair do Rooming (10/12)."],
           proximos: [{ id: "ops-eventos-viagem", quando: "trocou quarto" }, { id: "ops-pronto-app" }],
           status: "nao-testado", obs: "Clique de alocar não testado com dado real.", arquivos: ["src/expedicoes/rooming/RoomingBoard.tsx"],
         },
