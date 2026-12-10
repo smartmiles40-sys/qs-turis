@@ -77,7 +77,7 @@ export const COMERCIAL: SetorFluxo = {
           id: "sdr-cadencia", titulo: "Atividades da cadência", quem: "Sistema", tela: "Fila de hoje",
           oque: "O lead vira \"em prospecção\" e ganha as atividades de cada dia da cadência (ligação, WhatsApp, Instagram) pro SDR dono.",
           regras: ["Nada nasce fora do expediente: lead de 19:31 ou sábado vai pro próximo dia útil.", "Manhã = prioridade alta, tarde = média.", "Temperatura vem do Bitrix ou da Fonte."],
-          proximos: [{ id: "sdr-boas-vindas" }, { id: "sdr-fila" }],
+          proximos: [{ id: "sdr-abertura" }, { id: "sdr-boas-vindas" }, { id: "sdr-fila" }],
           status: "no-ar", arquivos: ["api/_leads.js"],
         },
         {
@@ -85,6 +85,20 @@ export const COMERCIAL: SetorFluxo = {
           oque: "Lead sem ID do Bitrix ganha contato e negócio no funil Pré-Vendas, coluna Novo Lead, com o SDR responsável. Falhou: tenta de novo.",
           regras: ["Procura antes de criar (telefone, ±48h).", "Tentativas em 5 min, 15 min, 1h, 3h, 12h; depois \"falhou\".", "Dono mudou no QS → muda no Bitrix enquanto estiver na Pré-Vendas."],
           proximos: [{ id: "sdr-fila" }], status: "no-ar", arquivos: ["api/_bitrixLead.js", "api/_leadCardBitrix.js"],
+        },
+        {
+          id: "sdr-abertura", titulo: "Lead novo: 1 minuto pra escrever", quem: "Sistema", tela: "IA de Atendimento › Início › Lead novo",
+          oque: "Lead do formulário (Bitrix) que escreve no WhatsApp do SDR em até 1 minuto: nenhum modelo sai e a IA atende na hora. Se não escreve, sai o modelo escolhido pelo número do SDR dono; quando ele responder, a IA atende.",
+          regras: [
+            "Só lead novo do formulário (não lista, não lead que já existia) com SDR que tem modelo escolhido.",
+            "Não manda se o cliente já escreveu (neste card ou em outro com o mesmo celular) ou se alguém do time já falou com ele.",
+            "No primeiro atendimento a IA responde a qualquer hora: até 24 h depois de o lead chegar, enquanto nenhum SDR falou com ele.",
+            "Não saiu (modelo não aprovado, restrição da Meta, teto do dia) = tarefa pro SDR chamar o cliente.",
+            "Um envio por lead; máximo por dia na tela (padrão 150).",
+          ],
+          proximos: [{ id: "sdr-ia", quando: "cliente responde" }],
+          status: "desligado", obs: "No ar 10/12 (0520), DESLIGADA até escolher o modelo de cada SDR e ligar na tela.",
+          arquivos: ["api/_aberturaLead.js", "src/components/sdr/iaAtendimento/AberturaLead.tsx", "supabase/migrations/0520_abertura_lead.sql"],
         },
         {
           id: "sdr-boas-vindas", titulo: "Vídeo de boas-vindas", quem: "Sistema", tela: "Configurações › Mensagem automática",
@@ -120,7 +134,7 @@ export const COMERCIAL: SetorFluxo = {
         {
           id: "sdr-ia", titulo: "IA responde no WhatsApp", quem: "IA", tela: "IA de Atendimento; bolha \"Nome - IA\" na conversa",
           oque: "Quando o cliente escreve no número do SDR, a IA espera 12 s e responde como o SDR, uma pergunta por vez, pra preencher a ficha SPIN (destino, produto, pessoas, momento, orçamento).",
-          regras: ["Só com a chave geral e a do SDR ligadas, dentro do horário: só quando o time não está, seg–sex das 20h às 8h e sáb/dom o dia inteiro (09/12).", "Fica fora se o SDR falou nas últimas 2h.", "Não entra em lead ganho, de outra pessoa ou com reunião.", "Teto de 40 mensagens.", "Sem emoji e sem repetir pergunta."],
+          regras: ["Só com a chave geral e a do SDR ligadas, dentro do horário: só quando o time não está, seg–sex das 20h às 8h e sáb/dom o dia inteiro (09/12).", "Exceção (10/12): lead novo, até 24 h e sem SDR ter falado, a IA atende a qualquer hora (com a abertura do lead ligada).", "Fica fora se o SDR falou nas últimas 2h.", "Não entra em lead ganho, de outra pessoa ou com reunião.", "Teto de 40 mensagens.", "Sem emoji e sem repetir pergunta."],
           proximos: [{ id: "sdr-ia-agenda", quando: "ficha completa" }, { id: "sdr-ia-devolve", quando: "não pode seguir" }],
           status: "no-ar", obs: "Ligada desde 08/12 nas 3 SDRs; ajustes de 09/12 ainda sem cliente real.",
           arquivos: ["api/_iaAtendVivo.js", "api/_iaAtend.js", "api/_iaHorario.js"],
@@ -136,6 +150,14 @@ export const COMERCIAL: SetorFluxo = {
           oque: "Com a ficha mínima e o e-mail, oferece DUAS opções de horário do closer da vez e marca. O link do Meet vai na confirmação pelo WhatsApp.",
           regras: ["11h–18h, seg–sex, 3h de antecedência.", "Não pede aprovação do gestor.", "O crédito vai pro SDR dono do lead."],
           proximos: [{ id: "sdr-reuniao-efeitos" }], status: "no-ar", arquivos: ["api/_agenda.js"],
+        },
+        {
+          id: "sdr-minha-ia", titulo: "SDR corrige a própria IA", quem: "SDR", tela: "Minha IA (menu Gestão) + botão \"✎ Corrigir a IA\" em cada bolha \"Nome - IA\" da conversa",
+          oque: "O SDR lê o que a IA respondeu no número dele e escreve como teria respondido. A IA transforma isso numa lição curta, o SDR confere e salva: vale na próxima resposta, só na IA dele. Ele também aprova ou descarta as sugestões do revisor diário e desativa/edita as lições dele.",
+          regras: ["Só a IA do próprio número; lição de todos os SDRs só a coordenação muda.", "Correção que quebra regra fixa (número de vagas, urgência, preço fechado, desconto, parcelamento) não vira lição.", "A coordenação vê tudo em IA de Atendimento › Lições, marcado \"o próprio SDR corrigiu\", e pode desativar.", "Gestor abre a Minha IA de qualquer SDR."],
+          proximos: [{ id: "sdr-ia", quando: "próxima resposta" }],
+          status: "nao-testado", obs: "Subiu 10/12; não testado logado como SDR.",
+          arquivos: ["src/components/sdr/iaAtendimento/MinhaIaPage.tsx", "src/components/sdr/iaAtendimento/CorrigirIa.tsx", "api/_iaAtendSdr.js"],
         },
         {
           id: "sdr-fila", titulo: "SDR abre a Fila de hoje", quem: "SDR", tela: "Fila de hoje (1ª tela do SDR)",

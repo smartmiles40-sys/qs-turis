@@ -15,6 +15,9 @@
 //   POST { acao: 'atualizar_site', slug?, forcar? } → relê as páginas do site agora
 //   POST { acao: 'pausar', simulacao_id, pausada } → "SDR assume" no simulador
 //   POST { acao: 'mensagem_sdr', simulacao_id, texto } → o SDR (você) escreve
+//   POST { acao: 'sdr_painel' | 'sdr_corrigir' | 'sdr_salvar_licao' | 'sdr_decidir', sdr_id? }
+//        → "Minha IA" (10/12): o próprio SDR corrige a IA do número dele
+//          (qualquer SDR logado; gestor pode passar sdr_id). Ver _iaAtendSdr.js.
 //   GET  ?cron=1  (Bearer CRON_SECRET) → todo dia: relê o site, revisor de
 //        cada SDR e recálculo da voz de quem tem mais de 7 dias.
 //
@@ -31,6 +34,9 @@ import {
 import { sincronizarSite } from './_iaSite.js';
 import { responderAoVivo } from './_iaAtendVivo.js';
 import { clienteEncerrando } from './_iaRitmo.js';
+import { sdrAlvo, painel as painelSdr, proporCorrecao, salvarLicao, decidirLicao } from './_iaAtendSdr.js';
+import { rodarAberturas, lerConfigAbertura, ultimasAberturas, CHAVE as CHAVE_ABERTURA } from './_aberturaLead.js';
+import { modelosAprovados } from './_meta.js';
 
 const q = encodeURIComponent;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -153,6 +159,12 @@ async function handler(req, res) {
     const segredo = String(process.env.CRON_SECRET || '').trim();
     const veio = String(req.headers.authorization || '').replace(/^Bearer\s+/i, '').trim();
     if (!segredo || !segredoConfere(veio, segredo)) return res.status(401).json({ error: 'não autorizado' });
+    // 10/12: todo minuto — abertura do lead novo (ver _aberturaLead.js).
+    if (req.query?.abertura) {
+      const r = await rodarAberturas().catch((e) => ({ erro: String(e?.message || e).slice(0, 300) }));
+      if (r?.leads || r?.erro) console.log('[abertura]', JSON.stringify(r).slice(0, 1500));
+      return res.status(200).json(r);
+    }
     const site = await sincronizarSite({ forcar: false }).catch((e) => [{ status: 'erro', erro: String(e?.message || e) }]);
     const config = await lerConfig();
     const sdrs = (await rest(`qs_users?select=id,name&is_active=eq.true&role=eq.sdr`)) || [];
@@ -196,6 +208,33 @@ async function handler(req, res) {
   const token = String(req.headers.authorization || '').replace(/^Bearer\s+/i, '').trim();
   const userId = token ? await getSupabaseUserId(req.headers.authorization) : null;
   if (!userId) return res.status(401).json({ error: 'Sua sessão expirou. Entre de novo.' });
+
+  // ── "Minha IA" (10/12): o SDR corrige a IA do PRÓPRIO número ───────────────
+  // Antes da trava de gestor: qualquer SDR logado, mas só nas coisas dele
+  // (as checagens ficam em _iaAtendSdr.js).
+  {
+    let b = req.body;
+    if (typeof b === 'string') { try { b = JSON.parse(b); } catch { b = {}; } }
+    const a = String(b?.acao || '');
+    if (a.startsWith('sdr_')) {
+      try {
+        const sdrId = await sdrAlvo(b, userId, () => ehGestor(token));
+        if (a === 'sdr_painel') return res.status(200).json(await painelSdr(sdrId));
+        if (a === 'sdr_corrigir') return res.status(200).json(await proporCorrecao(b, sdrId));
+        if (a === 'sdr_salvar_licao') return res.status(200).json(await salvarLicao(b, sdrId, userId));
+        if (a === 'sdr_decidir') return res.status(200).json(await decidirLicao(b, sdrId, userId));
+        return res.status(400).json({ error: 'Ação desconhecida.' });
+      } catch (e) {
+        console.error('[ia-atendimento] minha IA falhou:', a, String(e?.message || e).slice(0, 300));
+        if (e?.publico) return res.status(e.status || 500).json({ error: e.message });
+        const txt = e?.status === 429 ? 'A OpenAI está limitando agora. Tente em um minuto.'
+          : e?.name === 'TimeoutError' || e?.name === 'AbortError' ? 'A IA demorou demais. Tente de novo.'
+          : `Não deu certo: ${String(e?.message || 'erro').slice(0, 160)}`;
+        return res.status(502).json({ error: txt });
+      }
+    }
+  }
+
   if (!(await ehGestor(token))) return res.status(403).json({ error: 'Só a coordenação do comercial mexe na IA de atendimento.' });
 
   let body = req.body;
@@ -206,6 +245,38 @@ async function handler(req, res) {
     if (acao === 'responder') {
       const [st, j] = await responder(body, userId);
       return res.status(st).json(j);
+    }
+
+    // 10/12: abertura do lead novo — config, modelos aprovados de cada SDR e últimas.
+    if (acao === 'abertura_ler') {
+      const cfg = await lerConfigAbertura();
+      const nums = (await rest('qs_wa_numeros_meta?select=user_id,phone_number_id,status,setor&user_id=not.is.null&status=eq.conectado')) || [];
+      const sdrs = nums.filter((n) => (n.setor || 'comercial') === 'comercial');
+      const modelos = await Promise.all(sdrs.map(async (n) => ({
+        sdr_id: n.user_id,
+        modelos: (await modelosAprovados(n.phone_number_id).catch(() => []))
+          .filter((m) => !m.precisaMidia)
+          .map((m) => ({ nome: m.nome, idioma: m.idioma, categoria: m.categoria, corpo: m.corpo, variaveis: m.variaveis })),
+      })));
+      return res.status(200).json({ config: cfg, numeros: modelos, ultimas: await ultimasAberturas(40) });
+    }
+    if (acao === 'abertura_salvar') {
+      const c = body?.config || {};
+      const modelos = {};
+      for (const [sdr, m] of Object.entries(c.modelos || {})) {
+        if (!UUID.test(sdr) || !m?.nome) continue;
+        const params = {};
+        for (const [k, v] of Object.entries(m.params || {})) if (/^\w{1,30}$/.test(k)) params[k] = String(v ?? '').slice(0, 200);
+        modelos[sdr] = { nome: String(m.nome).slice(0, 120), idioma: String(m.idioma || 'pt_BR').slice(0, 10), params };
+      }
+      const value = {
+        ativo: c.ativo === true,
+        espera_s: Math.min(600, Math.max(30, Number(c.espera_s) || 60)),
+        teto_dia: Math.min(2000, Math.max(0, Number(c.teto_dia ?? 150) || 0)),
+        modelos, atualizado_por: userId, atualizado_em: new Date().toISOString(),
+      };
+      await rest('qs_settings?on_conflict=key', { method: 'POST', prefer: 'resolution=merge-duplicates,return=minimal', body: { key: CHAVE_ABERTURA, value } });
+      return res.status(200).json({ config: value });
     }
 
     // Tela de Início (0436): quais SDRs têm número próprio conectado na Meta.

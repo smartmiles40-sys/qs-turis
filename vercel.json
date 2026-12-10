@@ -204,6 +204,10 @@
       "schedule": "7,37 * * * *"
     },
     {
+      "path": "/api/ia-atendimento?abertura=1",
+      "schedule": "* * * * *"
+    },
+    {
       "path": "/api/ia-atendimento?cron=1",
       "schedule": "0 9 * * *"
     },

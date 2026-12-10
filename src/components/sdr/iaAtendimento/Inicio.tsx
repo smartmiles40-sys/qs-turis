@@ -18,6 +18,7 @@ import { useChatAppDock } from "@/contexts/ChatAppDockContext";
 import { ESTILO, chamarIa, nomeCurtoSdr, quando, type Sdr } from "./dados";
 import { DIAS_CURTOS, dentroDoHorario, horarioPorExtenso, type Horario } from "./horario";
 import PedirAjuste from "./PedirAjuste";
+import AberturaLead from "./AberturaLead";
 
 interface Cfg { ligada: boolean; horario: Horario; ligada_em: string | null }
 interface NumeroSdr { sdr_id: string; conectado: boolean; numero: string | null }
@@ -178,6 +179,9 @@ export default function Inicio({ sdrs }: { sdrs: Sdr[] }) {
           Ela só entra em conversa nova se o SDR não falou com o cliente nas últimas 2 horas e o cliente não tem reunião marcada. O SDR pode assumir a qualquer momento pelo botão na conversa, ou respondendo (pelo QS ou pelo celular).
         </p>
       </section>
+
+      {/* ── Lead novo: 1 minuto (10/12) ── */}
+      <AberturaLead sdrs={sdrs} />
 
       {/* ── Horário ── */}
       <section className="rounded-xl p-4 space-y-3" style={ESTILO.card}>

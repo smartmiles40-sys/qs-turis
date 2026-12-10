@@ -32,6 +32,7 @@ import { pediuParaParar } from './_waOptout.js';
 import { assinarTexto, signatureEnabled, signatureName, toE164BR } from './_wa.js';
 import { lerConfig, lerSdr, lerPerfil, licoesAprovadas, rodarAgente, nomeDoSdr } from './_iaAtend.js';
 import { dentroDoHorario } from './_iaHorario.js';
+import { primeiroAtendimentoDaIa } from './_aberturaLead.js';
 
 const q = encodeURIComponent;
 const ESPERA_MS = 12_000;           // cliente costuma mandar 2–3 balões seguidos
@@ -262,7 +263,9 @@ export async function responderAoVivo({ leadId, sdrId, phoneId, wamid, esperaMs 
   if (!config.ligada) return parar('desligada', 'a IA foi desligada');
   const perfil = await lerPerfil(sdrId);
   if (!perfil?.ligado_no_numero) return parar('sdr-desligado', 'a IA foi desligada no seu número');
-  if (!dentroDoHorario(config.horario)) return parar('fora-do-horario', 'o cliente escreveu fora do horário da IA');
+  // 10/12 (Bruno): lead NOVO é sempre aberto pela IA, a qualquer hora — até 24 h
+  // depois de nascer e enquanto nenhum SDR falou com ele (ver _aberturaLead.js).
+  if (!dentroDoHorario(config.horario) && !(await primeiroAtendimentoDaIa(leadId))) return parar('fora-do-horario', 'o cliente escreveu fora do horário da IA');
   // 09/12 (Bruno, 2ª decisão): a IA cobre o que o time não cobre — seg–sex 20h→8h e sáb/dom inteiros
   // (config.horario.dias_inteiros). Às 8h, cliente que escreve numa conversa da IA vai pro SDR (parar acima).
   // Feriado não para mais a IA (a agenda dos closers já não oferece horário em feriado).

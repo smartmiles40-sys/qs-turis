@@ -25,6 +25,8 @@ export const VISAO_GERAL: { setor: string; titulo: string; texto: string }[] = [
 ];
 
 export const MUDANCAS: Mudanca[] = [
+  { data: "10/12/2026", setor: "comercial", texto: "Minha IA: o SDR corrige a IA do próprio número (botão \"Corrigir a IA\" na bolha da IA + tela Minha IA com conversas, sugestões do revisor pra aprovar e lições valendo); vale na hora, sem passar pela coordenação." },
+  { data: "10/12/2026", setor: "comercial", texto: "Lead novo em 1 minuto: escreveu no WhatsApp do SDR = IA atende na hora (a qualquer hora); não escreveu = sai o modelo escolhido pelo número do SDR e a IA atende quando ele responder. Tela em IA de Atendimento › Início; desligada até escolher os modelos (0520)." },
   { data: "10/12/2026", setor: "apoio", texto: "Saúde dos números do WhatsApp: avisos da Meta (restrição, qualidade, limite, modelo pausado) viram cartão no #ti + sino do dono; alerta antes da punição; número restringido não manda marketing; quadro em Config › WhatsApp (Meta) (0519)." },
   { data: "09/12/2026", setor: "marketing", texto: "Conversas do WhatsApp e DMs do Instagram do Marketing em páginas de 50 (Anterior/Próxima): abre mais rápido; busca e filtros procuram em todas as conversas." },
   { data: "09/12/2026", setor: "comercial", texto: "Conversas (SDR e closer) em páginas de 50 (Anterior/Próxima) direto do banco: abre na hora em vez de baixar milhares de conversas; abas, filtros e busca valem na lista inteira (0518)." },
