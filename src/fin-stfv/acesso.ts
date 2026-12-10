@@ -12,6 +12,7 @@ import { useEffect, useState } from "react";
 
 const PERMITIDOS = new Set<string>([
   "d1a11cd24108c386f7382bba1420302a3749935979ed10d90a89b6ae6fe912aa",
+  "dba47911bf99a42d50309ee94ce13f503b4f2e918d4441f36a7b780989c5eda9",
 ]);
 
 const cache = new Map<string, boolean>();
