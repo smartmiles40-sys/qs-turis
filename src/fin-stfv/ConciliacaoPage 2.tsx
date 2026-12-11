@@ -1,0 +1,200 @@
+// src/fin-stfv/ConciliacaoPage.tsx — Contas financeiras › Conciliação (mapa §5.3).
+import { useCallback, useEffect, useMemo, useState } from "react";
+import type { ParcelaV } from "./db";
+import { brl, dataBR, semAcento } from "./fmt";
+import { saldos } from "./api";
+import {
+  abertosParaConciliar, arquivar, conciliarComNovo, conciliarComParcela, conciliarComTransferencia, desfazerConciliacao, importarExtrato, janela,
+  lerOfx, linhasDoBanco, pendenciasPorConta, sugerir, type LinhaBanco,
+} from "./conciliacao";
+import { Botao, CategoriaSelect, CentroSelect, ContaSelect, Entrada, PessoaPicker, Sel, msgErro, useAviso, useCad, useIndices } from "./comp";
+
+const DIAS = ["dom", "seg", "ter", "qua", "qui", "sex", "sáb"];
+
+export default function ConciliacaoPage() {
+  const cad = useCad();
+  const [aviso, avisar] = useAviso();
+  const [pend, setPend] = useState<Record<string, number>>({});
+  const [conta, setConta] = useState<string>("");
+  const [aba, setAba] = useState<LinhaBanco["status"]>("pendente");
+  const [tipo, setTipo] = useState<"todos" | "rec" | "pag">("todos");
+  const [busca, setBusca] = useState("");
+  const [linhas, setLinhas] = useState<LinhaBanco[] | null>(null);
+  const [abertos, setAbertos] = useState<ParcelaV[]>([]);
+  const [saldo, setSaldo] = useState(0);
+  const [rodada, setRodada] = useState(0);
+  const [importando, setImportando] = useState(false);
+  const [lote, setLote] = useState(false);
+
+  useEffect(() => {
+    pendenciasPorConta().then((p) => {
+      setPend(p);
+      setConta((c) => c || Object.entries(p).sort((a, b) => b[1] - a[1])[0]?.[0] || cad.contas[0]?.id || "");
+    }).catch((e) => avisar(msgErro(e), true));
+  }, [rodada, cad.contas, avisar]);
+  useEffect(() => {
+    if (!conta) return;
+    let vivo = true; setLinhas(null);
+    (async () => {
+      const ls = await linhasDoBanco(conta, aba);
+      const j = janela(ls);
+      const [ab, s] = await Promise.all([aba === "pendente" && ls.length ? abertosParaConciliar(j.de, j.ate) : Promise.resolve([]), saldos()]);
+      if (vivo) { setLinhas(ls); setAbertos(ab); setSaldo(s[conta] ?? 0); }
+    })().catch((e) => { if (vivo) avisar(msgErro(e), true); });
+    return () => { vivo = false; };
+  }, [conta, aba, rodada, avisar]);
+  const recarregar = useCallback((m?: string) => { setRodada((r) => r + 1); if (m) avisar(m); }, [avisar]);
+
+  const visiveis = useMemo(() => (linhas ?? []).filter((l) => (tipo === "todos" || (tipo === "rec") === (l.valor > 0))
+    && (!busca || semAcento(`${l.descricao ?? ""} ${brl(Math.abs(l.valor))}`).includes(semAcento(busca)))), [linhas, tipo, busca]);
+  const pendenteValor = (aba === "pendente" ? linhas ?? [] : []).reduce((s, l) => s + l.valor, 0);
+  const exatas = aba === "pendente" ? visiveis.map((l) => ({ l, s: sugerir(l, abertos) })).filter((x) => x.s.length === 1 && x.s[0].nivel === "Encontramos") : [];
+
+  async function importar(arq: File | undefined) {
+    if (!arq || !conta) return;
+    setImportando(true);
+    try {
+      const txs = await lerOfx(arq);
+      if (!txs.length) throw new Error("Não encontrei lançamentos nesse arquivo. Confira se é um extrato .OFX.");
+      const r = await importarExtrato(conta, txs);
+      recarregar(`${r.novas} lançamento(s) do banco importado(s)${r.repetidas ? `; ${r.repetidas} já estavam importados` : ""}.`);
+    } catch (e) { avisar(msgErro(e), true); } finally { setImportando(false); }
+  }
+  async function conciliarExatas() {
+    setLote(true);
+    let n = 0;
+    try { for (const x of exatas) { await conciliarComParcela(x.l, x.s[0].parcela); n++; } recarregar(`${n} conciliação(ões) feita(s).`); }
+    catch (e) { avisar(`${n} feitas; parou com erro: ${msgErro(e)}`, true); recarregar(); } finally { setLote(false); }
+  }
+
+  return (
+    <div>
+      <div className="stfv-barra">
+        <Sel value={conta} onChange={(e) => setConta(e.target.value)} style={{ maxWidth: 320 }}>
+          {cad.contas.filter((c) => c.ativa).map((c) => <option key={c.id} value={c.id}>{c.nome}{pend[c.id] ? ` · ${pend[c.id]} pendência(s)` : ""}</option>)}
+        </Sel>
+        <label className="qs-btn" style={{ cursor: importando ? "wait" : "pointer" }}>
+          {importando ? "Importando…" : "Importar extrato (.OFX)"}
+          <input type="file" accept=".ofx,.OFX" style={{ display: "none" }} disabled={importando} onChange={(e) => { void importar(e.target.files?.[0]); e.target.value = ""; }} />
+        </label>
+        <span style={{ marginLeft: "auto", fontSize: 13, display: "flex", gap: 16 }}>
+          <span>Saldo atual no sistema: <b>R$ {brl(saldo)}</b></span>
+          {aba === "pendente" && <span>Valor pendente de conciliação: <b>R$ {brl(pendenteValor)}</b></span>}
+        </span>
+      </div>
+      <div className="stfv-barra">
+        <div className="qs-seg" role="tablist">
+          <button type="button" role="tab" aria-selected={aba === "pendente"} onClick={() => setAba("pendente")}>Conciliações pendentes {pend[conta] ? <span className="qs-seg__n">{pend[conta]}</span> : null}</button>
+          <button type="button" role="tab" aria-selected={aba === "conciliado"} onClick={() => setAba("conciliado")}>Conciliados</button>
+          <button type="button" role="tab" aria-selected={aba === "arquivado"} onClick={() => setAba("arquivado")}>Arquivados</button>
+        </div>
+        <div className="qs-seg" role="tablist">
+          <button type="button" role="tab" aria-selected={tipo === "todos"} onClick={() => setTipo("todos")}>Todos</button>
+          <button type="button" role="tab" aria-selected={tipo === "rec"} onClick={() => setTipo("rec")}>Recebimentos</button>
+          <button type="button" role="tab" aria-selected={tipo === "pag"} onClick={() => setTipo("pag")}>Pagamentos</button>
+        </div>
+        <input className="rel-input" style={{ maxWidth: 260 }} placeholder="Pesquise o lançamento bancário" value={busca} onChange={(e) => setBusca(e.target.value)} />
+        {exatas.length > 0 && <Botao variante="primario" disabled={lote} onClick={conciliarExatas}>{lote ? "Conciliando…" : `Conciliar os ${exatas.length} "Encontramos"`}</Botao>}
+      </div>
+      {linhas === null ? <p style={{ color: "var(--ink3)" }}>Carregando…</p>
+        : !visiveis.length ? <p style={{ color: "var(--ink3)", padding: 20 }}>{aba === "pendente" ? "Sem pendências. Importe o extrato .OFX do banco para conciliar." : "Nada aqui."}</p>
+        : visiveis.map((l) => <LinhaConc key={l.id} l={l} abertos={abertos} onFeito={recarregar} onErro={(m) => avisar(m, true)} />)}
+      {aviso}
+    </div>
+  );
+}
+
+function LinhaConc({ l, abertos, onFeito, onErro }: { l: LinhaBanco; abertos: ParcelaV[]; onFeito: (m: string) => void; onErro: (m: string) => void }) {
+  const idx = useIndices();
+  const sug = useMemo(() => sugerir(l, abertos), [l, abertos]);
+  const [aba, setAba] = useState<"sug" | "novo" | "transf" | "buscar">(sug.length ? "sug" : "novo");
+  const [desc, setDesc] = useState(l.descricao ?? "");
+  const [cat, setCat] = useState<string | null>(null);
+  const [pessoa, setPessoa] = useState<string | null>(null);
+  const [centro, setCentro] = useState<string | null>(null);
+  const [destino, setDestino] = useState<string | null>(null);
+  const [q, setQ] = useState("");
+  const [ocupado, setOcupado] = useState(false);
+  const saida = l.valor < 0;
+  const tipo = saida ? "pagar" : "receber";
+  const rodar = async (fn: () => Promise<void>, msg: string) => { setOcupado(true); try { await fn(); onFeito(msg); } catch (e) { onErro(msgErro(e)); } finally { setOcupado(false); } };
+  const busca = abertos.filter((p) => p.tipo === tipo && (!q || semAcento(`${p.descricao} ${brl(p.saldo)} ${p.pessoa_id ? idx.pessoa[p.pessoa_id]?.nome ?? "" : ""}`).includes(semAcento(q)))).slice(0, 8);
+  const d = new Date(`${l.data}T12:00:00`);
+  const ladoBanco = (
+    <div style={{ minWidth: 0 }}>
+      <div style={{ fontSize: 12, color: "var(--ink3)" }}>{dataBR(l.data)} · {DIAS[d.getDay()]}</div>
+      <div style={{ fontSize: 17, fontWeight: 700, color: saida ? "var(--err-ink)" : "var(--green, #15803D)" }}>{saida ? "-" : "+"} R$ {brl(Math.abs(l.valor))}</div>
+      <div style={{ fontSize: 13, color: "var(--ink2)", wordBreak: "break-word" }}>{l.descricao || "—"}</div>
+    </div>
+  );
+  if (l.status !== "pendente") {
+    return (
+      <div className="rel-card" style={{ padding: 12, marginBottom: 8, display: "flex", gap: 16, alignItems: "center", justifyContent: "space-between" }}>
+        {ladoBanco}
+        <div style={{ display: "flex", gap: 8 }}>
+          {l.status === "conciliado"
+            ? <Botao disabled={ocupado} onClick={() => { if (confirm("Desfazer a conciliação? A baixa/transferência criada por ela será apagada.")) void rodar(() => desfazerConciliacao(l), "Conciliação desfeita."); }}>Desfazer conciliação</Botao>
+            : <Botao disabled={ocupado} onClick={() => rodar(() => arquivar(l, true), "Voltou para pendentes.")}>Voltar para pendentes</Botao>}
+        </div>
+      </div>
+    );
+  }
+  return (
+    <div className="rel-card" style={{ padding: 12, marginBottom: 10, display: "grid", gridTemplateColumns: "minmax(200px, 1fr) minmax(320px, 2fr)", gap: 16 }}>
+      <div style={{ display: "flex", flexDirection: "column", justifyContent: "space-between", gap: 8 }}>
+        <div><div style={{ fontSize: 11, fontWeight: 600, color: "var(--ink3)", marginBottom: 4 }}>LANÇAMENTO DO BANCO</div>{ladoBanco}</div>
+        <div><Botao variante="fantasma" disabled={ocupado} onClick={() => rodar(() => arquivar(l), "Arquivado.")}>Arquivar</Botao></div>
+      </div>
+      <div style={{ borderLeft: "1px solid var(--line)", paddingLeft: 16 }}>
+        <div className="qs-seg" role="tablist" style={{ marginBottom: 10 }}>
+          <button type="button" role="tab" aria-selected={aba === "sug"} onClick={() => setAba("sug")}>Sugestões {sug.length ? <span className="qs-seg__n">{sug.length}</span> : null}</button>
+          <button type="button" role="tab" aria-selected={aba === "novo"} onClick={() => setAba("novo")}>Novo lançamento</button>
+          <button type="button" role="tab" aria-selected={aba === "transf"} onClick={() => setAba("transf")}>Nova transferência</button>
+          <button type="button" role="tab" aria-selected={aba === "buscar"} onClick={() => setAba("buscar")}>Buscar lançamento</button>
+        </div>
+        {aba === "sug" && (!sug.length ? <p style={{ fontSize: 13, color: "var(--ink3)" }}>Nenhum lançamento em aberto com o mesmo valor perto dessa data.</p> : sug.map((s) => (
+          <div key={s.parcela.id} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, padding: "6px 0", borderBottom: "1px solid var(--line)" }}>
+            <div style={{ fontSize: 13 }}>
+              <span className="stfv-sit" style={{ background: s.nivel === "Encontramos" ? "var(--ok-bg, #E7F6EC)" : "var(--warn-bg)", color: s.nivel === "Encontramos" ? "var(--green, #15803D)" : "var(--warn-ink)", marginRight: 6 }}>{s.nivel}</span>
+              <b>{s.parcela.descricao}</b> · venc. {dataBR(s.parcela.vencimento)} · R$ {brl(s.parcela.saldo)}{s.parcela.pessoa_id ? ` · ${idx.pessoa[s.parcela.pessoa_id]?.nome}` : ""}
+            </div>
+            <Botao variante="primario" disabled={ocupado} onClick={() => rodar(() => conciliarComParcela(l, s.parcela), "Conciliado.")}>Conciliar</Botao>
+          </div>
+        )))}
+        {aba === "novo" && (
+          <div style={{ display: "grid", gap: 8 }}>
+            <div className="stfv-grid">
+              <Entrada placeholder="Descrição *" value={desc} onChange={(e) => setDesc(e.target.value)} />
+              <CategoriaSelect tipo={saida ? "despesa" : "receita"} value={cat} onChange={setCat} />
+              <PessoaPicker papel={saida ? "fornecedor" : "cliente"} value={pessoa} onChange={setPessoa} />
+              <CentroSelect value={centro} onChange={setCentro} />
+            </div>
+            <div><Botao variante="primario" disabled={ocupado || !desc.trim() || !cat} onClick={() => rodar(() => conciliarComNovo(l, { descricao: desc.trim(), categoria_id: cat!, pessoa_id: pessoa, centro_custo_id: centro }), "Lançamento criado e conciliado.")}>Conciliar</Botao>
+              <span style={{ fontSize: 12, color: "var(--ink3)", marginLeft: 8 }}>Cria a {saida ? "despesa já paga" : "receita já recebida"} na data do banco.</span></div>
+          </div>
+        )}
+        {aba === "transf" && (
+          <div style={{ display: "grid", gap: 8 }}>
+            <div className="stfv-grid">
+              <Entrada placeholder="Descrição *" value={desc} onChange={(e) => setDesc(e.target.value)} />
+              <ContaSelect value={destino} onChange={setDestino} vazio={saida ? "Conta de destino *" : "Conta de origem *"} />
+            </div>
+            <div><Botao variante="primario" disabled={ocupado || !desc.trim() || !destino || destino === l.conta_id} onClick={() => rodar(() => conciliarComTransferencia(l, destino!, desc.trim()), "Transferência criada e conciliada.")}>Conciliar</Botao></div>
+          </div>
+        )}
+        {aba === "buscar" && (
+          <div>
+            <Entrada placeholder="Descrição, cliente/fornecedor ou valor" value={q} onChange={(e) => setQ(e.target.value)} />
+            {busca.map((p) => (
+              <div key={p.id} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, padding: "6px 0", borderBottom: "1px solid var(--line)", fontSize: 13 }}>
+                <span><b>{p.descricao}</b> · venc. {dataBR(p.vencimento)} · em aberto R$ {brl(p.saldo)}</span>
+                <Botao disabled={ocupado} onClick={() => rodar(() => conciliarComParcela(l, p), "Conciliado.")}>Vincular</Botao>
+              </div>
+            ))}
+            {!busca.length && <p style={{ fontSize: 12.5, color: "var(--ink3)", marginTop: 6 }}>Nada em aberto perto dessa data. A busca olha 5 dias antes e depois das linhas do extrato.</p>}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}

@@ -15,6 +15,8 @@ import {
 import { Botao, Campo, ContaSelect, Entrada, Modal, SituacaoChip, msgErro, useIndices } from "./comp";
 import { FormaSelect } from "./LancamentoForm";
 import Anexos from "./Anexos";
+import { emitirRecibo } from "./recibo";
+import { fin, numerar } from "./db";
 
 // ── Informar pagamento / recebimento ─────────────────────────────────────────
 export function BaixaModal({ parcela, baixaEditar, onFechar, onFeito }: {
@@ -92,12 +94,17 @@ export function DetalheModal({ lancId, onFechar, onEditar, onClonar, onMudou }: 
   const [baixaDe, setBaixaDe] = useState<{ p: ParcelaV; b?: Baixa } | null>(null);
   const [editParc, setEditParc] = useState<ParcelaV | null>(null);
   const [rodada, setRodada] = useState(0);
+  const [serie, setSerie] = useState<ParcelaV[]>([]);
 
   useEffect(() => {
     let vivo = true;
     (async () => {
       try {
         const [a, b] = await Promise.all([lancamento(lancId), parcelasDoLancamento(lancId)]);
+        if (a.serie_id) {
+          const r = await fin.from("stfv_v_parcelas").select("*").eq("serie_id", a.serie_id).order("serie_n");
+          if (vivo && !r.error) setSerie((r.data as ParcelaV[]).map(numerar));
+        }
         const [c, d] = await Promise.all([baixasDasParcelas(b.map((p) => p.id)), a.rateio ? rateiosDe(lancId) : Promise.resolve([])]);
         if (vivo) { setL(a); setPs(b); setBx(c); setRs(d); }
       } catch (e) { if (vivo) setErro(msgErro(e)); }
@@ -155,6 +162,17 @@ export function DetalheModal({ lancId, onFechar, onEditar, onClonar, onMudou }: 
         </>
       )}
 
+      {serie.length > 1 && (
+        <details style={{ marginTop: 10 }}>
+          <summary style={{ cursor: "pointer", fontSize: 13, fontWeight: 700 }}>Recorrências ({serie.length})</summary>
+          <table className="stfv-tab" style={{ marginTop: 6 }}>
+            <thead><tr><th>Lançamento</th><th>Data de vencimento</th><th className="num">Valor</th><th>Situação</th></tr></thead>
+            <tbody>{serie.map((p) => (
+              <tr key={p.id} style={p.lancamento_id === l.id ? { fontWeight: 700 } : undefined}><td>{p.serie_n}/{p.serie_total} {p.descricao}</td><td>{dataBR(p.vencimento)}</td><td className="num">{brl(p.valor)}</td><td><SituacaoChip s={p.situacao} tipo={p.tipo} /></td></tr>
+            ))}</tbody>
+          </table>
+        </details>
+      )}
       <div className="stfv-sec">Informações detalhadas do {ehPagar ? "pagamento" : "recebimento"}</div>
       <div style={{ overflowX: "auto" }}>
         <table className="stfv-tab">
@@ -189,7 +207,8 @@ export function DetalheModal({ lancId, onFechar, onEditar, onClonar, onMudou }: 
               <tr key={b.id}>
                 <td>{dataBR(b.data)}</td><td>{idx.conta[b.conta_id]?.nome}</td><td>{b.forma_pagamento ?? "—"}</td>
                 <td className="num">{brl(b.valor)}</td><td className="num">{brl(b.juros)}</td><td className="num">{brl(b.multa)}</td><td className="num">{brl(b.desconto)}</td>
-                <td><Botao variante="fantasma" onClick={() => setBaixaDe({ p: ps.find((p) => p.id === b.parcela_id)!, b })}>{ehPagar ? "Editar pagamento" : "Editar recebimento"}</Botao></td>
+                <td style={{ whiteSpace: "nowrap" }}><Botao variante="fantasma" onClick={() => setBaixaDe({ p: ps.find((p) => p.id === b.parcela_id)!, b })}>{ehPagar ? "Editar pagamento" : "Editar recebimento"}</Botao>
+                  <Botao variante="fantasma" onClick={() => emitirRecibo(ps.find((p) => p.id === b.parcela_id)!, b).catch((e) => setErro(msgErro(e)))}>Emitir recibo</Botao></td>
               </tr>
             ))}</tbody>
           </table>

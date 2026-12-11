@@ -266,7 +266,7 @@ export function CartaoTotal({ rotulo, valor, cor, ativo, onClick }: { rotulo: st
 }
 
 /** Menu "Ações" de uma linha. */
-export function MenuAcoes({ itens }: { itens: { rotulo: string; onClick: () => void; perigo?: boolean }[] }) {
+export function MenuAcoes({ itens, rotulo = "Ações" }: { itens: { rotulo: string; onClick: () => void; perigo?: boolean }[]; rotulo?: string }) {
   const [aberto, setAberto] = useState(false);
   const raiz = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -277,7 +277,7 @@ export function MenuAcoes({ itens }: { itens: { rotulo: string; onClick: () => v
   }, [aberto]);
   return (
     <div ref={raiz} style={{ position: "relative", display: "inline-block" }} onClick={(e) => e.stopPropagation()}>
-      <button type="button" className="qs-btn qs-btn--sm" onClick={() => setAberto((a) => !a)}>Ações ▾</button>
+      <button type="button" className="qs-btn qs-btn--sm" onClick={() => setAberto((a) => !a)}>{rotulo} ▾</button>
       {aberto && (
         <div className="stfv-pop" style={{ right: 0, top: "calc(100% + 4px)" }}>
           {itens.map((i) => (

@@ -9,6 +9,9 @@ import { fin, ok, todos, type Categoria, type CentroCusto, type Conta, type Cont
 import { brl, dataBR, hoje, lerValor, periodoDoMes, semAcento, type Periodo } from "./fmt";
 import { saldos } from "./api";
 import { LINHAS_DRE } from "./relatorios";
+import { pendenciasPorConta } from "./conciliacao";
+import ImportarModal from "./ImportarModal";
+import { baixarCsv } from "./csv";
 import { Botao, Campo, Entrada, MenuAcoes, Modal, PeriodoFiltro, Sel, msgErro, useAviso, useCad } from "./comp";
 
 const TIPOS_CONTA: { id: string; rotulo: string; dica?: string }[] = [
@@ -26,7 +29,12 @@ export function ContasFinanceirasPage() {
   const [busca, setBusca] = useState("");
   const [sal, setSal] = useState<Record<string, number>>({});
   const [editar, setEditar] = useState<Conta | "nova" | null>(null);
-  useEffect(() => { saldos().then(setSal).catch((e) => avisar(msgErro(e), true)); }, [cad.contas, avisar]);
+  const [pend, setPend] = useState<Record<string, number>>({});
+  useEffect(() => {
+    saldos().then(setSal).catch((e) => avisar(msgErro(e), true));
+    pendenciasPorConta().then(setPend).catch(() => undefined);
+  }, [cad.contas, avisar]);
+  const irConc = (id: string) => { try { sessionStorage.setItem("stfv_conc_conta", id); } catch { /* */ } window.location.hash = "#financeiro-stfv/conciliacao"; };
   const lista = cad.contas.filter((c) => !busca || semAcento(c.nome).includes(semAcento(busca)));
   const total = cad.contas.filter((c) => c.ativa).reduce((s, c) => s + (sal[c.id] ?? 0), 0);
   return (
@@ -38,7 +46,7 @@ export function ContasFinanceirasPage() {
       </div>
       <div className="rel-card" style={{ overflowX: "auto" }}>
         <table className="stfv-tab" style={{ minWidth: 720 }}>
-          <thead><tr><th>Nome da conta</th><th>Tipo de conta</th><th>Banco</th><th className="num">Saldo inicial</th><th className="num">Saldo atual</th><th>Situação</th><th /></tr></thead>
+          <thead><tr><th>Nome da conta</th><th>Tipo de conta</th><th>Banco</th><th className="num">Saldo inicial</th><th className="num">Saldo atual</th><th>Conciliações</th><th>Extrato bancário</th><th>Situação</th><th /></tr></thead>
           <tbody>
             {lista.map((c) => (
               <tr key={c.id}>
@@ -48,6 +56,9 @@ export function ContasFinanceirasPage() {
                 <td>{c.banco ?? "—"}</td>
                 <td className="num">{brl(c.saldo_inicial)}{c.saldo_inicial_data ? <div style={{ fontSize: 11, color: "var(--ink3)" }}>em {dataBR(c.saldo_inicial_data)}</div> : null}</td>
                 <td className="num" style={{ fontWeight: 600, color: (sal[c.id] ?? 0) < 0 ? "var(--err-ink)" : undefined }}>{brl(sal[c.id] ?? c.saldo_inicial)}</td>
+                <td>{pend[c.id] ? <button type="button" className="stfv-sit" style={{ background: "var(--warn-bg)", color: "var(--warn-ink)" }} onClick={() => irConc(c.id)}>{pend[c.id]} pendência(s)</button>
+                  : <span className="stfv-sit" style={{ background: "var(--ok-bg, #E7F6EC)", color: "var(--green, #15803D)" }}>Sem pendências</span>}</td>
+                <td><button type="button" style={{ color: "var(--rel-ink)", fontWeight: 600, fontSize: 13 }} onClick={() => irConc(c.id)}>Importar</button></td>
                 <td>{c.ativa ? "Ativa" : "Inativa"}</td>
                 <td><MenuAcoes itens={[
                   { rotulo: "Editar", onClick: () => setEditar(c) },
@@ -315,6 +326,7 @@ export function PessoasPage({ papel }: { papel: "cliente" | "fornecedor" }) {
   const [aba, setAba] = useState<"ativo" | "inativo" | "todos">("ativo");
   const [busca, setBusca] = useState("");
   const [editar, setEditar] = useState<Pessoa | "nova" | null>(null);
+  const [importar, setImportar] = useState(false);
   const [pagina, setPagina] = useState(0);
   const POR = 50;
   const lista = useMemo(() => cad.pessoas.filter((p) => p[papel] && (aba === "todos" || (aba === "ativo") === p.ativo)
@@ -325,6 +337,10 @@ export function PessoasPage({ papel }: { papel: "cliente" | "fornecedor" }) {
     <div>
       <div className="stfv-barra">
         <Botao variante="primario" onClick={() => setEditar("nova")}>Cadastrar {papel}</Botao>
+        <Botao onClick={() => setImportar(true)}>Importar</Botao>
+        <Botao disabled={!lista.length} onClick={() => baixarCsv(`${papel === "cliente" ? "clientes" : "fornecedores"}.csv`, ["Nome", "Tipo", "CPF/CNPJ", "E-mail", "Telefone comercial", "Celular", "CEP", "Endereço", "Número", "Complemento", "Bairro", "Cidade", "Estado", "Situação"],
+          lista.map((p) => [p.nome, p.tipo_pessoa === "J" ? "Jurídica" : p.tipo_pessoa === "E" ? "Estrangeira" : "Física", p.documento ?? "", p.emails ?? "", p.telefone_comercial ?? "", p.celular ?? "", p.cep ?? "", p.endereco ?? "", p.numero ?? "", p.complemento ?? "", p.bairro ?? "", p.cidade ?? "", p.estado ?? "", p.ativo ? "Ativo" : "Inativo"]))}>Exportar</Botao>
+        <Botao onClick={() => window.print()}>Imprimir</Botao>
         <input className="rel-input" style={{ maxWidth: 280 }} placeholder="Pesquisar" value={busca} onChange={(e) => setBusca(e.target.value)} />
         <div className="qs-seg" role="tablist">
           {(["ativo", "inativo", "todos"] as const).map((a) => <button key={a} type="button" role="tab" aria-selected={aba === a} onClick={() => setAba(a)}>{a === "ativo" ? "Ativo" : a === "inativo" ? "Inativo" : "Todos"}</button>)}
@@ -357,6 +373,7 @@ export function PessoasPage({ papel }: { papel: "cliente" | "fornecedor" }) {
           </span>
         </div>
       </div>
+      {importar && <ImportarModal alvo={{ tipo: "pessoa", papel }} onFechar={() => setImportar(false)} onFeito={(m) => avisar(m)} />}
       {editar && <PessoaModal pessoa={editar === "nova" ? null : editar} papel={papel} onFechar={() => setEditar(null)} onSalvo={async (m) => { await cad.recarregar(); avisar(m); }} />}
       {aviso}
     </div>
@@ -370,6 +387,33 @@ function PessoaModal({ pessoa, papel, onFechar, onSalvo }: { pessoa: Pessoa | nu
   const set = <K extends keyof Pessoa>(k: K, v: Pessoa[K] | null) => setP((x) => ({ ...x, [k]: v }));
   const txt = (k: keyof Pessoa) => ({ value: (p[k] as string | null) ?? "", onChange: (e: { target: { value: string } }) => set(k, (e.target.value || null) as never) });
   const pj = p.tipo_pessoa === "J";
+  const [buscando, setBuscando] = useState(false);
+  async function buscarCep() {
+    const cep = (p.cep ?? "").replace(/\D/g, "");
+    if (cep.length !== 8) return setErro("CEP precisa ter 8 números.");
+    setBuscando(true);
+    try {
+      const r = await (await fetch(`https://viacep.com.br/ws/${cep}/json/`)).json();
+      if (r.erro) throw new Error("CEP não encontrado.");
+      setP((x) => ({ ...x, endereco: r.logradouro || x.endereco, bairro: r.bairro || x.bairro, cidade: r.localidade || x.cidade, estado: r.uf || x.estado, complemento: x.complemento || r.complemento || null }));
+      setErro(null);
+    } catch (e) { setErro(msgErro(e)); } finally { setBuscando(false); }
+  }
+  async function buscarCnpj() {
+    const cnpj = (p.documento ?? "").replace(/\D/g, "");
+    if (cnpj.length !== 14) return setErro("CNPJ precisa ter 14 números.");
+    setBuscando(true);
+    try {
+      const res = await fetch(`https://brasilapi.com.br/api/cnpj/v1/${cnpj}`);
+      if (!res.ok) throw new Error("CNPJ não encontrado.");
+      const r = await res.json();
+      setP((x) => ({ ...x, razao_social: r.razao_social || x.razao_social, nome: x.nome || r.nome_fantasia || r.razao_social, nome_fantasia: r.nome_fantasia || x.nome_fantasia,
+        cep: r.cep || x.cep, endereco: r.logradouro || x.endereco, numero: r.numero || x.numero, complemento: r.complemento || x.complemento, bairro: r.bairro || x.bairro,
+        cidade: r.municipio || x.cidade, estado: r.uf || x.estado, emails: x.emails || r.email || null, telefone_comercial: x.telefone_comercial || r.ddd_telefone_1 || null,
+        optante_simples: r.opcao_pelo_simples ?? x.optante_simples, nascimento: x.nascimento || r.data_inicio_atividade || null }));
+      setErro(null);
+    } catch (e) { setErro(msgErro(e)); } finally { setBuscando(false); }
+  }
   async function salvar() {
     if (!p.nome?.trim()) return setErro("Informe o nome.");
     if (!p.cliente && !p.fornecedor && !p.transportadora) return setErro("Selecione um ou mais perfis.");
@@ -392,7 +436,9 @@ function PessoaModal({ pessoa, papel, onFechar, onSalvo }: { pessoa: Pessoa | nu
         <Campo rotulo="Tipo de pessoa *">
           <Sel value={p.tipo_pessoa} onChange={(e) => set("tipo_pessoa", e.target.value as Pessoa["tipo_pessoa"])}><option value="F">Física</option><option value="J">Jurídica</option><option value="E">Estrangeira</option></Sel>
         </Campo>
-        <Campo rotulo={pj ? "CNPJ" : p.tipo_pessoa === "E" ? "ID Estrangeiro" : "CPF"}><Entrada {...txt("documento")} /></Campo>
+        <Campo rotulo={pj ? "CNPJ" : p.tipo_pessoa === "E" ? "ID Estrangeiro" : "CPF"}>
+          <div style={{ display: "flex", gap: 6 }}><Entrada {...txt("documento")} />{pj && <Botao disabled={buscando} onClick={buscarCnpj}>Buscar dados</Botao>}</div>
+        </Campo>
         {!pj && p.tipo_pessoa === "F" && <Campo rotulo="RG"><Entrada {...txt("rg")} /></Campo>}
         <Campo rotulo="Código do cadastro"><Entrada {...txt("codigo")} /></Campo>
         <Campo rotulo={pj ? "Nome *" : "Nome *"}><Entrada value={p.nome ?? ""} onChange={(e) => set("nome", e.target.value)} /></Campo>
@@ -432,7 +478,7 @@ function PessoaModal({ pessoa, papel, onFechar, onSalvo }: { pessoa: Pessoa | nu
       </div>
       <div className="stfv-sec">Endereço</div>
       <div className="stfv-grid">
-        <Campo rotulo="CEP"><Entrada {...txt("cep")} /></Campo>
+        <Campo rotulo="CEP"><div style={{ display: "flex", gap: 6 }}><Entrada {...txt("cep")} /><Botao disabled={buscando} onClick={buscarCep}>Buscar dados</Botao></div></Campo>
         <Campo rotulo="País"><Entrada {...txt("pais")} /></Campo>
         <Campo rotulo="Endereço"><Entrada {...txt("endereco")} /></Campo>
         <Campo rotulo="Número"><Entrada {...txt("numero")} /></Campo>

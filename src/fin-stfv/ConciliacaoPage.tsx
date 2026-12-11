@@ -29,7 +29,8 @@ export default function ConciliacaoPage() {
   useEffect(() => {
     pendenciasPorConta().then((p) => {
       setPend(p);
-      setConta((c) => c || Object.entries(p).sort((a, b) => b[1] - a[1])[0]?.[0] || cad.contas[0]?.id || "");
+      let pedida = ""; try { pedida = sessionStorage.getItem("stfv_conc_conta") ?? ""; sessionStorage.removeItem("stfv_conc_conta"); } catch { /* */ }
+      setConta((c) => pedida || c || Object.entries(p).sort((a, b) => b[1] - a[1])[0]?.[0] || cad.contas[0]?.id || "");
     }).catch((e) => avisar(msgErro(e), true));
   }, [rodada, cad.contas, avisar]);
   useEffect(() => {

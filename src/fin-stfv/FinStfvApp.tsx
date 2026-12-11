@@ -23,7 +23,8 @@ import ContasPage from "./ContasPage";
 import ExtratoPage from "./ExtratoPage";
 import CompetenciaPage from "./CompetenciaPage";
 import ConciliacaoPage from "./ConciliacaoPage";
-import { DrePage, FluxoCaixaPage, InadimplentesPage } from "./RelatoriosPages";
+import { FluxoCaixaPage, InadimplentesPage } from "./RelatoriosPages";
+import { ANALISES, AnalisePage, DrePage, RELATORIOS, RelatoriosHub } from "./AnalisesPages";
 import { CategoriasPage, CentrosCustoPage, ContasFinanceirasPage, HistoricoPage, PessoasPage } from "./CadastrosPages";
 
 const TELAS: Record<string, { titulo: string; sub: string }> = {
@@ -34,6 +35,8 @@ const TELAS: Record<string, { titulo: string; sub: string }> = {
   competencia: { titulo: "Visão de competência", sub: "Cada lançamento pela data de competência, com o valor total." },
   fluxo: { titulo: "Fluxo de caixa", sub: "Diário e mensal, previsto × realizado." },
   dre: { titulo: "DRE Gerencial", sub: "Resultado pela data de competência." },
+  relatorios: { titulo: "Relatórios", sub: "DRE, fluxo de caixa, visão de caixa e análises financeiras." },
+  ...Object.fromEntries(RELATORIOS.flatMap((g) => g.itens).filter((i) => i.id.startsWith("dre-") || i.id.startsWith("rel-")).map((i) => [i.id, { titulo: i.nome, sub: "" }])),
   inadimplentes: { titulo: "Inadimplentes", sub: "Contas a receber vencidas e não recebidas, por cliente." },
   conciliacao: { titulo: "Conciliação bancária", sub: "Importe o extrato .OFX e concilie com os lançamentos." },
   contas: { titulo: "Contas financeiras", sub: "Bancos, aplicações e cartões, com saldo." },
@@ -77,7 +80,7 @@ export default function FinStfvApp() {
     { items: [item("inicio", "Visão geral", Icon.inicio)] },
     { label: "Financeiro", items: [item("pagar", "Contas a pagar", Icon.pagamento), item("receber", "Contas a receber", Icon.dinheiro),
       item("extrato", "Extrato de movimentações", Icon.doc), item("competencia", "Visão de competência", Icon.grafico), item("inadimplentes", "Inadimplentes", Icon.alerta), item("conciliacao", "Conciliação bancária", Icon.check)] },
-    { label: "Relatórios", items: [item("fluxo", "Fluxo de caixa", Icon.kpi), item("dre", "DRE Gerencial", Icon.grafico)] },
+    { label: "Relatórios", items: [item("relatorios", "Relatórios", Icon.doc), item("fluxo", "Fluxo de caixa", Icon.kpi), item("dre", "DRE Gerencial", Icon.grafico)] },
     { label: "Cadastros", items: [item("contas", "Contas financeiras", Icon.carteira), item("categorias", "Categorias financeiras", Icon.funil),
       item("centros", "Centros de custo", Icon.mapa), item("clientes", "Clientes", Icon.cliente), item("fornecedores", "Fornecedores", Icon.fornecedor)] },
     { label: "Controle", items: [item("historico", "Histórico", Icon.doc)] },
@@ -91,7 +94,7 @@ export default function FinStfvApp() {
 
   return (
     <AppShell setor={area} naFinStfv groups={logado ? groups : [{ items: [item("inicio", "Entrar", Icon.cadeado)] }]}
-      active={logado ? tela : "inicio"} onNavigate={(id) => (logado ? ir(id) : undefined)} notifications={<SinoDeAvisos />}
+      active={logado ? (/^(rel-|dre-)/.test(tela) ? "relatorios" : tela) : "inicio"} onNavigate={(id) => (logado ? ir(id) : undefined)} notifications={<SinoDeAvisos />}
       userActions={userActions} comercial={comercialDividido(currentUser, "sdr")} onBeforeSwitch={sairDoFinStfv}>
       <style>{STFV_CSS}</style>
       <Page wide>
@@ -107,7 +110,13 @@ export default function FinStfvApp() {
               {tela === "extrato" && <ExtratoPage />}
               {tela === "competencia" && <CompetenciaPage />}
               {tela === "fluxo" && <FluxoCaixaPage />}
-              {tela === "dre" && <DrePage />}
+              {tela === "relatorios" && <RelatoriosHub />}
+              {tela === "dre" && <DrePage key="g" variante="gerencial" />}
+              {tela === "dre-avah" && <DrePage key="a" variante="avah" />}
+              {tela === "dre-centros" && <DrePage key="c" variante="centros" />}
+              {tela === "dre-caixa" && <DrePage key="x" variante="caixa" />}
+              {tela === "dre-caixa-centros" && <DrePage key="xc" variante="caixa-centros" />}
+              {ANALISES[tela] && <AnalisePage key={tela} id={tela} />}
               {tela === "inadimplentes" && <InadimplentesPage />}
               {tela === "conciliacao" && <ConciliacaoPage />}
               {tela === "contas" && <ContasFinanceirasPage />}

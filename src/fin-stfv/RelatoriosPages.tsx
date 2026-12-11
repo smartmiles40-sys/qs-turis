@@ -7,7 +7,7 @@ import { Fragment, useEffect, useMemo, useState } from "react";
 import type { ParcelaV } from "./db";
 import { brl, dataBR, deYmd, hoje, periodoDoMes, semAcento, somaDias, type Periodo } from "./fmt";
 import { parcelasPorVencimento } from "./api";
-import { LINHAS_DRE, dre, fluxoDiario, fluxoMensal, totaisDre, type DiaFluxo, type Dre, type FluxoMensal } from "./relatorios";
+import { fluxoDiario, fluxoMensal, type DiaFluxo, type FluxoMensal } from "./relatorios";
 import { Botao, Multi, PeriodoFiltro, msgErro, useAviso, useCad, useIndices } from "./comp";
 import { BaixaModal, DetalheModal } from "./Janelas";
 import { baixarCsv } from "./csv";
@@ -185,85 +185,6 @@ function FluxoMensalTab({ ano, contas }: { ano: number; contas: string[] }) {
         </table>
       </div>
       <p style={{ fontSize: 12, color: "var(--ink3)", marginTop: 8 }}>Previsto = todos os lançamentos pelo vencimento. Realizado = baixas pela data do pagamento/recebimento. Clique num grupo para ver as categorias.</p>
-    </div>
-  );
-}
-
-// ── DRE Gerencial ────────────────────────────────────────────────────────────
-export function DrePage() {
-  const cad = useCad();
-  const idx = useIndices();
-  const [periodo, setPeriodo] = useState<Periodo>(() => periodoDoMes(hoje()));
-  const [centros, setCentros] = useState<string[]>([]);
-  const [d, setD] = useState<Dre | null>(null);
-  const [erro, setErro] = useState<string | null>(null);
-  const [aberto, setAberto] = useState<Set<string>>(new Set());
-  useEffect(() => {
-    let vivo = true; setD(null);
-    const de = periodo.atalho === "tudo" ? `${Number(hoje().slice(0, 4)) - 1}-01-01` : periodo.de;
-    const ate = periodo.atalho === "tudo" ? hoje() : periodo.ate;
-    dre(de, ate, centros, cad.categorias).then((r) => { if (vivo) { setD(r); setErro(null); } }).catch((e) => { if (vivo) setErro(msgErro(e)); });
-    return () => { vivo = false; };
-  }, [periodo, centros, cad.categorias]);
-  const tot = useMemo(() => (d ? totaisDre(d) : null), [d]);
-  if (erro) return <p role="alert" style={{ color: "var(--err-ink)" }}>{erro}</p>;
-  const soma = (a: number[]) => a.reduce((s, v) => s + v, 0);
-  const base = tot ? soma(tot["01T"]) : 0;
-  const av = (v: number) => (base ? `${((v / base) * 100).toFixed(1).replace(".", ",")}%` : "—");
-  const meses = d?.meses ?? [];
-  const exportar = () => {
-    if (!d || !tot) return;
-    const linhas: (string | number)[][] = [];
-    for (const l of LINHAS_DRE) {
-      linhas.push([`${l.id} ${l.nome}`, ...tot[l.id].map(brl), brl(soma(tot[l.id]))]);
-      for (const [k, arr] of Object.entries(d.linhas[l.id] ?? {})) linhas.push([`   ${k === "_sem" ? "Sem categoria" : idx.cat[k]?.nome}`, ...arr.map(brl), brl(soma(arr))]);
-      if (l.total) linhas.push([`${l.total.id} ${l.total.nome}`, ...tot[l.total.id].map(brl), brl(soma(tot[l.total.id]))]);
-    }
-    baixarCsv(`dre-${periodo.de}-a-${periodo.ate}.csv`, ["Categoria", ...d.meses.map(rotMes), "Total"], linhas);
-  };
-  return (
-    <div>
-      <div className="stfv-barra">
-        <PeriodoFiltro rotulo="Competência" valor={periodo} onChange={setPeriodo} />
-        <Multi rotulo="Centro de custo" opcoes={cad.centros.map((c) => ({ id: c.id, rotulo: `${c.codigo ? c.codigo + " " : ""}${c.nome}` }))} valor={centros} onChange={setCentros} />
-        <Botao onClick={exportar} disabled={!d}>Exportar</Botao>
-        <Botao onClick={() => window.print()}>Imprimir</Botao>
-      </div>
-      {!d || !tot ? <p style={{ color: "var(--ink3)" }}>Calculando…</p> : (
-        <div className="rel-card" style={{ overflowX: "auto" }}>
-          <table className="stfv-tab" style={{ minWidth: 640 }}>
-            <thead><tr><th>Categoria</th>{meses.length > 1 && meses.map((m) => <th key={m} className="num">{rotMes(m)}</th>)}<th className="num">{meses.length > 1 ? "Total" : rotMes(meses[0] ?? hoje().slice(0, 7))}</th><th className="num">AV %</th></tr></thead>
-            <tbody>
-              {LINHAS_DRE.map((l) => {
-                const cats = Object.entries(d.linhas[l.id] ?? {}).sort((a, b) => Math.abs(soma(b[1])) - Math.abs(soma(a[1])));
-                const on = aberto.has(l.id);
-                return (
-                  <Fragment key={l.id}>
-                    <tr style={{ cursor: cats.length ? "pointer" : undefined }} onClick={() => setAberto((s) => { const n = new Set(s); if (n.has(l.id)) n.delete(l.id); else n.add(l.id); return n; })}>
-                      <td style={{ fontWeight: 600 }}>{cats.length ? (on ? "▾ " : "▸ ") : ""}{l.id} {l.nome}</td>
-                      {meses.length > 1 && tot[l.id].map((v, i) => <td key={i} className="num" style={{ color: cor(v) }}>{brl(v)}</td>)}
-                      <td className="num" style={{ fontWeight: 600, color: cor(soma(tot[l.id])) }}>{brl(soma(tot[l.id]))}</td><td className="num">{av(soma(tot[l.id]))}</td>
-                    </tr>
-                    {on && cats.map(([k, arr]) => (
-                      <tr key={k}><td style={{ paddingLeft: 32, color: "var(--ink2)" }}>{k === "_sem" ? "Sem categoria" : idx.cat[k]?.nome}</td>
-                        {meses.length > 1 && arr.map((v, i) => <td key={i} className="num" style={{ color: cor(v) }}>{brl(v)}</td>)}
-                        <td className="num" style={{ color: cor(soma(arr)) }}>{brl(soma(arr))}</td><td className="num">{av(soma(arr))}</td></tr>
-                    ))}
-                    {l.total && (
-                      <tr style={{ background: "var(--rel-soft)" }}>
-                        <td style={{ fontWeight: 700 }}>{l.total.id} {l.total.nome}</td>
-                        {meses.length > 1 && tot[l.total.id].map((v, i) => <td key={i} className="num" style={{ fontWeight: 700, color: cor(v) }}>{brl(v)}</td>)}
-                        <td className="num" style={{ fontWeight: 700, color: cor(soma(tot[l.total.id])) }}>{brl(soma(tot[l.total.id]))}</td><td className="num" style={{ fontWeight: 700 }}>{av(soma(tot[l.total.id]))}</td>
-                      </tr>
-                    )}
-                  </Fragment>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
-      )}
-      <p style={{ fontSize: 12, color: "var(--ink3)", marginTop: 8 }}>Valores pela data de competência. Cada grupo do plano de contas cai numa linha do DRE (ajuste em Categorias financeiras › Editar grupo). Transferências entre contas ficam fora.</p>
     </div>
   );
 }
