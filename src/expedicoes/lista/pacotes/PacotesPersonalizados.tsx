@@ -24,6 +24,10 @@
 // a venda tem que ser "Pacote de Viagens" no Bitrix (rpc ops_pacotes_comerciais,
 // 0492). Saíram passagem aérea, seguro e "Outros" que passaram pelo funil de
 // pacote. E a visão (Fases/Lista) pode ser fixada (lib/visaoFixada).
+//
+// 11/12 (Bruno): "vamos lançar a visão de kanban para as viagens (pacotes), bem parecido
+// com as expedições, para fazer todo o acompanhamento das atividades" → visão KANBAN
+// (padrão): cada pacote na etapa da Esteira em que está (KanbanPacotes.tsx).
 // -----------------------------------------------------------------------------
 import { useEffect, useMemo, useState, type KeyboardEvent as KE } from "react";
 import { SearchInput, Segmented } from "@/components/ui";
@@ -40,11 +44,12 @@ import type { Fase } from "../../lib/fase.ts";
 import "../central/central.css";
 import "../central/quadro.css";
 import { SeloCurto } from "@/prioridades/SeloPrioridade";
+import KanbanPacotes from "./KanbanPacotes";
 
-type Pacote = Pick<Viagem, "id" | "titulo" | "destino" | "data_embarque" | "data_retorno" | "status" | "fase" | "dias_para_embarque"
+type Pacote = Pick<Viagem, "id" | "titulo" | "destino" | "data_venda" | "acompanhamento" | "data_embarque" | "data_retorno" | "status" | "fase" | "dias_para_embarque"
   | "cliente_nome" | "responsavel_nome" | "passageiros" | "qtd_passageiros" | "tarefas_atrasadas" | "tarefas_pendentes" | "proximo_voo_em">;
 
-const COLUNAS = "id,titulo,destino,data_embarque,data_retorno,status,fase,dias_para_embarque,cliente_nome,responsavel_nome,passageiros,qtd_passageiros,tarefas_atrasadas,tarefas_pendentes,proximo_voo_em";
+const COLUNAS = "id,titulo,destino,data_venda,acompanhamento,data_embarque,data_retorno,status,fase,dias_para_embarque,cliente_nome,responsavel_nome,passageiros,qtd_passageiros,tarefas_atrasadas,tarefas_pendentes,proximo_voo_em";
 
 async function lerPacotes(): Promise<Pacote[]> {
   const [r, ids] = await Promise.all([
@@ -59,9 +64,10 @@ async function lerPacotes(): Promise<Pacote[]> {
   return ((r.data ?? []) as Pacote[]).filter((p) => doComercial.has(p.id));
 }
 
-type VisaoPac = "fases" | "lista";
-const VISOES_PAC: { value: VisaoPac; label: string }[] = [{ value: "fases", label: "Fases" }, { value: "lista", label: "Lista" }];
-const VALIDAS_PAC: VisaoPac[] = ["fases", "lista"];
+type VisaoPac = "kanban" | "fases" | "lista";
+const VISOES_PAC: { value: VisaoPac; label: string }[] = [{ value: "kanban", label: "Kanban" }, { value: "fases", label: "Fases" }, { value: "lista", label: "Lista" }];
+const VALIDAS_PAC: VisaoPac[] = ["kanban", "fases", "lista"];
+const NOME_VISAO: Record<VisaoPac, string> = { kanban: "Kanban", fases: "Fases", lista: "Lista" };
 const chaveVisaoPac = () => (window.location.hash.startsWith("#rel") ? "pacotes-rel" : "pacotes-ops");
 /** Pacote já está vendido: a 1ª coluna não é "Vendendo", é o que está longe (ou sem data). */
 const TITULOS_PACOTE: Partial<Record<Fase, TituloColuna>> = {
@@ -83,11 +89,11 @@ export default function PacotesPersonalizados() {
   const [verConcluidos, setVerConcluidos] = useState(false);
   const [visao, setVisao] = useState<VisaoPac>(() => {
     const v = lerParamDoHash("visao");
-    return VALIDAS_PAC.includes(v as VisaoPac) ? (v as VisaoPac) : lerVisaoFixada(chaveVisaoPac(), VALIDAS_PAC) ?? "fases";
+    return VALIDAS_PAC.includes(v as VisaoPac) ? (v as VisaoPac) : lerVisaoFixada(chaveVisaoPac(), VALIDAS_PAC) ?? "kanban";
   });
   const [visaoFixada, fixarVisao] = useVisaoFixada(chaveVisaoPac(), VALIDAS_PAC);
   const [verTodasPos, setVerTodasPos] = useState(false);
-  useEffect(() => { gravarParamNoHash("visao", visao === (visaoFixada ?? "fases") ? null : visao); }, [visao, visaoFixada]);
+  useEffect(() => { gravarParamNoHash("visao", visao === (visaoFixada ?? "kanban") ? null : visao); }, [visao, visaoFixada]);
 
   const carregar = () => { lerPacotes().then((l) => { setLista(l); setErro(null); }).catch((e) => setErro(e instanceof Error ? e.message : "Não carregou")); };
   useEffect(carregar, []);
@@ -113,7 +119,7 @@ export default function PacotesPersonalizados() {
     dataSP(new Date()), { verTodasPos });
 
   return (
-    <div className={`cx-page${visao === "fases" ? " cx-page--largo" : ""}`}>
+    <div className={`cx-page${visao !== "lista" ? " cx-page--largo" : ""}`}>
       <header className="cx-head">
         <div>
           <h1>Pacotes personalizados</h1>
@@ -126,14 +132,17 @@ export default function PacotesPersonalizados() {
           <section className="cx-bar" aria-label="Busca">
             <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
               <Segmented label="Visualização" options={VISOES_PAC} value={visao} onChange={setVisao} />
-              <BotaoFixarVisao atual={visao} fixada={visaoFixada} onFixar={fixarVisao} nome={visao === "fases" ? "Fases" : "Lista"} />
+              <BotaoFixarVisao atual={visao} fixada={visaoFixada} onFixar={fixarVisao} nome={NOME_VISAO[visao]} />
             </div>
             <div className="cx-bar__f">
               <SearchInput placeholder="Buscar por cliente, destino, pacote ou responsável" value={busca}
                 onChange={(e) => setBusca(e.target.value)} aria-label="Buscar pacote" autoFocus />
             </div>
           </section>
-          {visao === "fases" ? (
+          {visao === "kanban" ? (
+            !filtrados.length ? <div className="cx-sec cx-vazio">Nenhum pacote com essa busca.</div>
+              : <KanbanPacotes pacotes={filtrados} abrir={abrirViagem} />
+          ) : visao === "fases" ? (
             !filtrados.length ? <div className="cx-sec cx-vazio">Nenhum pacote com essa busca.</div> : (
               <>
                 <QuadroColunas colunas={quadro.colunas} render={(p) => <Cartao key={p.id} p={p} />} titulos={TITULOS_PACOTE}
