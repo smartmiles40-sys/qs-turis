@@ -1,7 +1,7 @@
 // src/expedicoes/lista/central/VisaoDestinos.tsx
 // -----------------------------------------------------------------------------
 // Visão "Por expedição" (ex-"Por destino") da Central. 11/12: 1 coluna por expedição
-// (cada turma G1, G2… a sua) em ordem de saída — nada mais junta por destino.
+// (destino + temporada) em ordem de saída — Japão mar e Japão out separados.
 // Origem (Bruno, 04/12: "igual do Bitrix! Uma coluna pra
 // expedição Tailândia, outra pra Turquia e assim vai, mas somente por ano").
 // É a visão PADRÃO da tela de Expedições.
@@ -76,13 +76,13 @@ export default function VisaoDestinos({ linhas, ano, anos, onAno, proximaId, abr
           </div>
         )}
         {colunas.map((c) => (
-          <section key={c.chave} className="qd-col" aria-label={[c.destino, c.turma, c.periodo].filter(Boolean).join(" · ")}>
+          <section key={c.chave} className="qd-col" aria-label={`${c.destino}${c.periodo ? ` (${c.periodo})` : ""}: ${c.nTurmas} ${c.nTurmas === 1 ? "turma" : "turmas"}`}>
             <header className="qd-col__h">
-              <span className="qd-col__t" title={[c.destino, c.turma, c.periodo].filter(Boolean).join(" · ")}>
-                {c.destino}{c.turma && <> · {c.turma}</>}{c.periodo && <span className="qd-col__per"> · {c.periodo}</span>}
+              <span className="qd-col__t" title={`${c.destino}${c.periodo ? ` · ${c.periodo}` : ""}`}>
+                {c.destino}{c.periodo && <span className="qd-col__per"> · {c.periodo}</span>}
               </span>
               <span className="qd-col__res">
-                <b>{c.vendidos}</b>/{c.vagas} vendidos
+                <b>{c.vendidos}</b>/{c.vagas} vendidos · {c.nTurmas} {c.nTurmas === 1 ? "turma" : "turmas"}
               </span>
               <div className="cx-barra qd-col__barra" aria-hidden>
                 <span style={{ width: `${c.vagas ? Math.min(100, Math.round((c.vendidos / c.vagas) * 100)) : 0}%`, background: "#B45309" }} />

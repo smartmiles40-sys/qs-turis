@@ -11,8 +11,8 @@
 //
 // 11/12 (Bruno: "dividir não por destino e sim por expedição e em ordem cronológica —
 // Japão e China tem mar e out juntos"): 1 coluna por EXPEDIÇÃO = destino + temporada.
-// Depois (Bruno: "quero que seja para todas as expedições"): CADA expedição/turma é uma
-// coluna própria (Turquia G1, G2, G3… separadas), todas em ordem de saída.
+// Turmas do mesmo destino que saem até 45 dias uma da outra são a mesma
+// expedição (G1, G2… juntas); mais longe que isso abre outra coluna (Japão mar ≠ Japão out).
 // Destinos iguais com grafia diferente (maiúscula, acento, espaço, "&" × "e")
 // caem na mesma expedição. Colunas em ordem da primeira saída do ano; turmas por
 // data de embarque. Canceladas ficam fora (e fora das contas), a não ser que o
@@ -39,10 +39,8 @@ export interface ColunaDestino<T> {
   chave: string;
   /** Destino normalizado (sem acento/maiúscula/espaço extra) — várias colunas podem ter o mesmo. */
   chaveDestino: string;
-  /** Mês de saída: "mar". */
+  /** Meses de saída da temporada: "mar", "mai–jun". */
   periodo: string;
-  /** Turma ("G1", "G2"…), quando a expedição tem. */
-  turma: string | null;
   /** Nome mostrado: a grafia mais usada no ano. */
   destino: string;
   /** Turmas do ano, por data de embarque. */
@@ -57,7 +55,10 @@ export interface ColunaDestino<T> {
 
 export const SEM_DESTINO = "Sem destino";
 
+/** Saídas do mesmo destino até este tanto de dias uma da outra = mesma expedição (temporada). */
+export const GAP_TEMPORADA_DIAS = 45;
 
+const diasEntre = (a: string, b: string) => Math.round((Date.parse(b.slice(0, 10)) - Date.parse(a.slice(0, 10))) / 86_400_000);
 
 /** "Turquia & Grécia", "turquia  e grecia " → "turquia e grecia". */
 export function chaveDestino(destino: string | null | undefined): string {
@@ -123,29 +124,35 @@ export function montarQuadroDestinos<T>(
   for (const [chave, g] of grupos) {
     g.itens.sort((a, b) => porData(a.l.inicio, b.l.inicio)
       || (a.l.rotulo ?? "").localeCompare(b.l.rotulo ?? "", "pt-BR", { numeric: true }));
-    // 11/12: cada expedição/turma vira uma coluna (o nome segue a grafia mais usada do destino).
-    // Nome: a grafia mais usada do destino; empate → a da turma que sai antes.
-    let nome = SEM_DESTINO;
-    let maior = 0;
+    // Corta o destino em temporadas: saída mais de GAP_TEMPORADA_DIAS depois da anterior = outra expedição.
+    const temporadas: { t: T; l: LeituraTurma }[][] = [];
     for (const x of g.itens) {
-      const grafia = (x.l.destino ?? "").trim().replace(/\s+/g, " ");
-      const n = g.grafias.get(grafia) ?? 0;
-      if (grafia && n > maior) { nome = grafia; maior = n; }
+      const atual = temporadas[temporadas.length - 1];
+      const anterior = atual?.[atual.length - 1]?.l.inicio;
+      if (atual && (!anterior || !x.l.inicio || diasEntre(anterior, x.l.inicio) <= GAP_TEMPORADA_DIAS)) atual.push(x);
+      else temporadas.push([x]);
     }
-    g.itens.forEach((x, i) => colunas.push(montarColuna(chave, i, [x], nome)));
+    for (const itensT of temporadas) colunas.push(montarColuna(chave, itensT, g.grafias));
   }
   colunas.sort((a, b) => porData(a.primeiraSaida, b.primeiraSaida) || a.destino.localeCompare(b.destino, "pt-BR"));
   return { colunas, canceladasNoAno };
 }
 
-function montarColuna<T>(chave: string, n: number, itens: { t: T; l: LeituraTurma }[], destino: string): ColunaDestino<T> {
-    const g = { itens };
+function montarColuna<T>(chave: string, itens: { t: T; l: LeituraTurma }[], grafias: Map<string, number>): ColunaDestino<T> {
+    const g = { itens, grafias };
     const ativas = g.itens.filter((x) => !x.l.cancelada);
+    // Nome: a grafia mais usada; empate → a que aparece primeiro (turma que sai antes).
+    let destino = SEM_DESTINO;
+    let maior = 0;
+    for (const x of g.itens) {
+      const grafia = (x.l.destino ?? "").trim().replace(/\s+/g, " ");
+      const n = g.grafias.get(grafia) ?? 0;
+      if (grafia && n > maior) { destino = grafia; maior = n; }
+    }
     const meses = [...new Set(g.itens.map((x) => mesCurto(x.l.inicio)).filter(Boolean))];
     const periodo = meses.length > 1 ? `${meses[0]}–${meses[meses.length - 1]}` : (meses[0] ?? "");
     return {
-      chave: `${chave}@${g.itens[0]?.l.inicio ?? ""}#${n}`, chaveDestino: chave, destino, periodo,
-      turma: g.itens[0]?.l.rotulo ?? null,
+      chave: `${chave}@${g.itens[0]?.l.inicio ?? ""}`, chaveDestino: chave, destino, periodo,
       turmas: g.itens.map((x) => x.t),
       vendidos: ativas.reduce((s, x) => s + (x.l.vendidos || 0), 0),
       vagas: ativas.reduce((s, x) => s + (x.l.vagas || 0), 0),

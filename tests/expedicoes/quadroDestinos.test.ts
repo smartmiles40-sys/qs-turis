@@ -32,41 +32,49 @@ test("chaveDestino ignora maiúscula, acento, espaço e & × e", () => {
   assert.equal(chaveDestino(null), "");
 });
 
-test("uma coluna por expedição no ano, em ordem de saída (desempate pela turma)", () => {
+test("agrupa por destino no ano, colunas pela primeira saída", () => {
   const { colunas, canceladasNoAno } = montarQuadroDestinos(ITENS, ler, 2027);
-  assert.deepEqual(colunas.map((c) => c.turmas.map((t) => t.id)).flat(),
-    ["isl", "tur-g1", "tur-g2", "sem-dest", "tai-g3", "tai-g1", "tai-g2"]);
-  assert.ok(colunas.every((c) => c.turmas.length === 1));
+  assert.deepEqual(colunas.map((c) => c.destino), ["Islândia", "Turquia e Grécia", SEM_DESTINO, "Tailândia"]);
   assert.equal(canceladasNoAno, 2);
   // Noruega só tinha cancelada → sem coluna.
   assert.ok(!colunas.some((c) => c.chaveDestino === "noruega"));
-  assert.equal(new Set(colunas.map((c) => c.chave)).size, colunas.length);
 });
 
-test("contagens da coluna = as da expedição; turma e mês no título", () => {
+test("turmas por data de embarque, desempate pelo rótulo (G1 antes de G2)", () => {
+  const tai = montarQuadroDestinos(ITENS, ler, 2027).colunas.find((c) => c.chaveDestino === "tailandia")!;
+  assert.deepEqual(tai.turmas.map((t) => t.id), ["tai-g3", "tai-g1", "tai-g2"]);
+});
+
+test("contagens: vendidos/vagas/turmas sem as canceladas", () => {
   const { colunas } = montarQuadroDestinos(ITENS, ler, 2027);
-  const tai1 = colunas.find((c) => c.turmas[0].id === "tai-g1")!;
-  assert.deepEqual([tai1.vendidos, tai1.vagas, tai1.nTurmas, tai1.turma, tai1.periodo], [12, 20, 1, "G1", "nov"]);
+  const tai = colunas.find((c) => c.chaveDestino === "tailandia")!;
+  assert.deepEqual([tai.vendidos, tai.vagas, tai.nTurmas], [17, 60, 3]);
+  const tur = colunas.find((c) => c.chaveDestino === "turquia e grecia")!;
+  assert.deepEqual([tur.vendidos, tur.vagas, tur.nTurmas], [28, 40, 2]);
+  assert.deepEqual(tur.turmas.map((t) => t.id), ["tur-g1", "tur-g2"]);
   const isl = colunas.find((c) => c.chaveDestino === "islandia")!;
-  assert.deepEqual([isl.vendidos, isl.vagas, isl.turma], [9, 17, null]);
+  assert.deepEqual([isl.vendidos, isl.vagas, isl.nTurmas], [9, 17, 1]);
 });
 
-test("nome da coluna = grafia mais usada do destino", () => {
+test("nome da coluna = grafia mais usada", () => {
   const { colunas } = montarQuadroDestinos(ITENS, ler, 2027);
-  assert.ok(colunas.filter((c) => c.chaveDestino === "tailandia").every((c) => c.destino === "Tailândia"));
-  assert.ok(colunas.filter((c) => c.chaveDestino === "turquia e grecia").every((c) => c.destino === "Turquia e Grécia"));
+  assert.equal(colunas.find((c) => c.chaveDestino === "tailandia")!.destino, "Tailândia");
+  assert.equal(colunas.find((c) => c.chaveDestino === "turquia e grecia")!.destino, "Turquia e Grécia");
 });
 
-test("mostrar canceladas: viram coluna própria, sem contar", () => {
+test("mostrar canceladas: entram nas turmas, fora das contas", () => {
   const { colunas } = montarQuadroDestinos(ITENS, ler, 2027, { mostrarCanceladas: true });
-  const canc = colunas.find((c) => c.turmas[0].id === "tur-canc")!;
-  assert.deepEqual([canc.nTurmas, canc.vendidos], [0, 0]);
+  const tur = colunas.find((c) => c.chaveDestino === "turquia e grecia")!;
+  assert.deepEqual(tur.turmas.map((t) => t.id), ["tur-g1", "tur-g2", "tur-canc"]);
+  assert.equal(tur.nTurmas, 2);
+  assert.equal(tur.vendidos, 28);
   const nor = colunas.find((c) => c.chaveDestino === "noruega")!;
+  assert.equal(nor.nTurmas, 0);
   assert.equal(nor.primeiraSaida, "2027-01-10");
   assert.equal(colunas[0].chaveDestino, "noruega");
 });
 
-test("11/12: cada expedição/turma é uma coluna, em ordem de saída", () => {
+test("11/12: mesmo destino em temporadas diferentes = expedições separadas, em ordem de saída", () => {
   const itens: X[] = [
     { id: "jc-out-g1", ini: "2027-10-14", dest: "Japão e China", g: "G1" },
     { id: "jc-mar-g2", ini: "2027-03-26", dest: "Japão & China", g: "G2" },
@@ -78,10 +86,9 @@ test("11/12: cada expedição/turma é uma coluna, em ordem de saída", () => {
     { id: "tur3", ini: "2027-06-12", dest: "Turquia e Grécia" }, { id: "tur4", ini: "2027-06-26", dest: "Turquia e Grécia" },
   ];
   const { colunas } = montarQuadroDestinos(itens, ler, 2027);
-  assert.deepEqual(colunas.map((c) => c.turmas.map((t) => t.id)).flat(),
-    ["jc-mar-g2", "jc-mar-g1", "tur1", "tur2", "tur3", "tur4", "egi", "jc-out-g2", "jc-out-g1"]);
-  assert.ok(colunas.every((c) => c.turmas.length === 1));
-  assert.deepEqual(colunas.slice(0, 2).map((c) => `${c.destino} ${c.turma} ${c.periodo}`), ["Japão e China G2 mar", "Japão e China G1 mar"]);
+  assert.deepEqual(colunas.map((c) => `${c.destino} ${c.periodo}`), ["Japão e China mar", "Turquia e Grécia mai–jun", "Egito set", "Japão e China out"]);
+  assert.deepEqual(colunas[0].turmas.map((t) => t.id), ["jc-mar-g2", "jc-mar-g1"]);
+  assert.deepEqual(colunas[3].turmas.map((t) => t.id), ["jc-out-g2", "jc-out-g1"]);
   assert.equal(new Set(colunas.map((c) => c.chave)).size, colunas.length);
 });
 
