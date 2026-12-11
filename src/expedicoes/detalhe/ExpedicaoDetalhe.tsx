@@ -67,6 +67,8 @@ const COMPONENTES: Record<Exclude<AbaCockpit, "geral">, React.LazyExoticComponen
   // 03/12: a aba "ExpedAmigo" virou "App do viajante" (prévia + seções + atualizações);
   // o editor antigo (AbaPortal) abre dentro dela, numa gaveta por etapa.
   portal: lazy(() => import("./abas/AbaApp")),
+  // 11/12: quem mexeu em quê (0524).
+  historico: lazy(() => import("./abas/AbaHistorico")),
 };
 
 /** Barra de fases: Vendas → Preparação → Embarque → Em viagem → Pós-viagem. */

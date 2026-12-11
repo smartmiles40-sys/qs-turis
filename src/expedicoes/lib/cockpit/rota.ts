@@ -13,7 +13,7 @@
 // Lógica PURA (sem alias "@/") pra rodar no node:test.
 // -----------------------------------------------------------------------------
 
-export type AbaCockpit = "geral" | "passageiros" | "logistica" | "checklist" | "financeiro" | "arquivos" | "portal";
+export type AbaCockpit = "geral" | "passageiros" | "logistica" | "checklist" | "financeiro" | "arquivos" | "portal" | "historico";
 
 export const ABAS_COCKPIT: readonly { id: AbaCockpit; rotulo: string }[] = [
   { id: "geral", rotulo: "Visão geral" },
@@ -26,6 +26,8 @@ export const ABAS_COCKPIT: readonly { id: AbaCockpit; rotulo: string }[] = [
   // 03/12 (Bruno): "ExpedAmigo" virou "App do viajante" — o id "portal" fica, pra todo link
   // antigo (?aba=portal&secao=app-voos, Resolver da régua 0441) seguir caindo aqui.
   { id: "portal", rotulo: "App do viajante" },
+  // 11/12 (Bruno): quem mexeu em quê (0524).
+  { id: "historico", rotulo: "Histórico" },
 ];
 
 /** Seções que dá pra abrir direto (?secao=…). */
@@ -59,6 +61,8 @@ export const REDIRECT_ABA: Readonly<Record<string, { aba: AbaCockpit; secao?: Se
   expedamigo: { aba: "portal" },
   app: { aba: "portal" },
   "app-viajante": { aba: "portal" },
+  historico: { aba: "historico" },
+  log: { aba: "historico" },
 };
 
 const SECOES = new Set<string>(["rooming", "roteiro", "divisoes", "checklist", "drive", "links", "docs-lider", "documentos",

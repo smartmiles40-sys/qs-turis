@@ -69,11 +69,17 @@ export const OPS: SetorFluxo = {
           arquivos: ["src/expedicoes/lista/pacotes/PacotesPersonalizados.tsx"],
         },
         {
-          id: "ops-cockpit", titulo: "Painel da expedição", quem: "Operações", tela: "Expedição › Visão geral · Passageiros · Logística · Checklist · Financeiro · Arquivos · App do viajante",
+          id: "ops-cockpit", titulo: "Painel da expedição", quem: "Operações", tela: "Expedição › Visão geral · Passageiros · Logística · Checklist · Financeiro · Arquivos · App do viajante · Histórico",
           oque: "Cabeçalho com fase, datas, líderes, responsáveis e botão \"Portal do líder\". Cada aba cuida de uma parte. Enxugado em 08/12.",
           regras: ["Logística = só Rooming.", "Financeiro = \"Em breve\".", "A aba Documentos saiu: documento vai no perfil do passageiro."],
-          proximos: [{ id: "ops-cadastro" }, { id: "ops-passageiros-docs" }, { id: "ops-rooming" }, { id: "ops-checklist" }],
+          proximos: [{ id: "ops-cadastro" }, { id: "ops-passageiros-docs" }, { id: "ops-rooming" }, { id: "ops-checklist" }, { id: "ops-historico" }],
           status: "no-ar", arquivos: ["src/expedicoes/detalhe/ExpedicaoDetalhe.tsx"],
+        },
+        {
+          id: "ops-historico", titulo: "Histórico: quem mexeu em quê", quem: "Sistema", tela: "Expedição › Histórico",
+          oque: "Toda alteração na expedição fica registrada: quem fez, quando, em quê e o que mudou (de → para). Filtro por assunto e por pessoa, em páginas de 50.",
+          regras: ["Cobre expedição, passageiros, documentos, Rooming (quartos e quem está em cada quarto), voos, avisos, informações, passeios, checklist e custos.", "Desde 11/12 grava o nome de quem mexeu pelo QS; antes disso aparece \"sem nome registrado\".", "Passageiro que mudou de expedição aparece nas duas.", "Dado de saúde só aparece pra quem pode ver saúde.", "A cópia automática do sistema antigo não entra."],
+          status: "nao-testado", obs: "No ar desde 11/12; falta testar logado.", arquivos: ["src/expedicoes/detalhe/abas/AbaHistorico.tsx", "supabase/migrations/0524_historico_expedicoes.sql"],
         },
         {
           id: "ops-cadastro", titulo: "Datas, vagas e responsável", quem: "Operações", tela: "Expedição › Editar / Nova expedição",
