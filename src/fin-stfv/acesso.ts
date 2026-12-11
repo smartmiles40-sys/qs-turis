@@ -11,6 +11,7 @@
 import { useEffect, useState } from "react";
 
 const PERMITIDOS = new Set<string>([
+  "c19debc13b2035a0cd22d59f87db4bb5195e2393048c9cad99f9081302e404d6", // financeiro (Milena)
   "d1a11cd24108c386f7382bba1420302a3749935979ed10d90a89b6ae6fe912aa",
   "dba47911bf99a42d50309ee94ce13f503b4f2e918d4441f36a7b780989c5eda9",
 ]);
