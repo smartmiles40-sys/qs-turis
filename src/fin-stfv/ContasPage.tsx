@@ -12,6 +12,20 @@ import { Botao, CartaoTotal, MenuAcoes, Modal, Multi, PeriodoFiltro, SituacaoChi
 import LancamentoForm from "./LancamentoForm";
 import { BaixaModal, DetalheModal, LoteModal, type AcaoLote } from "./Janelas";
 import { baixarCsv } from "./csv";
+import ImportarModal from "./ImportarModal";
+import { emitirRecibo } from "./recibo";
+import { lerValor } from "./fmt";
+
+/** Colunas opcionais ("Personalizar colunas"). */
+const COLUNAS_OPC = [
+  { id: "pessoa", rotulo: "Fornecedor/Cliente" }, { id: "categoria", rotulo: "Categoria" }, { id: "centro", rotulo: "Centro de custo" },
+  { id: "descricao", rotulo: "Descrição" }, { id: "origem", rotulo: "Origem do lançamento" }, { id: "forma", rotulo: "Forma de pagamento" },
+  { id: "recorrencia", rotulo: "Recorrência" }, { id: "referencia", rotulo: "Código de referência" }, { id: "conta", rotulo: "Conta" }, { id: "competencia", rotulo: "Competência" },
+] as const;
+type ColOpc = (typeof COLUNAS_OPC)[number]["id"];
+const lerCols = (): ColOpc[] => { try { return JSON.parse(localStorage.getItem("stfv_cols") ?? "[]"); } catch { return []; } };
+type Intervalo = { de: string; ate: string };
+const dentro = (d: string | null | undefined, i: Intervalo) => (!i.de && !i.ate) || (!!d && (!i.de || d >= i.de) && (!i.ate || d <= i.ate));
 
 type Cartao = "vencidos" | "hoje" | "avencer" | "pagos" | null;
 type Ordem = { col: "vencimento" | "pagamento" | "resumo" | "total" | "saldo"; dir: 1 | -1 };
@@ -34,6 +48,16 @@ export default function ContasPage({ tipo }: { tipo: TipoLanc }) {
   const [fFormas, setFFormas] = useState<string[]>([]);
   const [fRec, setFRec] = useState<string[]>([]);
   const [maisFiltros, setMaisFiltros] = useState(false);
+  const [fComp, setFComp] = useState<Intervalo>({ de: "", ate: "" });
+  const [fPag, setFPag] = useState<Intervalo>({ de: "", ate: "" });
+  const [fPrev, setFPrev] = useState<Intervalo>({ de: "", ate: "" });
+  const [fCad, setFCad] = useState<Intervalo>({ de: "", ate: "" });
+  const [fOrigem, setFOrigem] = useState<string[]>([]);
+  const [fAgend, setFAgend] = useState<string[]>([]);
+  const [fValor, setFValor] = useState({ min: "", max: "" });
+  const [cols, setCols] = useState<ColOpc[]>(lerCols);
+  const [verCols, setVerCols] = useState(false);
+  const [importar, setImportar] = useState(false);
   const [cartao, setCartao] = useState<Cartao>(null);
   const [ordem, setOrdem] = useState<Ordem>({ col: "vencimento", dir: 1 });
   const [sel, setSel] = useState<Set<string>>(new Set());
@@ -69,6 +93,11 @@ export default function ContasPage({ tipo }: { tipo: TipoLanc }) {
       if (fSit.length && !fSit.includes(p.situacao)) return false;
       if (fFormas.length && !fFormas.includes(p.forma_pagamento ?? "")) return false;
       if (fRec.length && !fRec.includes(p.condicao === "recorrente" ? "sim" : "nao")) return false;
+      if (!dentro(p.data_competencia, fComp) || !dentro(p.ultima_baixa, fPag) || !dentro(p.previsao, fPrev) || !dentro((p as ParcelaV & { criado_em?: string }).criado_em?.slice(0, 10), fCad)) return false;
+      if (fOrigem.length && !fOrigem.includes(p.origem)) return false;
+      if (fAgend.length && !fAgend.includes(p.agendado ? "sim" : "nao")) return false;
+      if (fValor.min && p.valor < lerValor(fValor.min)) return false;
+      if (fValor.max && p.valor > lerValor(fValor.max)) return false;
       if (q) {
         const pessoa = p.pessoa_id ? idx.pessoa[p.pessoa_id]?.nome ?? "" : "";
         const cat = p.categoria_id ? idx.cat[p.categoria_id]?.nome ?? "" : "";
@@ -76,7 +105,7 @@ export default function ContasPage({ tipo }: { tipo: TipoLanc }) {
       }
       return true;
     });
-  }, [linhas, busca, fContas, fPessoas, fCats, fCentros, fSit, fFormas, fRec, idx]);
+  }, [linhas, busca, fContas, fPessoas, fCats, fCentros, fSit, fFormas, fRec, fComp, fPag, fPrev, fCad, fOrigem, fAgend, fValor, idx]);
 
   const tot = useMemo(() => {
     const t = { vencidos: 0, hoje: 0, avencer: 0, pagos: 0 };
@@ -120,7 +149,31 @@ export default function ContasPage({ tipo }: { tipo: TipoLanc }) {
 
   const ordenar = (col: Ordem["col"]) => setOrdem((o) => ({ col, dir: o.col === col ? (o.dir === 1 ? -1 : 1) : 1 }));
   const seta = (col: Ordem["col"]) => (ordem.col === col ? (ordem.dir === 1 ? " ↑" : " ↓") : "");
-  const limpar = () => { setBusca(""); setFContas([]); setFPessoas([]); setFCats([]); setFCentros([]); setFSit([]); setFFormas([]); setFRec([]); setCartao(null); };
+  const limpar = () => { setBusca(""); setFContas([]); setFPessoas([]); setFCats([]); setFCentros([]); setFSit([]); setFFormas([]); setFRec([]); setCartao(null);
+    setFComp({ de: "", ate: "" }); setFPag({ de: "", ate: "" }); setFPrev({ de: "", ate: "" }); setFCad({ de: "", ate: "" }); setFOrigem([]); setFAgend([]); setFValor({ min: "", max: "" }); };
+  const mudarCols = (c: ColOpc[]) => { setCols(c); try { localStorage.setItem("stfv_cols", JSON.stringify(c)); } catch { /* sem storage */ } };
+  const intervalo = (rot: string, v: Intervalo, set: (i: Intervalo) => void) => (
+    <span style={{ display: "inline-flex", alignItems: "center", gap: 4, fontSize: 12, color: "var(--ink3)" }}>
+      {rot}
+      <input type="date" className="rel-input" style={{ width: 140, padding: "4px 6px" }} value={v.de} onChange={(e) => set({ ...v, de: e.target.value })} aria-label={`${rot} de`} />
+      a
+      <input type="date" className="rel-input" style={{ width: 140, padding: "4px 6px" }} value={v.ate} onChange={(e) => set({ ...v, ate: e.target.value })} aria-label={`${rot} até`} />
+    </span>
+  );
+  const valorCol = (p: ParcelaV, c: ColOpc): string => {
+    switch (c) {
+      case "pessoa": return p.pessoa_id ? idx.pessoa[p.pessoa_id]?.nome ?? "" : "";
+      case "categoria": return p.rateio ? "Rateio" : p.categoria_id ? idx.cat[p.categoria_id]?.nome ?? "" : "";
+      case "centro": return p.rateio ? "Rateio" : p.centro_custo_id ? idx.centro[p.centro_custo_id]?.nome ?? "" : "";
+      case "descricao": return p.descricao;
+      case "origem": return p.origem;
+      case "forma": return p.forma_pagamento ?? "";
+      case "recorrencia": return p.condicao === "recorrente" ? `${p.serie_n}/${p.serie_total}` : "";
+      case "referencia": return p.codigo_referencia ?? "";
+      case "conta": return p.conta_id ? idx.conta[p.conta_id]?.nome ?? "" : "";
+      case "competencia": return dataBR(p.data_competencia);
+    }
+  };
 
   async function acao(fn: () => Promise<void>, msg: string) {
     try { await fn(); recarregar(msg); } catch (e) { avisar(msgErro(e), true); }
@@ -148,6 +201,8 @@ export default function ContasPage({ tipo }: { tipo: TipoLanc }) {
       <div className="stfv-barra" style={{ justifyContent: "space-between" }}>
         <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
           <Botao variante="primario" onClick={() => setForm({})}>{ehPagar ? "Nova despesa" : "Nova receita"}</Botao>
+          <Botao onClick={() => setImportar(true)}>Importar</Botao>
+          <MenuAcoesRel ehPagar={ehPagar} />
           <Botao onClick={exportar} disabled={!lista.length}>Exportar</Botao>
           <Botao onClick={() => window.print()}>Imprimir</Botao>
         </div>
@@ -159,6 +214,19 @@ export default function ContasPage({ tipo }: { tipo: TipoLanc }) {
         <Multi rotulo="Conta" opcoes={cad.contas.map((c) => ({ id: c.id, rotulo: c.nome }))} valor={fContas} onChange={setFContas} />
         <Botao variante="fantasma" onClick={() => setMaisFiltros((m) => !m)}>{maisFiltros ? "Menos filtros" : "Mais filtros"}</Botao>
         <Botao variante="fantasma" onClick={limpar}>Limpar filtros</Botao>
+        <span style={{ position: "relative", marginLeft: "auto" }}>
+          <Botao variante="fantasma" onClick={() => setVerCols((v) => !v)}>Personalizar colunas</Botao>
+          {verCols && (
+            <div className="stfv-pop" style={{ right: 0, top: "calc(100% + 4px)" }}>
+              {COLUNAS_OPC.map((c) => (
+                <button key={c.id} type="button" data-on={cols.includes(c.id) ? "1" : undefined} onClick={() => mudarCols(cols.includes(c.id) ? cols.filter((x) => x !== c.id) : [...cols, c.id])}>
+                  <input type="checkbox" readOnly checked={cols.includes(c.id)} className="stfv-chk" style={{ marginRight: 8, verticalAlign: "middle" }} />{c.rotulo}
+                </button>
+              ))}
+              <button type="button" onClick={() => { mudarCols([]); setVerCols(false); }}>Restaurar padrão</button>
+            </div>
+          )}
+        </span>
       </div>
       {maisFiltros && (
         <div className="stfv-barra">
@@ -168,6 +236,17 @@ export default function ContasPage({ tipo }: { tipo: TipoLanc }) {
           <Multi rotulo="Situação" opcoes={sitOpc} valor={fSit} onChange={setFSit} />
           <Multi rotulo={ehPagar ? "Forma de pagamento" : "Forma de recebimento"} opcoes={FORMAS_PAGAMENTO.map((f) => ({ id: f, rotulo: f }))} valor={fFormas} onChange={setFFormas} />
           <Multi rotulo="Recorrência" opcoes={[{ id: "sim", rotulo: "Recorrentes" }, { id: "nao", rotulo: "Não recorrentes" }]} valor={fRec} onChange={setFRec} />
+          <Multi rotulo="Origem do lançamento" opcoes={[...new Set((linhas ?? []).map((p) => p.origem))].map((o) => ({ id: o, rotulo: o }))} valor={fOrigem} onChange={setFOrigem} />
+          {ehPagar && <Multi rotulo="Situação do agendamento" opcoes={[{ id: "sim", rotulo: "Agendado" }, { id: "nao", rotulo: "Não agendado" }]} valor={fAgend} onChange={setFAgend} />}
+          {intervalo("Data do lançamento", fComp, setFComp)}
+          {intervalo(ehPagar ? "Pagamento" : "Recebimento", fPag, setFPag)}
+          {intervalo(ehPagar ? "Previsão de pagamento" : "Previsão de recebimento", fPrev, setFPrev)}
+          {intervalo("Data de cadastro", fCad, setFCad)}
+          <span style={{ display: "inline-flex", alignItems: "center", gap: 4, fontSize: 12, color: "var(--ink3)" }}>
+            Valor da parcela
+            <input className="rel-input" style={{ width: 90, padding: "4px 6px" }} placeholder="mín." value={fValor.min} onChange={(e) => setFValor({ ...fValor, min: e.target.value })} />
+            <input className="rel-input" style={{ width: 90, padding: "4px 6px" }} placeholder="máx." value={fValor.max} onChange={(e) => setFValor({ ...fValor, max: e.target.value })} />
+          </span>
         </div>
       )}
 
@@ -207,13 +286,14 @@ export default function ContasPage({ tipo }: { tipo: TipoLanc }) {
                 <th className="ord" onClick={() => ordenar("resumo")}>Resumo do lançamento{seta("resumo")}</th>
                 <th className="ord num" onClick={() => ordenar("total")}>Total (R$){seta("total")}</th>
                 <th className="ord num" onClick={() => ordenar("saldo")}>{ehPagar ? "A pagar (R$)" : "A receber (R$)"}{seta("saldo")}</th>
+                {cols.map((c) => <th key={c}>{COLUNAS_OPC.find((x) => x.id === c)?.rotulo}</th>)}
                 <th>Situação</th>
                 <th />
               </tr>
             </thead>
             <tbody>
-              {linhas === null && !erro && <tr><td colSpan={8} style={{ color: "var(--ink3)" }}>Carregando…</td></tr>}
-              {linhas !== null && !visiveis.length && <tr><td colSpan={8} style={{ color: "var(--ink3)", padding: 24, textAlign: "center" }}>Nenhum lançamento no período.</td></tr>}
+              {linhas === null && !erro && <tr><td colSpan={8 + cols.length} style={{ color: "var(--ink3)" }}>Carregando…</td></tr>}
+              {linhas !== null && !visiveis.length && <tr><td colSpan={8 + cols.length} style={{ color: "var(--ink3)", padding: 24, textAlign: "center" }}>Nenhum lançamento no período.</td></tr>}
               {visiveis.map((p) => {
                 const pessoa = p.pessoa_id ? idx.pessoa[p.pessoa_id]?.nome : null;
                 const cat = p.rateio ? "Rateio" : p.categoria_id ? idx.cat[p.categoria_id]?.nome : null;
@@ -221,6 +301,7 @@ export default function ContasPage({ tipo }: { tipo: TipoLanc }) {
                 const itens = p.situacao === "pago" ? [
                   { rotulo: "Editar lançamento", onClick: () => setForm({ editar: p.lancamento_id }) },
                   { rotulo: ehPagar ? "Editar pagamento" : "Editar recebimento", onClick: () => setDetalhe(p.lancamento_id) },
+                  { rotulo: "Emitir recibo", onClick: () => { emitirRecibo(p).catch((e) => avisar(msgErro(e), true)); } },
                   { rotulo: "Voltar para em aberto", onClick: () => acao(() => voltarParaEmAberto([p.id]), "Voltou para em aberto.") },
                   { rotulo: "Clonar lançamento", onClick: () => acao(async () => { await clonarLancamento(p.lancamento_id); }, "Lançamento clonado.") },
                   { rotulo: "Ver detalhes do lançamento", onClick: () => setDetalhe(p.lancamento_id) },
@@ -253,6 +334,7 @@ export default function ContasPage({ tipo }: { tipo: TipoLanc }) {
                     </td>
                     <td className="num">{brl(p.valor)}</td>
                     <td className="num">{brl(p.saldo)}</td>
+                    {cols.map((c) => <td key={c} style={{ fontSize: 12.5 }}>{valorCol(p, c)}</td>)}
                     <td><SituacaoChip s={p.situacao} tipo={p.tipo} /></td>
                     <td onClick={(e) => e.stopPropagation()}><MenuAcoes itens={itens} /></td>
                   </tr>
@@ -307,7 +389,18 @@ export default function ContasPage({ tipo }: { tipo: TipoLanc }) {
           )}
         </Modal>
       )}
+      {importar && <ImportarModal alvo={{ tipo: "lanc", lanc: tipo }} onFechar={() => setImportar(false)} onFeito={(m) => recarregar(m)} />}
       {aviso}
     </div>
   );
+}
+
+/** Menu "Relatórios" da tela (igual ao Conta Azul). */
+function MenuAcoesRel({ ehPagar }: { ehPagar: boolean }) {
+  const ir = (t: string) => { window.location.hash = `#financeiro-stfv/${t}`; };
+  return <MenuAcoes itens={[
+    { rotulo: ehPagar ? "Gráfico de despesas por categoria" : "Gráfico de receitas por categoria", onClick: () => ir(ehPagar ? "rel-graf-desp" : "rel-graf-rec") },
+    { rotulo: "Relação de contas a receber/pagar", onClick: () => ir("rel-relacao") },
+    { rotulo: "Relatórios financeiros", onClick: () => ir("relatorios") },
+  ]} rotulo="Relatórios" />;
 }

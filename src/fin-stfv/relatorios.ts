@@ -184,3 +184,62 @@ export function totaisDre(d: Dre): Record<string, number[]> {
   t["07T"] = add(t["06T"], t["07"]);
   return t;
 }
+
+// ── Base única das análises: cada item = valor de uma categoria/centro/pessoa numa data ─────
+export type Regime = "competencia" | "vencimento" | "caixa";
+export interface Item { data: string; tipo: "pagar" | "receber"; categoria: string | null; centro: string | null; pessoa: string | null; valor: number; aberto: number; descricao: string; situacao?: string; conta: string | null }
+export async function itens(regime: Regime, de: string, ate: string): Promise<Item[]> {
+  const out: Item[] = [];
+  if (regime === "competencia") {
+    const lancs = (await todos<Lancamento>((a, b) => fin.from("stfv_lancamentos").select("*").gte("data_competencia", de).lte("data_competencia", ate).range(a, b))).map((l) => ({ ...l, valor: Number(l.valor) }));
+    const rat = await rateiosDosLancamentos(lancs.filter((l) => l.rateio).map((l) => l.id));
+    for (const l of lancs) for (const p of dividirPorCategoria(l.valor, l.categoria_id, l.centro_custo_id, rat[l.id]))
+      out.push({ data: l.data_competencia, tipo: l.tipo, categoria: p.categoria, centro: p.centro, pessoa: l.pessoa_id, valor: p.valor, aberto: 0, descricao: l.descricao, conta: null });
+    return out;
+  }
+  if (regime === "vencimento") {
+    const ps = await parcelasPorVencimento(null, de, ate);
+    const rat = await rateiosDosLancamentos([...new Set(ps.filter((p) => p.rateio).map((p) => p.lancamento_id))]);
+    for (const p of ps) {
+      if (p.situacao === "desconsiderado") continue;
+      const fat = p.valor ? p.saldo / p.valor : 0;
+      for (const x of dividirPorCategoria(p.valor, p.categoria_id, p.centro_custo_id, rat[p.lancamento_id]))
+        out.push({ data: p.vencimento, tipo: p.tipo, categoria: x.categoria, centro: x.centro, pessoa: p.pessoa_id, valor: x.valor, aberto: x.valor * fat, descricao: p.descricao, situacao: p.situacao, conta: p.conta_id });
+    }
+    return out;
+  }
+  const bx = await baixasNoPeriodo(de, ate);
+  const ps = new Map((await parcelasPorIds([...new Set(bx.map((b) => b.parcela_id))])).map((p) => [p.id, p]));
+  const rat = await rateiosDosLancamentos([...new Set([...ps.values()].filter((p) => p.rateio).map((p) => p.lancamento_id))]);
+  for (const b of bx) {
+    const p = ps.get(b.parcela_id);
+    if (!p) continue;
+    for (const x of dividirPorCategoria(b.valor + b.juros + b.multa - b.desconto, p.categoria_id, p.centro_custo_id, rat[p.lancamento_id]))
+      out.push({ data: b.data, tipo: p.tipo, categoria: x.categoria, centro: x.centro, pessoa: p.pessoa_id, valor: x.valor, aberto: 0, descricao: p.descricao, conta: b.conta_id });
+  }
+  return out;
+}
+
+/** DRE montado a partir de itens (competência = DRE Gerencial; caixa = "Visão de caixa"). Colunas = meses ou centros de custo. */
+export function dreDeItens(its: Item[], colunas: string[], colDe: (i: Item) => string | null, categorias: Categoria[]): Dre {
+  const porId = Object.fromEntries(categorias.map((c) => [c.id, c]));
+  const out: Dre = { meses: colunas, linhas: {} };
+  for (const i of its) {
+    const col = colunas.indexOf(colDe(i) ?? "");
+    if (col < 0) continue;
+    const linha = linhaDaCategoria(i.categoria ? porId[i.categoria] : undefined, porId);
+    if (!linha) continue;
+    const arr = ((out.linhas[linha] ??= {})[i.categoria ?? "_sem"] ??= colunas.map(() => 0));
+    arr[col] += i.tipo === "receber" ? i.valor : -i.valor;
+  }
+  return out;
+}
+export function mesesEntre(de: string, ate: string): string[] {
+  const out: string[] = [];
+  for (let m = de.slice(0, 7); m <= ate.slice(0, 7) && out.length < 120; ) {
+    out.push(m);
+    const [a, mm] = m.split("-").map(Number);
+    m = mm === 12 ? `${a + 1}-01` : `${a}-${String(mm + 1).padStart(2, "0")}`;
+  }
+  return out;
+}
