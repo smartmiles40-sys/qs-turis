@@ -14,6 +14,7 @@ import {
 } from "./api";
 import { Botao, Campo, ContaSelect, Entrada, Modal, SituacaoChip, msgErro, useIndices } from "./comp";
 import { FormaSelect } from "./LancamentoForm";
+import Anexos from "./Anexos";
 
 // ── Informar pagamento / recebimento ─────────────────────────────────────────
 export function BaixaModal({ parcela, baixaEditar, onFechar, onFeito }: {
@@ -202,6 +203,7 @@ export function DetalheModal({ lancId, onFechar, onEditar, onClonar, onMudou }: 
         <span>Valor em aberto: <b style={{ color: aberto > 0 ? "var(--err-ink)" : undefined }}>R$ {brl(aberto)}</b></span>
       </div>
       {l.observacoes && (<><div className="stfv-sec">Observações</div><p style={{ fontSize: 13, whiteSpace: "pre-wrap" }}>{l.observacoes}</p></>)}
+      <Anexos lancamentoId={l.id} />
       {erro && <p style={{ color: "var(--err-ink)", fontSize: 13, marginTop: 8 }}>{erro}</p>}
 
       {baixaDe && <BaixaModal parcela={baixaDe.p} baixaEditar={baixaDe.b} onFechar={() => setBaixaDe(null)} onFeito={recarregar} />}

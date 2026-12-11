@@ -25,6 +25,7 @@ export const VISAO_GERAL: { setor: string; titulo: string; texto: string }[] = [
 ];
 
 export const MUDANCAS: Mudanca[] = [
+  { data: "11/12/2026", setor: "financeiro", texto: "Financeiro - STFV, fase 2: Fluxo de caixa (diário e mensal, previsto × realizado), DRE Gerencial por competência, Inadimplentes, Conciliação bancária com extrato .OFX (sugestões Encontramos/Quase lá) e anexos nos lançamentos." },
   { data: "10/12/2026", setor: "financeiro", texto: "Financeiro - STFV, fase 1 (igual ao Conta Azul): Contas a pagar e a receber, Extrato de movimentações com transferências, Visão de competência, Contas financeiras com saldo, Categorias, Centros de custo, Clientes, Fornecedores e Histórico. Login próprio e banco separado do QS." },
   { data: "10/12/2026", setor: "ops", texto: "Extensão da viagem: no perfil do passageiro, \"+ Estende a viagem\" cria a extensão na expedição e um pacote personalizado ligado (aparece em Pacotes pro Rel montar voos/hotel/vouchers). Selo \"↪ extensão\" na lista de passageiros e no Rooming; a ficha do pacote mostra a expedição de origem (0522)." },
   { data: "10/12/2026", setor: "rel", texto: "Relacionamento sobe arquivo nas Expedições: envia, renomeia, muda de pasta e apaga arquivos (da expedição e do passageiro). O resto de Expedições continua só leitura pro Rel (0521)." },

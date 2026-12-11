@@ -8,6 +8,7 @@ import { useEffect, useMemo, useState } from "react";
 import { fin, ok, todos, type Categoria, type CentroCusto, type Conta, type Contato, type Historico, type Pessoa } from "./db";
 import { brl, dataBR, hoje, lerValor, periodoDoMes, semAcento, type Periodo } from "./fmt";
 import { saldos } from "./api";
+import { LINHAS_DRE } from "./relatorios";
 import { Botao, Campo, Entrada, MenuAcoes, Modal, PeriodoFiltro, Sel, msgErro, useAviso, useCad } from "./comp";
 
 const TIPOS_CONTA: { id: string; rotulo: string; dica?: string }[] = [
@@ -200,13 +201,14 @@ function CategoriaModal({ tipo, cat, grupoInicial, onFechar, onSalvo }: { tipo: 
   const [nome, setNome] = useState(cat?.nome ?? "");
   const [codigo, setCodigo] = useState(cat?.codigo ?? "");
   const [grupo, setGrupo] = useState(cat ? cat.grupo_id ?? "" : grupoInicial ?? "");
+  const [dreLinha, setDreLinha] = useState(cat?.dre_linha ?? "");
   const [erro, setErro] = useState<string | null>(null);
   const grupos = cad.categorias.filter((c) => c.tipo === tipo && c.eh_grupo);
   async function salvar() {
     if (!nome.trim()) return setErro("Informe a descrição.");
     try {
-      if (cat) ok(await fin.from("stfv_categorias").update(ehGrupo ? { nome: nome.trim(), codigo: codigo || null } : { nome: nome.trim(), grupo_id: grupo || null }).eq("id", cat.id));
-      else ok(await fin.from("stfv_categorias").insert({ tipo, nome: nome.trim(), grupo_id: grupo || null, ordem: 50000 }));
+      if (cat) ok(await fin.from("stfv_categorias").update(ehGrupo ? { nome: nome.trim(), codigo: codigo || null, dre_linha: dreLinha || null } : { nome: nome.trim(), grupo_id: grupo || null, dre_linha: dreLinha || null }).eq("id", cat.id));
+      else ok(await fin.from("stfv_categorias").insert({ tipo, nome: nome.trim(), grupo_id: grupo || null, dre_linha: dreLinha || null, ordem: 50000 }));
       onSalvo("Categoria salva."); onFechar();
     } catch (e) { setErro(msgErro(e)); }
   }
@@ -226,6 +228,12 @@ function CategoriaModal({ tipo, cat, grupoInicial, onFechar, onSalvo }: { tipo: 
             </Sel>
           </Campo>
         )}
+        <Campo rotulo="Linha do DRE" dica={ehGrupo ? "Todas as categorias do grupo caem nesta linha (a não ser que a categoria tenha a própria)." : "Vazio = usa a linha do grupo."}>
+          <Sel value={dreLinha} onChange={(e) => setDreLinha(e.target.value)}>
+            <option value="">{ehGrupo ? "Não classificado (06)" : "Igual à do grupo"}</option>
+            {LINHAS_DRE.map((l) => <option key={l.id} value={l.id}>{l.id} {l.nome}</option>)}
+          </Sel>
+        </Campo>
       </div>
     </Modal>
   );

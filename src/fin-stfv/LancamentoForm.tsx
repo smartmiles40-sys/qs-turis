@@ -324,7 +324,7 @@ export default function LancamentoForm({ tipo, editarId, onFechar, onSalvo }: Pr
 
           <div className="stfv-sec">Observações</div>
           <textarea className="rel-input" rows={3} placeholder="Descreva observações relevantes sobre esse lançamento financeiro" value={obs} onChange={(e) => setObs(e.target.value)} />
-          <p style={{ fontSize: 11.5, color: "var(--ink3)", marginTop: 6 }}>Anexos entram numa próxima etapa.</p>
+          <p style={{ fontSize: 11.5, color: "var(--ink3)", marginTop: 6 }}>Anexos: depois de salvar, abra o lançamento (Ver detalhes) e use "Inserir anexos".</p>
         </div>
       )}
 
