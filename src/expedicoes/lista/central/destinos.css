@@ -62,3 +62,4 @@
   .qd-board { grid-template-columns: 1fr; }
 }
 @media (prefers-reduced-motion: reduce) { .qd-card { transition: none; } }
+.qd-col__per { font-weight: 500; color: var(--text-3, var(--text-2, #64748b)); }

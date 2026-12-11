@@ -55,8 +55,8 @@ export const OPS: SetorFluxo = {
       nome: "Organizar a expedição",
       etapas: [
         {
-          id: "ops-quadro", titulo: "Quadro de expedições", quem: "Operações", tela: "Ops › Expedições (Por destino · Fases · Por ano · Tabela)",
-          oque: "Por destino: uma coluna por destino com as turmas (G1, G2…) do ano. Fases: Vendendo (+120 dias), Preparação (31–120), Embarque (até 30), Em viagem, Pós-viagem (60 dias).",
+          id: "ops-quadro", titulo: "Quadro de expedições", quem: "Operações", tela: "Ops › Expedições (Por expedição · Fases · Por ano · Tabela)",
+          oque: "Por expedição: uma coluna por expedição (destino + temporada, ex.: Japão e China · mar e Japão e China · out separadas) com as turmas (G1, G2…), em ordem de saída no ano. Fases: Vendendo (+120 dias), Preparação (31–120), Embarque (até 30), Em viagem, Pós-viagem (60 dias).",
           regras: ["A fase sai sozinha das datas.", "Canceladas ficam num botão à parte.", "\"Fixar esta visão\" vale só neste navegador.", "Atalhos: Pronto pro app, Saúde, Resumo."],
           proximos: [{ id: "ops-cockpit" }], status: "nao-testado",
           arquivos: ["src/expedicoes/lista/central/CentralExpedicoes.tsx", "src/expedicoes/lib/quadroFases.ts"],

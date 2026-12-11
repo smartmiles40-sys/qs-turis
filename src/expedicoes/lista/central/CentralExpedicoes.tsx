@@ -56,7 +56,7 @@ import "./central.css";
 
 type Visao = "destinos" | "fases" | "cartoes" | "tabela";
 const VISOES: { value: Visao; label: string }[] = [
-  { value: "destinos", label: "Por destino" }, { value: "fases", label: "Fases" }, { value: "cartoes", label: "Por ano" }, { value: "tabela", label: "Tabela" },
+  { value: "destinos", label: "Por expedição" }, { value: "fases", label: "Fases" }, { value: "cartoes", label: "Por ano" }, { value: "tabela", label: "Tabela" },
 ];
 /** 04/12 (Bruno: "igual do Bitrix"): a visão Por destino é a padrão. */
 const VISAO_PADRAO: Visao = "destinos";

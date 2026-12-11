@@ -37,41 +37,59 @@ test("agrupa por destino no ano, colunas pela primeira saída", () => {
   assert.deepEqual(colunas.map((c) => c.destino), ["Islândia", "Turquia e Grécia", SEM_DESTINO, "Tailândia"]);
   assert.equal(canceladasNoAno, 2);
   // Noruega só tinha cancelada → sem coluna.
-  assert.ok(!colunas.some((c) => c.chave === "noruega"));
+  assert.ok(!colunas.some((c) => c.chaveDestino === "noruega"));
 });
 
 test("turmas por data de embarque, desempate pelo rótulo (G1 antes de G2)", () => {
-  const tai = montarQuadroDestinos(ITENS, ler, 2027).colunas.find((c) => c.chave === "tailandia")!;
+  const tai = montarQuadroDestinos(ITENS, ler, 2027).colunas.find((c) => c.chaveDestino === "tailandia")!;
   assert.deepEqual(tai.turmas.map((t) => t.id), ["tai-g3", "tai-g1", "tai-g2"]);
 });
 
 test("contagens: vendidos/vagas/turmas sem as canceladas", () => {
   const { colunas } = montarQuadroDestinos(ITENS, ler, 2027);
-  const tai = colunas.find((c) => c.chave === "tailandia")!;
+  const tai = colunas.find((c) => c.chaveDestino === "tailandia")!;
   assert.deepEqual([tai.vendidos, tai.vagas, tai.nTurmas], [17, 60, 3]);
-  const tur = colunas.find((c) => c.chave === "turquia e grecia")!;
+  const tur = colunas.find((c) => c.chaveDestino === "turquia e grecia")!;
   assert.deepEqual([tur.vendidos, tur.vagas, tur.nTurmas], [28, 40, 2]);
   assert.deepEqual(tur.turmas.map((t) => t.id), ["tur-g1", "tur-g2"]);
-  const isl = colunas.find((c) => c.chave === "islandia")!;
+  const isl = colunas.find((c) => c.chaveDestino === "islandia")!;
   assert.deepEqual([isl.vendidos, isl.vagas, isl.nTurmas], [9, 17, 1]);
 });
 
 test("nome da coluna = grafia mais usada", () => {
   const { colunas } = montarQuadroDestinos(ITENS, ler, 2027);
-  assert.equal(colunas.find((c) => c.chave === "tailandia")!.destino, "Tailândia");
-  assert.equal(colunas.find((c) => c.chave === "turquia e grecia")!.destino, "Turquia e Grécia");
+  assert.equal(colunas.find((c) => c.chaveDestino === "tailandia")!.destino, "Tailândia");
+  assert.equal(colunas.find((c) => c.chaveDestino === "turquia e grecia")!.destino, "Turquia e Grécia");
 });
 
 test("mostrar canceladas: entram nas turmas, fora das contas", () => {
   const { colunas } = montarQuadroDestinos(ITENS, ler, 2027, { mostrarCanceladas: true });
-  const tur = colunas.find((c) => c.chave === "turquia e grecia")!;
+  const tur = colunas.find((c) => c.chaveDestino === "turquia e grecia")!;
   assert.deepEqual(tur.turmas.map((t) => t.id), ["tur-g1", "tur-g2", "tur-canc"]);
   assert.equal(tur.nTurmas, 2);
   assert.equal(tur.vendidos, 28);
-  const nor = colunas.find((c) => c.chave === "noruega")!;
+  const nor = colunas.find((c) => c.chaveDestino === "noruega")!;
   assert.equal(nor.nTurmas, 0);
   assert.equal(nor.primeiraSaida, "2027-01-10");
-  assert.equal(colunas[0].chave, "noruega");
+  assert.equal(colunas[0].chaveDestino, "noruega");
+});
+
+test("11/12: mesmo destino em temporadas diferentes = expedições separadas, em ordem de saída", () => {
+  const itens: X[] = [
+    { id: "jc-out-g1", ini: "2027-10-14", dest: "Japão e China", g: "G1" },
+    { id: "jc-mar-g2", ini: "2027-03-26", dest: "Japão & China", g: "G2" },
+    { id: "jc-mar-g1", ini: "2027-03-28", dest: "Japão e China", g: "G1" },
+    { id: "jc-out-g2", ini: "2027-10-09", dest: "Japão e China", g: "G2" },
+    { id: "egi", ini: "2027-09-16", dest: "Egito" },
+    // Turquia: saídas a cada 1–3 semanas = uma expedição só (G1…G4)
+    { id: "tur1", ini: "2027-05-29", dest: "Turquia e Grécia" }, { id: "tur2", ini: "2027-06-05", dest: "Turquia e Grécia" },
+    { id: "tur3", ini: "2027-06-12", dest: "Turquia e Grécia" }, { id: "tur4", ini: "2027-06-26", dest: "Turquia e Grécia" },
+  ];
+  const { colunas } = montarQuadroDestinos(itens, ler, 2027);
+  assert.deepEqual(colunas.map((c) => `${c.destino} ${c.periodo}`), ["Japão e China mar", "Turquia e Grécia mai–jun", "Egito set", "Japão e China out"]);
+  assert.deepEqual(colunas[0].turmas.map((t) => t.id), ["jc-mar-g2", "jc-mar-g1"]);
+  assert.deepEqual(colunas[3].turmas.map((t) => t.id), ["jc-out-g2", "jc-out-g1"]);
+  assert.equal(new Set(colunas.map((c) => c.chave)).size, colunas.length);
 });
 
 test("outro ano só traz as dele", () => {

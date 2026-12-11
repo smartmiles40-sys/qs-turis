@@ -1,6 +1,8 @@
 // src/expedicoes/lista/central/VisaoDestinos.tsx
 // -----------------------------------------------------------------------------
-// Visão "Por destino" da Central (Bruno, 04/12: "igual do Bitrix! Uma coluna pra
+// Visão "Por expedição" (ex-"Por destino") da Central. 11/12: 1 coluna por expedição
+// (destino + temporada) em ordem de saída — Japão mar e Japão out separados.
+// Origem (Bruno, 04/12: "igual do Bitrix! Uma coluna pra
 // expedição Tailândia, outra pra Turquia e assim vai, mas somente por ano").
 // É a visão PADRÃO da tela de Expedições.
 //
@@ -66,7 +68,7 @@ export default function VisaoDestinos({ linhas, ano, anos, onAno, proximaId, abr
         )}
       </div>
 
-      <div className="qd-board" aria-label={`Expedições de ${ano} por destino`}>
+      <div className="qd-board" aria-label={`Expedições de ${ano} em ordem de saída`}>
         {colunas.length === 0 && (
           <div className="qd-vazio">
             Nenhuma expedição em {ano}{linhas.length ? " com esses filtros" : ""}.
@@ -74,9 +76,11 @@ export default function VisaoDestinos({ linhas, ano, anos, onAno, proximaId, abr
           </div>
         )}
         {colunas.map((c) => (
-          <section key={c.chave} className="qd-col" aria-label={`${c.destino}: ${c.nTurmas} ${c.nTurmas === 1 ? "turma" : "turmas"}`}>
+          <section key={c.chave} className="qd-col" aria-label={`${c.destino}${c.periodo ? ` (${c.periodo})` : ""}: ${c.nTurmas} ${c.nTurmas === 1 ? "turma" : "turmas"}`}>
             <header className="qd-col__h">
-              <span className="qd-col__t" title={c.destino}>{c.destino}</span>
+              <span className="qd-col__t" title={`${c.destino}${c.periodo ? ` · ${c.periodo}` : ""}`}>
+                {c.destino}{c.periodo && <span className="qd-col__per"> · {c.periodo}</span>}
+              </span>
               <span className="qd-col__res">
                 <b>{c.vendidos}</b>/{c.vagas} vendidos · {c.nTurmas} {c.nTurmas === 1 ? "turma" : "turmas"}
               </span>

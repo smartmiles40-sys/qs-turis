@@ -9,8 +9,12 @@
 //     G1 · mai  12/20                ← as TURMAS daquele destino no ano
 //     G2 · jun  20/20
 //
+// 11/12 (Bruno: "dividir não por destino e sim por expedição e em ordem cronológica —
+// Japão e China tem mar e out juntos"): 1 coluna por EXPEDIÇÃO = destino + temporada.
+// Turmas do mesmo destino que saem até 45 dias uma da outra são a mesma
+// expedição (G1, G2… juntas); mais longe que isso abre outra coluna (Japão mar ≠ Japão out).
 // Destinos iguais com grafia diferente (maiúscula, acento, espaço, "&" × "e")
-// caem na mesma coluna. Colunas em ordem da primeira saída do ano; turmas por
+// caem na mesma expedição. Colunas em ordem da primeira saída do ano; turmas por
 // data de embarque. Canceladas ficam fora (e fora das contas), a não ser que o
 // usuário peça pra ver. Lógica PURA (sem React, sem banco, sem "@/") pra rodar no
 // node:test — tests/expedicoes/quadroDestinos.test.ts.
@@ -31,8 +35,12 @@ export interface LeituraTurma {
 }
 
 export interface ColunaDestino<T> {
-  /** Chave normalizada (sem acento/maiúscula/espaço extra). */
+  /** Chave única da coluna: destino normalizado + 1ª saída da temporada. */
   chave: string;
+  /** Destino normalizado (sem acento/maiúscula/espaço extra) — várias colunas podem ter o mesmo. */
+  chaveDestino: string;
+  /** Meses de saída da temporada: "mar", "mai–jun". */
+  periodo: string;
   /** Nome mostrado: a grafia mais usada no ano. */
   destino: string;
   /** Turmas do ano, por data de embarque. */
@@ -46,6 +54,11 @@ export interface ColunaDestino<T> {
 }
 
 export const SEM_DESTINO = "Sem destino";
+
+/** Saídas do mesmo destino até este tanto de dias uma da outra = mesma expedição (temporada). */
+export const GAP_TEMPORADA_DIAS = 45;
+
+const diasEntre = (a: string, b: string) => Math.round((Date.parse(b.slice(0, 10)) - Date.parse(a.slice(0, 10))) / 86_400_000);
 
 /** "Turquia & Grécia", "turquia  e grecia " → "turquia e grecia". */
 export function chaveDestino(destino: string | null | undefined): string {
@@ -111,6 +124,22 @@ export function montarQuadroDestinos<T>(
   for (const [chave, g] of grupos) {
     g.itens.sort((a, b) => porData(a.l.inicio, b.l.inicio)
       || (a.l.rotulo ?? "").localeCompare(b.l.rotulo ?? "", "pt-BR", { numeric: true }));
+    // Corta o destino em temporadas: saída mais de GAP_TEMPORADA_DIAS depois da anterior = outra expedição.
+    const temporadas: { t: T; l: LeituraTurma }[][] = [];
+    for (const x of g.itens) {
+      const atual = temporadas[temporadas.length - 1];
+      const anterior = atual?.[atual.length - 1]?.l.inicio;
+      if (atual && (!anterior || !x.l.inicio || diasEntre(anterior, x.l.inicio) <= GAP_TEMPORADA_DIAS)) atual.push(x);
+      else temporadas.push([x]);
+    }
+    for (const itensT of temporadas) colunas.push(montarColuna(chave, itensT, g.grafias));
+  }
+  colunas.sort((a, b) => porData(a.primeiraSaida, b.primeiraSaida) || a.destino.localeCompare(b.destino, "pt-BR"));
+  return { colunas, canceladasNoAno };
+}
+
+function montarColuna<T>(chave: string, itens: { t: T; l: LeituraTurma }[], grafias: Map<string, number>): ColunaDestino<T> {
+    const g = { itens, grafias };
     const ativas = g.itens.filter((x) => !x.l.cancelada);
     // Nome: a grafia mais usada; empate → a que aparece primeiro (turma que sai antes).
     let destino = SEM_DESTINO;
@@ -120,17 +149,16 @@ export function montarQuadroDestinos<T>(
       const n = g.grafias.get(grafia) ?? 0;
       if (grafia && n > maior) { destino = grafia; maior = n; }
     }
-    colunas.push({
-      chave, destino,
+    const meses = [...new Set(g.itens.map((x) => mesCurto(x.l.inicio)).filter(Boolean))];
+    const periodo = meses.length > 1 ? `${meses[0]}–${meses[meses.length - 1]}` : (meses[0] ?? "");
+    return {
+      chave: `${chave}@${g.itens[0]?.l.inicio ?? ""}`, chaveDestino: chave, destino, periodo,
       turmas: g.itens.map((x) => x.t),
       vendidos: ativas.reduce((s, x) => s + (x.l.vendidos || 0), 0),
       vagas: ativas.reduce((s, x) => s + (x.l.vagas || 0), 0),
       nTurmas: ativas.length,
       primeiraSaida: (ativas[0] ?? g.itens[0])?.l.inicio ?? null,
-    });
-  }
-  colunas.sort((a, b) => porData(a.primeiraSaida, b.primeiraSaida) || a.destino.localeCompare(b.destino, "pt-BR"));
-  return { colunas, canceladasNoAno };
+    };
 }
 
 const MESES = ["jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "out", "nov", "dez"];
