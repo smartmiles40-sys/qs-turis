@@ -25,6 +25,7 @@ export const VISAO_GERAL: { setor: string; titulo: string; texto: string }[] = [
 ];
 
 export const MUDANCAS: Mudanca[] = [
+  { data: "11/12/2026", setor: "relacionamento", texto: "Viagens › Painel mostra só pacote mesmo (serviço = Pacote): saem as expedições e o aéreo/hotel/seguro avulso — mapa, cards e quadro de partidas contam só os pacotes." },
   { data: "11/12/2026", setor: "operacoes", texto: "Pacotes ganham a visão Kanban (padrão, no Ops e no Rel): cada pacote na etapa da Esteira em que está (Bastão → Revisão → D-30 → D-7 → D-3 → Check-in → Em viagem → Retorno), no mesmo visual das Expedições, com atrasadas em vermelho, etapas feitas e tarefas atrasadas; Operações passa a ler as etapas (0525)." },
   { data: "11/12/2026", setor: "operacoes", texto: "Quadro Por expedição: as turmas da mesma expedição (G1, G2, G3…) voltam a ficar juntas na mesma coluna; expedições do mesmo destino em épocas diferentes (Japão e China mar × out) continuam separadas, em ordem de saída." },
   { data: "11/12/2026", setor: "operacoes", texto: "Quadro de Expedições: \"Por destino\" virou \"Por expedição\" — 1 coluna por expedição (destino + temporada) em ordem de saída; Japão e China de março e de outubro ficam em colunas separadas. Turmas que saem até 45 dias uma da outra continuam juntas (G1, G2…)." },

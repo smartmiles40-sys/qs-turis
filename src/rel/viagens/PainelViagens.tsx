@@ -511,14 +511,17 @@ export default function PainelViagens({ onAbrirViagem, onVerFila }: { onAbrirVia
   // Falha parcial (trechos ou revisões): o painel abre, mas avisa — senão
   // "nenhum voo" ou "tudo PENDENTE" pareceria verdade.
   const [aviso, setAviso] = useState<string | null>(null);
-  const [filtro, setFiltro] = useState<Filtro>("todos");
+  // 11/12 (Bruno): o painel é SÓ de pacote mesmo (serviço = Pacote). Expedição tem a área dela
+  // e aéreo/hotel/seguro avulso não entram. O código das expedições fica, mas desligado.
+  const filtro = "pacote" as Filtro;
 
   useEffect(() => {
     let vivo = true;
     (async () => {
       try {
         const falhas: string[] = [];
-        const [vs, ts] = await Promise.all([viagensEmAndamento(), proximosTrechos().catch(() => { falhas.push("os voos e trechos"); return [] as Trecho[]; })]);
+        const [todas, ts] = await Promise.all([viagensEmAndamento(), proximosTrechos().catch(() => { falhas.push("os voos e trechos"); return [] as Trecho[]; })]);
+        const vs = todas.filter((v) => v.servico === "pacote");
         const [rv, tp] = await Promise.all([
           revisoesDe(vs.map((v) => v.id)).catch(() => { falhas.push("as revisões"); return new Map<string, Revisao>(); }),
           // o conferente roda em todas: dá os riscos E os trechos (o voo de ida de cada pacote)
@@ -576,7 +579,7 @@ export default function PainelViagens({ onAbrirViagem, onVerFila }: { onAbrirVia
   const partidas = useMemo(() => montarPartidas(viagens ?? [], rev, trechos), [viagens, rev, trechos]);
   const partidasExp = partidas.filter((p) => p.tipo === "expedicao");
   const linhasPac = useMemo<LinhaPac[]>(() => (viagens ?? [])
-    .filter((v) => grupoDe(v) === "pacote")
+    .filter((v) => v.servico === "pacote")
     .map((v) => {
       const c = contar(analises?.get(v.id)?.problemas ?? []);
       const r = resumos.get(v.id);
@@ -632,14 +635,7 @@ export default function PainelViagens({ onAbrirViagem, onVerFila }: { onAbrirVia
       {aviso && <Aviso tom="aviso">{aviso}</Aviso>}
 
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex gap-1 rel-card p-1" role="group" aria-label="Mostrar">
-          {([["todos", "Todos"], ["pacote", "Pacotes"], ["expedicao", "Expedições"]] as [Filtro, string][]).map(([id, r]) => (
-            <button key={id} onClick={() => setFiltro(id)} aria-pressed={filtro === id} className="rel-linha inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-[12.5px] font-semibold"
-              style={filtro === id ? { background: "var(--rel-soft)", color: "var(--rel-ink)" } : { color: "var(--ink2)" }}>
-              {id !== "todos" && <MarcaTipo tipo={id} tamanho={8} />}{r}
-            </button>
-          ))}
-        </div>
+        <p className="inline-flex items-center gap-1.5 text-[13px] font-semibold" style={{ color: "var(--ink)" }}><MarcaTipo tipo="pacote" tamanho={8} />Só pacotes</p>
         <p className="text-[12.5px]" style={{ color: "var(--ink2)" }}>
           <b style={{ color: "var(--ink)" }}>{totalPax}</b> viajante{totalPax === 1 ? "" : "s"} com viagem marcada
           {emViagem > 0 && <> · <b style={{ color: "var(--ink)" }}>{emViagem}</b> viajando agora</>}
