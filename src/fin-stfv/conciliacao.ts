@@ -1,0 +1,125 @@
+// src/fin-stfv/conciliacao.ts
+// -----------------------------------------------------------------------------
+// Conciliação bancária (mapa §5.3–5.4): importa o extrato (.OFX), sugere o
+// lançamento em aberto que bate ("Encontramos" = mesmo valor e data; "Quase lá"
+// = mesmo valor, vencimento ±5 dias) e concilia: baixa um lançamento existente
+// com a data/valor do banco, cria um lançamento novo já pago/recebido, ou cria
+// uma transferência. "Arquivar" tira a linha da fila sem lançar nada.
+// -----------------------------------------------------------------------------
+import { fin, ok, todos, numerar, type ParcelaV } from "./db";
+import { criarLancamento, parcelasDoLancamento } from "./api";
+import { deYmd, r2, somaDias } from "./fmt";
+
+export interface LinhaBanco {
+  id: string; conta_id: string; fitid: string; data: string; valor: number; descricao: string | null;
+  status: "pendente" | "conciliado" | "arquivado"; baixa_id: string | null; transferencia_id: string | null;
+}
+export interface TxOfx { fitid: string; data: string; valor: number; descricao: string }
+
+/** Lê o .OFX (SGML ou XML, Windows-1252 ou UTF-8). */
+export async function lerOfx(arquivo: File): Promise<TxOfx[]> {
+  const buf = await arquivo.arrayBuffer();
+  const cab = new TextDecoder("latin1").decode(buf.slice(0, 600));
+  const texto = new TextDecoder(/CHARSET:\s*1252|ENCODING:\s*USASCII/i.test(cab) && !/UTF-?8/i.test(cab) ? "windows-1252" : "utf-8").decode(buf);
+  const campo = (bloco: string, tag: string) => {
+    const m = bloco.match(new RegExp(`<${tag}>([^<\\r\\n]*)`, "i"));
+    return m ? m[1].trim() : "";
+  };
+  const blocos = texto.split(/<STMTTRN>/i).slice(1);
+  const saida: TxOfx[] = [];
+  blocos.forEach((b, i) => {
+    const dt = campo(b, "DTPOSTED");
+    const valor = Number(campo(b, "TRNAMT").replace(",", "."));
+    if (!/^\d{8}/.test(dt) || !Number.isFinite(valor)) return;
+    const data = `${dt.slice(0, 4)}-${dt.slice(4, 6)}-${dt.slice(6, 8)}`;
+    const descricao = [campo(b, "NAME"), campo(b, "MEMO")].filter(Boolean).filter((v, j, a) => a.indexOf(v) === j).join(" · ");
+    const fitid = campo(b, "FITID") || `${data}|${valor}|${descricao}|${i}`;
+    saida.push({ fitid, data, valor: r2(valor), descricao });
+  });
+  return saida;
+}
+
+export async function importarExtrato(contaId: string, txs: TxOfx[]): Promise<{ novas: number; repetidas: number }> {
+  let novas = 0;
+  for (let i = 0; i < txs.length; i += 300) {
+    const lote = txs.slice(i, i + 300).map((t) => ({ conta_id: contaId, ...t }));
+    const r = ok(await fin.from("stfv_extrato_bancario").upsert(lote, { onConflict: "conta_id,fitid", ignoreDuplicates: true }).select("id")) as { id: string }[];
+    novas += r.length;
+  }
+  return { novas, repetidas: txs.length - novas };
+}
+
+export async function linhasDoBanco(contaId: string, status: LinhaBanco["status"]): Promise<LinhaBanco[]> {
+  return (await todos<LinhaBanco>((a, b) => fin.from("stfv_extrato_bancario").select("*").eq("conta_id", contaId).eq("status", status)
+    .order("data", { ascending: status === "pendente" }).range(a, b))).map((l) => ({ ...l, valor: Number(l.valor) }));
+}
+export async function pendenciasPorConta(): Promise<Record<string, number>> {
+  const r = await todos<{ conta_id: string }>((a, b) => fin.from("stfv_extrato_bancario").select("conta_id").eq("status", "pendente").range(a, b));
+  const out: Record<string, number> = {};
+  for (const x of r) out[x.conta_id] = (out[x.conta_id] ?? 0) + 1;
+  return out;
+}
+
+/** Lançamentos em aberto candidatos (para sugestão e "Buscar lançamento"). */
+export async function abertosParaConciliar(de: string, ate: string): Promise<ParcelaV[]> {
+  return (await todos<ParcelaV>((a, b) => fin.from("stfv_v_parcelas").select("*").gte("vencimento", de).lte("vencimento", ate)
+    .in("situacao", ["aberto", "atrasado", "parcial"]).range(a, b))).map(numerar);
+}
+
+export type Sugestao = { parcela: ParcelaV; nivel: "Encontramos" | "Quase lá" };
+export function sugerir(l: LinhaBanco, abertos: ParcelaV[]): Sugestao[] {
+  const tipo = l.valor < 0 ? "pagar" : "receber";
+  const v = Math.abs(l.valor);
+  const d0 = deYmd(l.data).getTime();
+  return abertos
+    .filter((p) => p.tipo === tipo && Math.abs(p.saldo - v) < 0.005 && (!p.conta_id || p.conta_id === l.conta_id))
+    .map((p) => ({ p, dias: Math.abs(deYmd(p.vencimento).getTime() - d0) / 86400000 }))
+    .filter((x) => x.dias <= 5)
+    .sort((a, b) => a.dias - b.dias)
+    .map((x) => ({ parcela: x.p, nivel: x.dias === 0 ? "Encontramos" as const : "Quase lá" as const }));
+}
+
+async function marcar(linhaId: string, campos: { baixa_id?: string | null; transferencia_id?: string | null; status: LinhaBanco["status"] }) {
+  ok(await fin.from("stfv_extrato_bancario").update({ ...campos, conciliado_em: campos.status === "conciliado" ? new Date().toISOString() : null }).eq("id", linhaId));
+}
+
+/** Concilia com lançamento existente: baixa com a data e o valor do banco (o que passar do saldo vira juros). */
+export async function conciliarComParcela(l: LinhaBanco, p: ParcelaV) {
+  const v = Math.abs(l.valor);
+  const valor = Math.min(v, p.saldo);
+  const juros = r2(Math.max(0, v - p.saldo));
+  const b = ok(await fin.from("stfv_baixas").insert({ parcela_id: p.id, data: l.data, valor: r2(valor), juros, conta_id: l.conta_id, forma_pagamento: p.forma_pagamento, observacao: "Conciliado com o extrato" }).select("id").single()) as { id: string };
+  await marcar(l.id, { baixa_id: b.id, status: "conciliado" });
+}
+
+export async function conciliarComNovo(l: LinhaBanco, d: { descricao: string; categoria_id: string; pessoa_id: string | null; centro_custo_id: string | null }) {
+  const [lancId] = await criarLancamento({
+    tipo: l.valor < 0 ? "pagar" : "receber", pessoa_id: d.pessoa_id, data_competencia: l.data, descricao: d.descricao, valor: Math.abs(l.valor),
+    categoria_id: d.categoria_id, centro_custo_id: d.centro_custo_id, codigo_referencia: null, rateios: null, observacoes: null, nsu: null,
+    condicao: "avista", parcelas: 1, vencimento: l.data, intervalo_dias: 30, recorrencia: null, forma_pagamento: null, conta_id: l.conta_id, pago: true, agendado: false,
+  });
+  const [p] = await parcelasDoLancamento(lancId);
+  const b = ok(await fin.from("stfv_baixas").select("id").eq("parcela_id", p.id).limit(1).single()) as { id: string };
+  await marcar(l.id, { baixa_id: b.id, status: "conciliado" });
+}
+
+export async function conciliarComTransferencia(l: LinhaBanco, outraConta: string, descricao: string) {
+  const saida = l.valor < 0;
+  const t = ok(await fin.from("stfv_transferencias").insert({
+    conta_origem_id: saida ? l.conta_id : outraConta, conta_destino_id: saida ? outraConta : l.conta_id, descricao, data: l.data, valor: Math.abs(l.valor),
+  }).select("id").single()) as { id: string };
+  await marcar(l.id, { transferencia_id: t.id, status: "conciliado" });
+}
+
+/** Desfazer conciliação: apaga a baixa/transferência criada e a linha volta para pendente. */
+export async function desfazerConciliacao(l: LinhaBanco) {
+  if (l.baixa_id) ok(await fin.from("stfv_baixas").delete().eq("id", l.baixa_id));
+  if (l.transferencia_id) ok(await fin.from("stfv_transferencias").delete().eq("id", l.transferencia_id));
+  await marcar(l.id, { baixa_id: null, transferencia_id: null, status: "pendente" });
+}
+export async function arquivar(l: LinhaBanco, voltar = false) { await marcar(l.id, { status: voltar ? "pendente" : "arquivado" }); }
+
+export const janela = (linhas: LinhaBanco[]) => {
+  const datas = linhas.map((l) => l.data).sort();
+  return { de: somaDias(datas[0] ?? "2000-01-01", -5), ate: somaDias(datas.at(-1) ?? "2000-01-01", 5) };
+};
