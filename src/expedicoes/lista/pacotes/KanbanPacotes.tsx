@@ -9,13 +9,13 @@
 //   Sem data · Bastão · Revisão · D-30 · D-7 · D-3 · Check-in · Em viagem · Retorno · Concluídos
 // O pacote fica na etapa atual (a 1ª não feita que se aplica). O cartão mostra o cliente,
 // destino, datas, pax, quem cuida, a situação da etapa (atrasada / a fazer / abre dd/mm),
-// quantas etapas já foram feitas e as tarefas atrasadas. Clicar abre a ficha da viagem,
+// quantas etapas já foram feitas (linha de 8 bolinhas, 1 por etapa) e as tarefas atrasadas. Clicar abre a ficha da viagem,
 // onde o Rel conclui a etapa. Dentro da coluna: atrasadas primeiro, depois por embarque.
 // -----------------------------------------------------------------------------
 import { useEffect, useMemo, useState, type KeyboardEvent as KE } from "react";
-import { ETAPAS, estadoDaEsteira, etapasDe, type EstadoEtapa, type EtapaId, type RegistroEtapa } from "@/rel/lib/etapas";
+import { ETAPA, ETAPAS, estadoDaEsteira, etapasDe, type EstadoEtapa, type EtapaId, type RegistroEtapa } from "@/rel/lib/etapas";
 import { periodo, type Viagem } from "@/rel/lib/viagens";
-import { COR_SITUACAO, quandoTexto } from "@/rel/viagens/EtapasViagem";
+import { COR_SITUACAO, ROTULO_SITUACAO, quandoTexto } from "@/rel/viagens/EtapasViagem";
 import { SeloCurto } from "@/prioridades/SeloPrioridade";
 import { Carregando } from "../../ui";
 import "../central/quadro.css";
@@ -155,7 +155,15 @@ function CartaoPacote({ it, abrir }: { it: Item; abrir: (id: string) => void }) 
           ? <span style={{ color: "var(--danger)", fontWeight: 700 }}>{p.tarefas_atrasadas} tarefa{p.tarefas_atrasadas! > 1 ? "s" : ""} atrasada{p.tarefas_atrasadas! > 1 ? "s" : ""}</span>
           : (p.tarefas_pendentes ?? 0) > 0 ? <span>{p.tarefas_pendentes} tarefa{p.tarefas_pendentes! > 1 ? "s" : ""} pendente{p.tarefas_pendentes! > 1 ? "s" : ""}</span> : null}
       </div>
-      <div className="cx-barra" aria-hidden><span style={{ width: `${Math.max(2, pct)}%`, background: cor }} /></div>
+      {/* 11/12: a linha das 8 etapas do pacote — verde feita, vermelha atrasada, laranja a fazer, cinza ainda não abriu */}
+      <div style={{ display: "flex", gap: 4, alignItems: "center" }} aria-label={`${feitas} de ${aplicaveis.length} etapas feitas (${pct}%)`}>
+        {etapas.map((e) => (
+          <span key={e.id} title={`${ETAPA[e.id].nome}: ${ROTULO_SITUACAO[e.situacao]}`}
+            style={{ flex: 1, height: 8, borderRadius: 999, background: COR_SITUACAO[e.situacao],
+              opacity: e.situacao === "nao_se_aplica" || e.situacao === "zerada" ? 0.35 : 1,
+              outline: atual?.id === e.id ? "2px solid var(--text)" : undefined, outlineOffset: 1 }} />
+        ))}
+      </div>
       {alteracao && <div style={{ fontSize: 11.5, fontWeight: 700, color: "var(--danger)" }}>⚠ teve alteração na reserva</div>}
     </li>
   );

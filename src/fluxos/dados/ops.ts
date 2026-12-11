@@ -63,7 +63,7 @@ export const OPS: SetorFluxo = {
         },
         {
           id: "ops-pacotes", titulo: "Pacotes personalizados", quem: "Operações", tela: "Ops › Pacotes (Kanban · Fases · Lista) e Rel › Pacotes",
-          oque: "Os pacotes personalizados vendidos pelo comercial, com a mesma ficha de viagem do Rel. Kanban (padrão): cada pacote na etapa da Esteira em que está — Sem data, Bastão, Revisão, D-30, D-7, D-3, Check-in, Em viagem, Retorno, Concluídos — com a situação da etapa, etapas feitas e tarefas atrasadas. O Ops só lê; quem edita é o Relacionamento.",
+          oque: "Os pacotes personalizados vendidos pelo comercial, com a mesma ficha de viagem do Rel. Kanban (padrão): cada pacote na etapa da Esteira em que está — Sem data, Bastão, Revisão, D-30, D-7, D-3, Check-in, Em viagem, Retorno, Concluídos — com a situação da etapa, a linha das 8 etapas (verde feita, vermelha atrasada, cinza ainda não abriu) e tarefas atrasadas. O Ops só lê; quem edita é o Relacionamento.",
           regras: ["Só entra o que é \"Pacote de Viagens\" no Bitrix (aéreo, seguro e Outros ficam fora).", "Banco só deixa o Rel gravar.", "Kanban usa a mesma regra da Esteira: a coluna é a 1ª etapa não feita; atrasadas primeiro.", "Operações lê as etapas (0525) mas não conclui: concluir é na ficha da viagem, pelo Rel."],
           proximos: [{ id: "ops-eventos-viagem" }], status: "nao-testado", obs: "Kanban no ar desde 11/12; falta testar logado.",
           arquivos: ["src/expedicoes/lista/pacotes/PacotesPersonalizados.tsx", "src/expedicoes/lista/pacotes/KanbanPacotes.tsx", "supabase/migrations/0525_pacotes_kanban_ops_le_etapas.sql"],
