@@ -23,7 +23,17 @@
 // -----------------------------------------------------------------------------
 
 import { rest } from './_supabaseAdmin.js';
-import { duasOpcoes, lerOpcao, emailValido, porExtenso, marcarReuniao } from './_agenda.js';
+import { duasOpcoes, lerOpcao, emailValido, porExtenso, marcarReuniao, ehFeriado, instanteEmSP } from './_agenda.js';
+
+/** 'AAAA-MM-DD' em que não existe reunião (fim de semana/feriado) → "no sábado"; senão null. */
+export function diaSemReuniao(dia) {
+  const [a, m, d] = String(dia).split('-').map(Number);
+  const dow = new Date(Date.UTC(a, m - 1, d)).getUTCDay();
+  if (dow === 6) return 'no sábado';
+  if (dow === 0) return 'no domingo';
+  if (ehFeriado(instanteEmSP(a, m, d, 12, 0))) return 'em feriado';
+  return null;
+}
 
 /** Quem marcou, quando a IA marca de verdade (Fase 5, 30/11): vai pro qs_meetings.origem e pra nota. */
 export const ORIGEM_IA_ATEND = {
@@ -284,7 +294,8 @@ export function montarPrompt({ config, sdr, perfil, licoes, ficha, cenario = '',
       'Não comece toda mensagem com "Certo", "Maravilha", "Perfeito", "Entendi" nem com o nome do cliente. Use o nome dele no máximo de vez em quando (não em mensagens seguidas). Vá direto ao assunto, como gente no WhatsApp.\n' +
       'Responda PRIMEIRO o que o cliente perguntou (vaga, preço, data, parcelamento, como funciona). Perguntou se tem vaga: chame listar_turmas e responda antes de qualquer outra coisa. Perguntou de parcelamento, desconto ou forma de pagamento: diga que as formas de pagamento o especialista mostra na reunião (sem prometer nenhuma condição). Nunca ignore a pergunta dele.\n' +
       'Nunca escreva gênero com parênteses ("sozinho(a)", "bem-vindo(a)", "interessado(a)"): reescreva a frase sem gênero ("vai só você ou com mais alguém?"). Nunca escreva [nome], [valor], [data], [hora], [email]: são marcações dos exemplos, não texto.\n' +
-      'NADA DE PROMESSA PRA DEPOIS: você só fala quando o cliente escreve, então nunca diga "vou checar", "vou confirmar com o especialista", "te retorno", "te aviso". Responda agora com o que as ferramentas trazem. Se o cliente pede algo que você não resolve (reunião à noite ou num dia que ver_horarios não oferece, condição especial, assunto fora de viagem), chame passar_para_sdr com o pedido dele no resumo.\n' +
+      'NADA DE PROMESSA PRA DEPOIS: você só fala quando o cliente escreve, então nunca diga "vou checar", "vou confirmar com o especialista", "te retorno", "te aviso". Responda agora com o que as ferramentas trazem. Se o cliente pede algo que você não resolve (condição especial, assunto fora de viagem), chame passar_para_sdr com o pedido dele no resumo.\n' +
+      'HORÁRIO DE REUNIÃO: só de segunda a sexta, das 11h às 17h (Brasília). Nunca proponha, aceite ou prometa sábado, domingo, feriado, manhã cedo ou noite, nem invente horário: só os que ver_horarios devolveu. Antes de dizer "amanhã", confira o dia da semana (sexta + 1 = sábado, não tem). Se o cliente pedir fora disso, explique numa frase que as reuniões são em dia útil das 11h às 17h e ofereça as opções de ver_horarios. Só passe pro SDR se ele recusar todas as opções úteis.\n' +
       'Reunião: só diga "marquei", "agendei" ou "está marcado" depois que agendar_reuniao devolveu marcado. Antes disso, se falta o e-mail, só peça o e-mail ("pra eu deixar marcado, me passa seu e-mail?").\n' +
       'Texto longo: nunca cole o roteiro dia a dia nem listas grandes. Resuma em 2 ou 3 linhas (as cidades e quantos dias) e mande o link da página oficial, que tem o dia a dia completo.\n' +
       'Se a mensagem do cliente aparecer como [mandou uma mensagem que não abre por aqui], diga com naturalidade que não conseguiu ver essa mensagem e peça pra ele mandar escrito. Nunca use palavra técnica (tipo, formato, sistema, unknown).\n' +
@@ -334,7 +345,7 @@ export const FERRAMENTAS = [
     type: 'function',
     function: {
       name: 'ver_horarios',
-      description: 'Dois horários livres reais pra reunião por vídeo com um especialista. Ofereça exatamente as duas opções devolvidas. Só funciona depois que a ficha tem o mínimo pro especialista (destino, tipo de viagem, pessoas, quando, orçamento): salve com salvar_ficha antes. Se faltar algo, ela devolve o que falta.',
+      description: 'Dois horários livres reais pra reunião por vídeo com um especialista. Ofereça exatamente as duas opções devolvidas. Reunião só existe de segunda a sexta, das 11h às 17h (Brasília): nunca peça nem ofereça sábado, domingo, feriado, antes das 11h ou depois das 17h. Se o cliente pedir um dia assim (ex.: "amanhã" numa sexta = sábado), chame mesmo assim com o dia e ela devolve os próximos dias úteis. Só funciona depois que a ficha tem o mínimo pro especialista (destino, tipo de viagem, pessoas, quando, orçamento): salve com salvar_ficha antes. Se faltar algo, ela devolve o que falta.',
       parameters: {
         type: 'object',
         properties: {
@@ -471,10 +482,29 @@ export async function executarFerramenta(nome, args, ctx) {
         return { ok: false, falta, recado: 'Ainda não dá pra oferecer horário: o especialista precisa saber disso antes da reunião. Descubra conversando, uma coisa por vez e sem cara de formulário, salve com salvar_ficha e só depois chame ver_horarios de novo. Não diga ao cliente que existe essa trava.' };
       }
       // 08/12: mesma fila do agendamento do SDR (expedição ou pacote), só closer que aceita agendamento, no expediente dele.
-      const r = await duasOpcoes({ periodo: args?.periodo || null, dia: args?.dia || null, fila: filaDaFicha(ctx.ficha) });
+      // 11/12 (Bruno): ela pediu horário pra sábado e pra domingo ("amanhã" numa
+      // sexta) e, sem nada nesses dias, largava o cliente pro SDR. Agora dia fora
+      // do expediente nem é consultado, e dia/período sem vaga cai nos próximos
+      // horários livres — ela oferece o que existe em vez de desistir.
+      const fila = filaDaFicha(ctx.ficha);
+      const dia = /^\d{4}-\d{2}-\d{2}$/.test(String(args?.dia || '')) ? String(args.dia) : null;
+      const periodo = args?.periodo || null;
+      const foraDoExpediente = dia ? diaSemReuniao(dia) : null;
+      let r = foraDoExpediente ? { ok: false, motivo: 'sem_horario' } : await duasOpcoes({ periodo, dia, fila });
+      let recado = null;
+      if (!r.ok && r.motivo !== 'sem_closer' && (dia || periodo)) {
+        r = await duasOpcoes({ periodo: null, dia: null, fila });
+        recado = foraDoExpediente
+          ? `Não existe reunião ${foraDoExpediente}: só de segunda a sexta, das 11h às 17h (Brasília). Diga isso numa frase curta e ofereça exatamente estas opções.`
+          : 'Nesse dia/período não tem horário livre. Diga isso numa frase curta e ofereça exatamente estas opções, que são as próximas livres.';
+      }
       if (!r.ok) return { ok: false, motivo: r.motivo === 'sem_closer' ? 'Nenhum especialista com agenda.' : 'Sem horário livre nos próximos dias. Passe para o SDR.' };
       ctx.opcoes = r.opcoes.map((o) => o.id);
-      return { ok: true, especialista: r.closer?.nome, opcoes: r.opcoes.map((o) => ({ id: o.id, quando: o.quando })) };
+      return {
+        ok: true, especialista: r.closer?.nome, opcoes: r.opcoes.map((o) => ({ id: o.id, quando: o.quando })),
+        ...(recado ? { recado } : {}),
+        regra: 'Ofereça só estas opções. Nunca sugira sábado, domingo, feriado, antes das 11h ou depois das 17h.',
+      };
     }
     case 'agendar_reuniao': {
       const id = String(args?.opcao_id || '');
@@ -761,6 +791,19 @@ const TETO_BALAO = 1200;
 
 /** "marquei", "está marcado", "reunião confirmada"… sem a reunião ter sido marcada. */
 const FINGIU_MARCAR = /\b(marquei|agendei|reservei|deixei (?:marcad|agendad|reservad)\w*|(?:j[áa] )?(?:est[áa]|ficou|foi) (?:marcad|agendad|confirmad)\w*)/i;
+/** 11/12: oferecer/aceitar reunião em fim de semana ou fora das 11h–17h. Frase com "não" ("não temos no sábado") passa. */
+const DIA_SEM_REUNIAO = /\b(s[áa]bado|domingo|feriado)\b/i;
+const HORA_CITADA = /(?<!\p{L})(?:[àa]s?|das|pras?)\s+(\d{1,2})\s*(?:h(?!\p{L})|:\d{2}|horas?(?!\p{L}))/giu;
+export function foraDoHorarioDeReuniao(texto) {
+  for (const f of String(texto || '').split(/(?<=[.!?\n])/)) {
+    if (!/reuni|hor[áa]rio|marc|agend|especialista|chamada|call|conversa|amanh/i.test(f)) continue;
+    if (/\bn[ãa]o\b|\bs[óo] de segunda|\bdias? [úu]te?is\b/i.test(f)) continue;
+    if (DIA_SEM_REUNIAO.test(f)) return f.trim();
+    for (const m of f.matchAll(HORA_CITADA)) { const h = Number(m[1]); if (h < 11 || h > 17) return f.trim(); }
+  }
+  return null;
+}
+
 /** "vou checar com o especialista", "te retorno assim que…": promessa que ninguém cumpre. */
 const PROMESSA = /\b(?:vou|irei|deixa eu|preciso|vamos)\s+(?:s[óo]\s+)?(?:checar|verificar|confirmar|consultar|perguntar|conferir|ver)\b[^.!?\n]{0,60}?\b(?:especialista|time|equipe|agenda|possibilidade|disponibilidade|retorno|te (?:aviso|falo|retorno|confirmo))|\bte (?:retorno|dou (?:um )?retorno|aviso|confirmo)\b[^.!?\n]{0,30}?\b(?:j[áa]|em breve|logo|depois|assim que|mais tarde)/i;
 
@@ -818,7 +861,11 @@ export function problemasDaResposta(baloes, { ctx = {}, historico = [] } = {}) {
     probs.push('Você escreveu que a reunião está marcada, mas ela NÃO foi marcada (agendar_reuniao não rodou com sucesso). Se o cliente já escolheu o horário e você tem o e-mail, chame agendar_reuniao agora. Se falta o e-mail, só peça o e-mail ("pra eu deixar marcado"), sem dizer que marcou.');
   }
   if (ctx.estado !== 'transferiu' && PROMESSA.test(texto)) {
-    probs.push('Você prometeu checar, confirmar ou dar retorno depois, mas ninguém vai fazer isso por você (você só responde quando o cliente escreve). Ou responda agora com o que as ferramentas trazem, ou, se o pedido foge do que você pode resolver (horário à noite, dia que ver_horarios não oferece, condição especial), chame passar_para_sdr com o pedido do cliente no resumo.');
+    probs.push('Você prometeu checar, confirmar ou dar retorno depois, mas ninguém vai fazer isso por você (você só responde quando o cliente escreve). Ou responda agora com o que as ferramentas trazem, ou, se o pedido foge do que você pode resolver (condição especial, assunto fora de viagem), chame passar_para_sdr com o pedido do cliente no resumo. Horário de reunião: só os de ver_horarios (dia útil, 11h às 17h).');
+  }
+  const fora = ctx.estado !== 'agendou' ? foraDoHorarioDeReuniao(texto) : null;
+  if (fora) {
+    probs.push(`Você ofereceu ou aceitou reunião fora do horário ("${fora.slice(0, 120)}"). Reunião só de segunda a sexta, das 11h às 17h (Brasília), e só nos horários que ver_horarios devolveu. Chame ver_horarios e ofereça as opções dela; se o cliente pediu fim de semana ou noite, explique numa frase que as reuniões são em dia útil das 11h às 17h.`);
   }
   for (const a of perguntasJaRespondidas(baloes, historico)) {
     probs.push(`O cliente já respondeu sobre ${a.tema} ("${a.disse}"). Não pergunte "${a.pergunta}": use a resposta dele (salve com salvar_ficha) e siga para o próximo assunto.`);

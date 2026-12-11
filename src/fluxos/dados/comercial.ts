@@ -148,7 +148,7 @@ export const COMERCIAL: SetorFluxo = {
         {
           id: "sdr-ia-agenda", titulo: "IA marca a reunião", quem: "IA", tela: "automático (aparece na Agenda)",
           oque: "Com a ficha mínima e o e-mail, oferece DUAS opções de horário do closer da vez e marca. O link do Meet vai na confirmação pelo WhatsApp.",
-          regras: ["11h–18h, seg–sex, 3h de antecedência.", "Não pede aprovação do gestor.", "O crédito vai pro SDR dono do lead."],
+          regras: ["Só seg–sex (sem feriado), começo entre 11h e 17h (termina até 18h), 3h de antecedência.", "Cliente pediu sábado, domingo, feriado ou noite: ela explica e oferece os próximos horários úteis (não passa pro SDR por isso). Se ela escrever um horário fora disso, a resposta é refeita antes de sair.", "Não pede aprovação do gestor.", "O crédito vai pro SDR dono do lead."],
           proximos: [{ id: "sdr-reuniao-efeitos" }], status: "no-ar", arquivos: ["api/_agenda.js"],
         },
         {
