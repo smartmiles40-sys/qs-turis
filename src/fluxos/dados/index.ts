@@ -25,6 +25,7 @@ export const VISAO_GERAL: { setor: string; titulo: string; texto: string }[] = [
 ];
 
 export const MUDANCAS: Mudanca[] = [
+  { data: "11/12/2026", setor: "financeiro", texto: "Financeiro - STFV: Visão geral virou painel — saldo em contas com tendência e projeção de 30 dias, recebido e pago no mês contra o previsto, resultado contra o mês anterior, vencidos, receitas × despesas de 12 meses, despesas por categoria e por centro de custo, próximos vencimentos com botão de pagar/receber." },
   { data: "11/12/2026", setor: "financeiro", texto: "Financeiro - STFV, revisão contra o Conta Azul: Importar por planilha (contas a pagar/receber e cadastros, sem duplicar), todos os filtros e Personalizar colunas, Emitir recibo, lista de recorrências, conciliação nas Contas financeiras, página Relatórios (DRE com AV/AH, por centro de custo, visão de caixa e análises), gráfico na Visão geral e busca de CEP/CNPJ." },
   { data: "11/12/2026", setor: "financeiro", texto: "Financeiro - STFV, fase 2: Fluxo de caixa (diário e mensal, previsto × realizado), DRE Gerencial por competência, Inadimplentes, Conciliação bancária com extrato .OFX (sugestões Encontramos/Quase lá) e anexos nos lançamentos." },
   { data: "10/12/2026", setor: "financeiro", texto: "Financeiro - STFV, fase 1 (igual ao Conta Azul): Contas a pagar e a receber, Extrato de movimentações com transferências, Visão de competência, Contas financeiras com saldo, Categorias, Centros de custo, Clientes, Fornecedores e Histórico. Login próprio e banco separado do QS." },

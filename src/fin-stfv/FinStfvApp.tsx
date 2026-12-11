@@ -104,7 +104,7 @@ export default function FinStfvApp() {
           : (
             <CadastrosProvider>
               <PageHeader title={info.titulo} crumb="Financeiro - STFV" subtitle={info.sub || undefined} />
-              {tela === "inicio" && <VisaoGeral ir={ir} />}
+              {tela === "inicio" && <VisaoGeral />}
               {tela === "pagar" && <ContasPage key="pagar" tipo="pagar" />}
               {tela === "receber" && <ContasPage key="receber" tipo="receber" />}
               {tela === "extrato" && <ExtratoPage />}
