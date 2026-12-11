@@ -128,7 +128,7 @@ export const CLOSER: SetorFluxo = {
         {
           id: "clo-consolidar", titulo: "3. Consolidar a venda", quem: "Closer", tela: "cartão › Consolidar a venda",
           oque: "O sistema confere tudo. Completo: a viagem nasce no Rel, as contas a receber nascem no Financeiro e o cartão vai pra Aguardando emissão.",
-          regras: ["Bloqueia sem: CPF e nascimento de todos, telefone ou e-mail do comprador, passaporte em viagem internacional, valor em cada item, vaga reservada (expedição).", "Soma dos pagamentos tem que fechar com o total (até R$ 0,05).", "Contrato assinado NÃO é exigido.", "Consolidar de novo é seguro.", "Bitrix: Em Emissão com valor e resumo."],
+          regras: ["Bloqueia sem: CPF e nascimento de todos, telefone ou e-mail do comprador, passaporte em viagem internacional, valor em cada item, vaga reservada (expedição).", "Soma dos pagamentos tem que fechar com o total (até R$ 0,05).", "Contrato assinado NÃO é exigido.", "Crédito parcelado (ex.: R$ 5.000 em 5x) vira UMA conta a receber do valor cheio, \"Crédito em 5x\": a operadora é quem cobra as parcelas. Pix/link/transferência parcelados seguem 1 conta por mês.", "Consolidar de novo é seguro.", "Bitrix: Em Emissão com valor e resumo."],
           proximos: [{ id: "clo-passagem" }, { id: "fin-contas-receber" }, { id: "clo-venda-realizada", quando: "depois de emitir" }],
           status: "nao-testado", obs: "Nunca consolidada de verdade até 04/12.",
           arquivos: ["src/venda/SubirVenda.tsx", "src/venda/vendaFinal.ts"],
