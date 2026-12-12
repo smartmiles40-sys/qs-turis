@@ -82,12 +82,14 @@ export function rotuloPeriodo(p: Periodo): string {
  *  - sem vírgula e outro formato ("12.5", "1234.56", vindo do Excel) → ponto é decimal
  */
 export function lerValor(s: string): number {
-  const t = String(s ?? "").replace(/[^\d,.-]/g, "");
+  const bruto = String(s ?? "").trim();
+  const t = bruto.replace(/[^\d,.-]/g, "");
   if (!t || t === "-") return 0;
-  const neg = t.startsWith("-");
+  const neg = t.includes("-") || /^\(.*\)$/.test(bruto);
   const d = t.replace(/-/g, "");
   let n: string;
-  if (d.includes(",")) n = d.replace(/\./g, "").replace(/,(?=[^,]*,)/g, "").replace(",", ".");
+  if (d.includes(",") && d.includes(".")) { const dec = d.lastIndexOf(",") > d.lastIndexOf(".") ? "," : "."; n = d.split(dec === "," ? "." : ",").join("").replace(dec, "."); }
+  else if (d.includes(",")) n = d.replace(/,(?=[^,]*,)/g, "").replace(",", ".");
   else if (/^\d{1,3}(\.\d{3})+$/.test(d)) n = d.replace(/\./g, "");
   else { const partes = d.split("."); n = partes.length > 2 ? partes.slice(0, -1).join("") + "." + partes.at(-1) : d; }
   const v = Math.round((Number(n) || 0) * 100) / 100;
