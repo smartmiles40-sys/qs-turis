@@ -4,8 +4,8 @@
 // realizado, por categoria) e DRE Gerencial por competência.
 // Rateio: o lançamento é dividido entre as categorias/centros pela porcentagem.
 // -----------------------------------------------------------------------------
-import { fin, ok, todos, type Categoria, type Lancamento, type ParcelaV, type Rateio } from "./db";
-import { baixasNoPeriodo, parcelasPorIds, parcelasPorVencimento, transferenciasNoPeriodo } from "./api";
+import { fin, numerar, ok, todos, type Categoria, type Lancamento, type ParcelaV, type Rateio } from "./db";
+import { transferenciasNoPeriodo } from "./api";
 import { r2, somaDias } from "./fmt";
 
 export async function saldoAte(data: string, contas: string[] | null): Promise<number> {
@@ -36,7 +36,7 @@ export async function fluxoDiario(de: string, ate: string, contas: string[], hoj
   const [inicial, movs, abertas] = await Promise.all([
     saldoAte(somaDias(de, -1), contas),
     todos<{ data: string; valor: number; origem: string; conta_id: string }>((a, b) => fin.from("stfv_v_movimentos").select("id, data, valor, origem, conta_id").gte("data", de).lte("data", ate).order("id").order("origem").range(a, b)),
-    todos<ParcelaV>((a, b) => fin.from("stfv_v_parcelas").select("*").lte("vencimento", ate).in("situacao", ["aberto", "atrasado", "parcial"]).order("id").range(a, b)),
+    abertasAte(ate),
   ]);
   const dias: DiaFluxo[] = [];
   let saldo = inicial;
@@ -85,29 +85,18 @@ export interface FluxoMensal {
 export async function fluxoMensal(ano: number, contas: string[]): Promise<FluxoMensal> {
   const de = `${ano}-01-01`, ate = `${ano}-12-31`;
   const filtro = (id: string | null) => !contas.length || (id != null && contas.includes(id));
-  const [inicial, parcelas, baixas, transf] = await Promise.all([saldoAte(`${ano - 1}-12-31`, contas), parcelasPorVencimento(null, de, ate), baixasNoPeriodo(de, ate), transferenciasNoPeriodo(de, ate)]);
-  const conhecidas = new Map(parcelas.map((p) => [p.id, p]));
-  (await parcelasPorIds([...new Set(baixas.map((b) => b.parcela_id).filter((id) => !conhecidas.has(id)))])).forEach((p) => conhecidas.set(p.id, p));
-  const comRateio = [...new Set([...conhecidas.values()].filter((p) => p.rateio).map((p) => p.lancamento_id))];
-  const rateios = await rateiosDosLancamentos(comRateio);
+  // 12/12: previsto e realizado já vêm divididos por categoria/rateio do banco.
+  type L = { mes: string; tipo: "pagar" | "receber"; categoria_id: string | null; previsto: number; realizado: number };
+  const [inicial, linhas, transf] = await Promise.all([saldoAte(`${ano - 1}-12-31`, contas),
+    todos<L>((a, b) => fin.rpc("stfv_fluxo_mensal", { p_de: de, p_ate: ate, p_contas: contas.length ? contas : null }).order("mes").order("tipo").order("categoria_id").range(a, b)),
+    transferenciasNoPeriodo(de, ate)]);
   const meses = Array.from({ length: 12 }, (_, i) => `${ano}-${String(i + 1).padStart(2, "0")}`);
   const vazio = () => meses.map(() => ({ prev: 0, real: 0 }));
   const f: FluxoMensal = { meses, saldoAnterior: vazio(), rec: {}, pag: {}, te: vazio(), ts: vazio() };
-  const somar = (p: ParcelaV, valor: number, mes: number, campo: "prev" | "real") => {
-    for (const parte of dividirPorCategoria(valor, p.categoria_id, p.centro_custo_id, rateios[p.lancamento_id])) {
-      const alvo = p.tipo === "receber" ? f.rec : f.pag;
-      const k = parte.categoria ?? "_sem";
-      (alvo[k] ??= vazio())[mes][campo] += parte.valor;
-    }
-  };
-  for (const p of parcelas) {
-    if (p.situacao === "desconsiderado" || !filtro(p.conta_id)) continue;
-    somar(p, p.valor, Number(p.vencimento.slice(5, 7)) - 1, "prev");
-  }
-  for (const b of baixas) {
-    const p = conhecidas.get(b.parcela_id);
-    if (!p || !filtro(b.conta_id)) continue;
-    somar(p, b.valor + b.juros + b.multa - b.desconto, Number(b.data.slice(5, 7)) - 1, "real");
+  for (const l of linhas) {
+    const alvo = l.tipo === "receber" ? f.rec : f.pag;
+    const cel = (alvo[l.categoria_id ?? "_sem"] ??= vazio())[Number(l.mes.slice(5, 7)) - 1];
+    cel.prev += Number(l.previsto); cel.real += Number(l.realizado);
   }
   for (const t of transf) {
     const m = Number(t.data.slice(5, 7)) - 1;
@@ -197,27 +186,19 @@ export async function itens(regime: Regime, de: string, ate: string): Promise<It
       out.push({ data: l.data_competencia, tipo: l.tipo, categoria: p.categoria, centro: p.centro, pessoa: l.pessoa_id, valor: p.valor, aberto: 0, descricao: l.descricao, conta: null });
     return out;
   }
-  if (regime === "vencimento") {
-    const ps = await parcelasPorVencimento(null, de, ate);
-    const rat = await rateiosDosLancamentos([...new Set(ps.filter((p) => p.rateio).map((p) => p.lancamento_id))]);
-    for (const p of ps) {
-      if (p.situacao === "desconsiderado") continue;
-      const fat = p.valor ? p.saldo / p.valor : 0;
-      for (const x of dividirPorCategoria(p.valor, p.categoria_id, p.centro_custo_id, rat[p.lancamento_id]))
-        out.push({ data: p.vencimento, tipo: p.tipo, categoria: x.categoria, centro: x.centro, pessoa: p.pessoa_id, valor: x.valor, aberto: x.valor * fat, descricao: p.descricao, situacao: p.situacao, conta: p.conta_id });
-    }
-    return out;
-  }
-  const bx = await baixasNoPeriodo(de, ate);
-  const ps = new Map((await parcelasPorIds([...new Set(bx.map((b) => b.parcela_id))])).map((p) => [p.id, p]));
-  const rat = await rateiosDosLancamentos([...new Set([...ps.values()].filter((p) => p.rateio).map((p) => p.lancamento_id))]);
-  for (const b of bx) {
-    const p = ps.get(b.parcela_id);
-    if (!p) continue;
-    for (const x of dividirPorCategoria(b.valor + b.juros + b.multa - b.desconto, p.categoria_id, p.centro_custo_id, rat[p.lancamento_id]))
-      out.push({ data: b.data, tipo: p.tipo, categoria: x.categoria, centro: x.centro, pessoa: p.pessoa_id, valor: x.valor, aberto: 0, descricao: p.descricao, conta: b.conta_id });
-  }
+  // 12/12: caixa e vencimento vêm já somados/divididos pelo banco (antes: ~30 s baixando milhares de linhas).
+  type Linha = { chave: string; data: string; tipo: "pagar" | "receber"; categoria_id: string | null; centro_custo_id: string | null; pessoa_id: string | null; conta_id: string | null; descricao: string; valor: number; aberto?: number; situacao?: string };
+  const fn = regime === "vencimento" ? "stfv_itens_vencimento" : "stfv_itens_caixa";
+  const linhas = await todos<Linha>((a, b) => fin.rpc(fn, { p_de: de, p_ate: ate }).order("chave").range(a, b));
+  for (const l of linhas) out.push({ data: l.data, tipo: l.tipo, categoria: l.categoria_id, centro: l.centro_custo_id, pessoa: l.pessoa_id, valor: Number(l.valor), aberto: Number(l.aberto ?? 0), descricao: l.descricao, situacao: l.situacao, conta: l.conta_id });
   return out;
+}
+
+export async function resumoCaixaMensal(de: string, ate: string): Promise<{ mes: string; tipo: "pagar" | "receber"; total: number }[]> {
+  return (ok(await fin.rpc("stfv_resumo_caixa_mensal", { p_de: de, p_ate: ate })) as { mes: string; tipo: "pagar" | "receber"; total: number }[]).map((x) => ({ ...x, total: Number(x.total) }));
+}
+export async function abertasAte(ate: string): Promise<ParcelaV[]> {
+  return (await todos<ParcelaV>((a, b) => fin.rpc("stfv_abertas_ate", { p_ate: ate }).order("vencimento").order("id").range(a, b))).map(numerar);
 }
 
 /** DRE montado a partir de itens (competência = DRE Gerencial; caixa = "Visão de caixa"). Colunas = meses ou centros de custo. */
