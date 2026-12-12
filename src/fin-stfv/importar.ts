@@ -67,11 +67,17 @@ function parseCsv(t: string, sep: string): string[][] {
 export function lerData(s: string): string | null {
   const t = s.trim();
   if (!t) return null;
+  // 12/12: data só vale se existir de verdade (31/02, 32/01, mês 13 → inválida) e entre 2000 e 2100.
+  const valida = (a: number, m: number, d: number) => {
+    if (a < 2000 || a > 2100 || m < 1 || m > 12 || d < 1) return null;
+    if (d > new Date(Date.UTC(a, m, 0)).getUTCDate()) return null;
+    return `${a}-${String(m).padStart(2, "0")}-${String(d).padStart(2, "0")}`;
+  };
   let m = t.match(/^(\d{4})-(\d{2})-(\d{2})/);
-  if (m) return `${m[1]}-${m[2]}-${m[3]}`;
+  if (m) return valida(+m[1], +m[2], +m[3]);
   m = t.match(/^(\d{1,2})\/(\d{1,2})\/(\d{2,4})/);
-  if (m) { const a = m[3].length === 2 ? `20${m[3]}` : m[3]; return `${a}-${m[2].padStart(2, "0")}-${m[1].padStart(2, "0")}`; }
-  if (/^\d{5}(\.\d+)?$/.test(t)) { const d = new Date(Date.UTC(1899, 11, 30) + Number(t) * 86400000); return d.toISOString().slice(0, 10); }
+  if (m) return valida(m[3].length === 2 ? 2000 + +m[3] : +m[3], +m[2], +m[1]);
+  if (/^\d{5}(\.\d+)?$/.test(t)) { const d = new Date(Date.UTC(1899, 11, 30) + Number(t) * 86400000); return valida(d.getUTCFullYear(), d.getUTCMonth() + 1, d.getUTCDate()); }
   return null;
 }
 
@@ -166,6 +172,8 @@ export function prepararLancamentos(tipo: TipoLanc, linhas: Linha[], mapa: Recor
     const categoria_id = catNome ? cats.get(semAcento(catNome)) ?? null : null;
     if (!categoria_id) previa.semCategoria++;
     const situ = semAcento(v(l, "situacao"));
+    if (v(l, "competencia") && !lerData(v(l, "competencia"))) return previa.erros.push({ linha: n, motivo: "competência inválida" });
+    if (v(l, "pagamento") && !lerData(v(l, "pagamento"))) return previa.erros.push({ linha: n, motivo: "data de pagamento inválida" });
     let pagamento = lerData(v(l, "pagamento"));
     if (!pagamento && /^(pago|recebido|quitado|liquidado)/.test(situ)) pagamento = vencimento;
     const valorPago = pagamento ? Math.abs(lerValor(v(l, "valor_pago"))) || valor : 0;
@@ -187,7 +195,7 @@ export function prepararLancamentos(tipo: TipoLanc, linhas: Linha[], mapa: Recor
 
 export async function gravarLancamentos(tipo: TipoLanc, prontas: Pronta[], cad: Cadastros, progresso: (feito: number, total: number) => void): Promise<{ criados: number; repetidos: number; semConta: number }> {
   // Chaves já importadas antes
-  const existentes = new Set((await todos<{ conta_azul_id: string }>((a, b) => fin.from("stfv_lancamentos").select("conta_azul_id").like("conta_azul_id", `imp:${tipo}:%`).range(a, b))).map((x) => x.conta_azul_id));
+  const existentes = new Set((await todos<{ conta_azul_id: string }>((a, b) => fin.from("stfv_lancamentos").select("conta_azul_id").like("conta_azul_id", `imp:${tipo}:%`).order("id").range(a, b))).map((x) => x.conta_azul_id));
   const vistas = new Set<string>();
   const novas = prontas.filter((p) => { if (existentes.has(p.chave) || vistas.has(p.chave)) return false; vistas.add(p.chave); return true; });
   // Pessoas novas
@@ -206,15 +214,19 @@ export async function gravarLancamentos(tipo: TipoLanc, prontas: Pronta[], cad: 
       origem: "Importação (planilha)", condicao: "avista", parcelas_total: 1, conta_azul_id: p.chave,
     }))).select("id, conta_azul_id")) as { id: string; conta_azul_id: string }[];
     const idDe = new Map(ls.map((x) => [x.conta_azul_id, x.id]));
-    const ps = ok(await fin.from("stfv_parcelas").insert(lote.map((p) => ({
+    // 12/12: se parcelas ou baixas falharem, desfaz os lançamentos do lote (nada fica pela metade).
+    const desfaz = async (msg: string) => { await fin.from("stfv_lancamentos").delete().in("id", ls.map((x) => x.id)); throw new Error(`Importação parou no lote ${i / 400 + 1} (${feito} já importados): ${msg}`); };
+    const rp = await fin.from("stfv_parcelas").insert(lote.map((p) => ({
       lancamento_id: idDe.get(p.chave), numero: 1, vencimento: p.vencimento, valor: p.valor, forma_pagamento: p.forma, conta_id: p.conta_id,
-    }))).select("id, lancamento_id")) as { id: string; lancamento_id: string }[];
+    }))).select("id, lancamento_id");
+    if (rp.error) await desfaz(rp.error.message);
+    const ps = rp.data as { id: string; lancamento_id: string }[];
     const parcDe = new Map(ps.map((x) => [x.lancamento_id, x.id]));
     const baixas = lote.filter((p) => p.pagamento).map((p) => {
       if (!p.conta_id) semConta++;
       return { parcela_id: parcDe.get(idDe.get(p.chave)!), data: p.pagamento, valor: p.valor_pago, juros: p.juros, multa: p.multa, desconto: p.desconto, conta_id: p.conta_id, forma_pagamento: p.forma };
     }).filter((b) => b.conta_id);
-    if (baixas.length) ok(await fin.from("stfv_baixas").insert(baixas));
+    if (baixas.length) { const rb = await fin.from("stfv_baixas").insert(baixas); if (rb.error) await desfaz(rb.error.message); }
     feito += lote.length;
     progresso(feito, novas.length);
   }

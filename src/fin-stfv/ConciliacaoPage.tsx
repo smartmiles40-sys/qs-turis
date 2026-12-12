@@ -49,7 +49,14 @@ export default function ConciliacaoPage() {
   const visiveis = useMemo(() => (linhas ?? []).filter((l) => (tipo === "todos" || (tipo === "rec") === (l.valor > 0))
     && (!busca || semAcento(`${l.descricao ?? ""} ${brl(Math.abs(l.valor))}`).includes(semAcento(busca)))), [linhas, tipo, busca]);
   const pendenteValor = (aba === "pendente" ? linhas ?? [] : []).reduce((s, l) => s + l.valor, 0);
-  const exatas = aba === "pendente" ? visiveis.map((l) => ({ l, s: sugerir(l, abertos) })).filter((x) => x.s.length === 1 && x.s[0].nivel === "Encontramos") : [];
+  // 12/12: só entram no lote as linhas cuja parcela sugerida é única E não é sugerida para outra linha (evita baixa dupla).
+  const exatas = useMemo(() => {
+    if (aba !== "pendente") return [];
+    const cand = visiveis.map((l) => ({ l, s: sugerir(l, abertos) })).filter((x) => x.s.length === 1 && x.s[0].nivel === "Encontramos");
+    const usos = new Map<string, number>();
+    for (const x of visiveis) for (const sg of sugerir(x, abertos)) usos.set(sg.parcela.id, (usos.get(sg.parcela.id) ?? 0) + 1);
+    return cand.filter((x) => usos.get(x.s[0].parcela.id) === 1);
+  }, [aba, visiveis, abertos]);
 
   async function importar(arq: File | undefined) {
     if (!arq || !conta) return;

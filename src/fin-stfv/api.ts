@@ -22,7 +22,7 @@ export async function parcelasPorVencimento(tipo: TipoLanc | null, de: string, a
   const linhas = await todos<ParcelaV>((a, b) => {
     let q = fin.from("stfv_v_parcelas").select("*").gte("vencimento", de).lte("vencimento", ate);
     if (tipo) q = q.eq("tipo", tipo);
-    return q.order("vencimento").order("descricao").range(a, b);
+    return q.order("vencimento").order("descricao").order("id").range(a, b);
   });
   return linhas.map(numerar);
 }
@@ -45,7 +45,7 @@ export async function baixasDasParcelas(ids: string[]): Promise<Baixa[]> {
   return saida;
 }
 export async function baixasNoPeriodo(de: string, ate: string): Promise<Baixa[]> {
-  return (await todos<Baixa>((a, b) => fin.from("stfv_baixas").select("*").gte("data", de).lte("data", ate).order("data").range(a, b))).map(numerar);
+  return (await todos<Baixa>((a, b) => fin.from("stfv_baixas").select("*").gte("data", de).lte("data", ate).order("data").order("id").range(a, b))).map(numerar);
 }
 export async function lancamento(id: string): Promise<Lancamento> {
   const l = ok(await fin.from("stfv_lancamentos").select("*").eq("id", id).single()) as Lancamento;
@@ -56,10 +56,10 @@ export async function rateiosDe(lancId: string): Promise<Rateio[]> {
 }
 export async function lancamentosPorCompetencia(de: string, ate: string): Promise<Lancamento[]> {
   return (await todos<Lancamento>((a, b) => fin.from("stfv_lancamentos").select("*").gte("data_competencia", de).lte("data_competencia", ate)
-    .order("data_competencia").order("descricao").range(a, b))).map((l) => ({ ...l, valor: Number(l.valor) }));
+    .order("data_competencia").order("descricao").order("id").range(a, b))).map((l) => ({ ...l, valor: Number(l.valor) }));
 }
 export async function transferenciasNoPeriodo(de: string, ate: string): Promise<Transferencia[]> {
-  return (await todos<Transferencia>((a, b) => fin.from("stfv_transferencias").select("*").gte("data", de).lte("data", ate).order("data").range(a, b)))
+  return (await todos<Transferencia>((a, b) => fin.from("stfv_transferencias").select("*").gte("data", de).lte("data", ate).order("data").order("id").range(a, b)))
     .map((t) => ({ ...t, valor: Number(t.valor) }));
 }
 export async function saldos(): Promise<Record<string, number>> {
@@ -93,6 +93,7 @@ export interface NovoLancamento {
 }
 
 function proximaData(base: string, rec: Recorrencia, k: number): string {
+  if (k === 0) return base; // 12/12: a 1ª ocorrência é sempre o 1º vencimento digitado
   const n = rec.intervalo * k;
   if (rec.frequencia === "dia") return somaDias(base, n);
   if (rec.frequencia === "semana") return somaDias(base, 7 * n);
@@ -141,7 +142,7 @@ export async function criarLancamento(n: NovoLancamento): Promise<string[]> {
   await gravarRateios(l.id, n.rateios);
   if (n.condicao === "avista" && n.pago && n.conta_id) {
     const p = criadas[0];
-    ok(await fin.from("stfv_baixas").insert({ parcela_id: p.id, data: p.vencimento, valor: Number(p.valor), conta_id: n.conta_id, forma_pagamento: n.forma_pagamento }));
+    ok(await fin.from("stfv_baixas").insert({ parcela_id: p.id, data: p.vencimento > hoje() ? hoje() : p.vencimento, valor: Number(p.valor), conta_id: n.conta_id, forma_pagamento: n.forma_pagamento }));
   }
   return ids;
 }
@@ -185,15 +186,21 @@ export async function editarLancamento(e: EdicaoLancamento, escopo: EscopoSerie 
   if (temBaixa && r2(e.valor) !== r2(atual.valor)) throw new Error("Este lançamento tem baixa. Volte as parcelas para em aberto antes de mudar o valor.");
 
   if (atual.condicao === "recorrente" && atual.serie_id) {
-    // Série: mesmo cabeçalho/valor nos escolhidos; vencimento e competência só no atual.
+    // Série: cabeçalho nos escolhidos; valor/forma/conta só onde ainda não há baixa (12/12: "Todos" mexia em ocorrências pagas);
+    // vencimento e competência só no lançamento atual.
     const alvos = await alvosDaSerie(atual, escopo);
+    const pagos = new Set((ok(await fin.from("stfv_v_parcelas").select("lancamento_id, pago").eq("serie_id", atual.serie_id)) as { lancamento_id: string; pago: number }[])
+      .filter((x) => Number(x.pago) > 0).map((x) => x.lancamento_id));
     for (const id of alvos) {
       const eh = id === e.id;
+      const pago = pagos.has(id);
       const { data_competencia: _c, ...semData } = cab;
-      ok(await fin.from("stfv_lancamentos").update({ ...(eh ? cab : semData), valor: r2(e.valor) }).eq("id", id));
-      const upd: Record<string, unknown> = { valor: r2(e.valor), forma_pagamento: e.forma_pagamento, conta_id: e.conta_id };
-      if (eh) upd.vencimento = e.vencimento;
-      ok(await fin.from("stfv_parcelas").update(upd).eq("lancamento_id", id));
+      ok(await fin.from("stfv_lancamentos").update({ ...(eh ? cab : semData), ...(pago ? {} : { valor: r2(e.valor) }) }).eq("id", id));
+      if (!pago) {
+        const upd: Record<string, unknown> = { valor: r2(e.valor), forma_pagamento: e.forma_pagamento, conta_id: e.conta_id };
+        if (eh) upd.vencimento = e.vencimento;
+        ok(await fin.from("stfv_parcelas").update(upd).eq("lancamento_id", id));
+      } else if (eh) ok(await fin.from("stfv_parcelas").update({ vencimento: e.vencimento }).eq("lancamento_id", id));
       await gravarRateios(id, e.rateios);
     }
     return;
@@ -201,18 +208,49 @@ export async function editarLancamento(e: EdicaoLancamento, escopo: EscopoSerie 
 
   ok(await fin.from("stfv_lancamentos").update({ ...cab, valor: r2(e.valor) }).eq("id", e.id));
   await gravarRateios(e.id, e.rateios);
-  if (temBaixa) return;
 
+  // 12/12: só refaz as parcelas quando a ESTRUTURA mudou (valor, condição, nº de parcelas, intervalo ou 1º vencimento).
+  // Antes, trocar só a descrição recriava tudo e perdia vencimentos/valores ajustados à mão.
   const qtd = e.condicao === "parcelado" ? Math.max(1, e.parcelas) : 1;
+  const p0 = parcelas[0];
+  const mudouEstrutura = r2(e.valor) !== r2(atual.valor) || e.condicao !== atual.condicao || qtd !== parcelas.length
+    || (e.condicao === "parcelado" && (e.intervalo_dias || 30) !== (atual.intervalo_dias || 30)) || e.vencimento !== p0?.vencimento;
+  if (temBaixa || !mudouEstrutura) {
+    // Só forma/conta/agendado (e vencimento do à vista) — sem apagar parcela nenhuma.
+    if (p0 && ((e.forma_pagamento || null) !== (p0.forma_pagamento || null) || (e.conta_id || null) !== (p0.conta_id || null))) {
+      const ids = parcelas.filter((p) => p.pago <= 0 || parcelas.length === 1).map((p) => p.id);
+      if (ids.length) ok(await fin.from("stfv_parcelas").update({ forma_pagamento: e.forma_pagamento, conta_id: e.conta_id }).in("id", ids));
+    }
+    if (parcelas.length === 1 && p0) {
+      const upd: Record<string, unknown> = {};
+      if (e.vencimento !== p0.vencimento) upd.vencimento = e.vencimento;
+      if (!temBaixa && e.condicao === "avista") upd.agendado = !e.pago && e.agendado;
+      if (Object.keys(upd).length) ok(await fin.from("stfv_parcelas").update(upd).eq("id", p0.id));
+      if (!temBaixa && e.pago && e.conta_id) {
+        ok(await fin.from("stfv_baixas").insert({ parcela_id: p0.id, data: e.vencimento > hoje() ? hoje() : e.vencimento, valor: r2(e.valor), conta_id: e.conta_id, forma_pagamento: e.forma_pagamento }));
+      }
+    }
+    return;
+  }
+
   ok(await fin.from("stfv_lancamentos").update({ condicao: e.condicao, parcelas_total: qtd, intervalo_dias: e.condicao === "parcelado" ? e.intervalo_dias : null }).eq("id", e.id));
-  ok(await fin.from("stfv_parcelas").delete().eq("lancamento_id", e.id));
-  const valores = dividir(r2(e.valor), qtd);
-  const criadas = ok(await fin.from("stfv_parcelas").insert(valores.map((v, i) => ({
-    lancamento_id: e.id, numero: i + 1, vencimento: somaDias(e.vencimento, i * (e.intervalo_dias || 30)), valor: v,
+  const novas = dividir(r2(e.valor), qtd).map((v, i) => ({
+    numero: i + 1, vencimento: somaDias(e.vencimento, i * (e.intervalo_dias || 30)), valor: v,
     forma_pagamento: e.forma_pagamento, conta_id: e.conta_id, agendado: e.condicao === "avista" && !e.pago && e.agendado,
-  }))).select("id, vencimento, valor")) as { id: string; vencimento: string; valor: number }[];
-  if (e.condicao === "avista" && e.pago && e.conta_id) {
-    ok(await fin.from("stfv_baixas").insert({ parcela_id: criadas[0].id, data: criadas[0].vencimento, valor: Number(criadas[0].valor), conta_id: e.conta_id, forma_pagamento: e.forma_pagamento }));
+  }));
+  // Apaga e recria numa transação só (função do banco); se ainda não existir, faz em 2 passos com cópia para desfazer.
+  let criadas: { id: string; vencimento: string; valor: number }[];
+  const rpc = await fin.rpc("stfv_refazer_parcelas", { p_lancamento: e.id, p_parcelas: novas });
+  if (!rpc.error) criadas = rpc.data as { id: string; vencimento: string; valor: number }[];
+  else if (/stfv_refazer_parcelas|function|schema cache/i.test(rpc.error.message)) {
+    const backup = parcelas.map((p) => ({ lancamento_id: e.id, numero: p.numero, vencimento: p.vencimento, previsao: p.previsao, valor: p.valor, forma_pagamento: p.forma_pagamento, conta_id: p.conta_id, agendado: p.agendado, desconsiderado: p.desconsiderado }));
+    ok(await fin.from("stfv_parcelas").delete().eq("lancamento_id", e.id));
+    const r = await fin.from("stfv_parcelas").insert(novas.map((x) => ({ ...x, lancamento_id: e.id }))).select("id, vencimento, valor");
+    if (r.error) { await fin.from("stfv_parcelas").insert(backup); throw new Error(r.error.message); }
+    criadas = r.data as { id: string; vencimento: string; valor: number }[];
+  } else throw new Error(rpc.error.message);
+  if (e.condicao === "avista" && e.pago && e.conta_id && criadas[0]) {
+    ok(await fin.from("stfv_baixas").insert({ parcela_id: criadas[0].id, data: criadas[0].vencimento > hoje() ? hoje() : criadas[0].vencimento, valor: Number(criadas[0].valor), conta_id: e.conta_id, forma_pagamento: e.forma_pagamento }));
   }
 }
 

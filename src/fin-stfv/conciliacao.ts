@@ -8,7 +8,7 @@
 // -----------------------------------------------------------------------------
 import { fin, ok, todos, numerar, type ParcelaV } from "./db";
 import { criarLancamento, parcelasDoLancamento } from "./api";
-import { deYmd, r2, somaDias } from "./fmt";
+import { deYmd, lerValor, r2, somaDias } from "./fmt";
 
 export interface LinhaBanco {
   id: string; conta_id: string; fitid: string; data: string; valor: number; descricao: string | null;
@@ -29,7 +29,8 @@ export async function lerOfx(arquivo: File): Promise<TxOfx[]> {
   const saida: TxOfx[] = [];
   blocos.forEach((b, i) => {
     const dt = campo(b, "DTPOSTED");
-    const valor = Number(campo(b, "TRNAMT").replace(",", "."));
+    const bruto = campo(b, "TRNAMT");
+    const valor = bruto.includes(",") ? lerValor(bruto) : Number(bruto);
     if (!/^\d{8}/.test(dt) || !Number.isFinite(valor)) return;
     const data = `${dt.slice(0, 4)}-${dt.slice(4, 6)}-${dt.slice(6, 8)}`;
     const descricao = [campo(b, "NAME"), campo(b, "MEMO")].filter(Boolean).filter((v, j, a) => a.indexOf(v) === j).join(" · ");
@@ -51,10 +52,10 @@ export async function importarExtrato(contaId: string, txs: TxOfx[]): Promise<{ 
 
 export async function linhasDoBanco(contaId: string, status: LinhaBanco["status"]): Promise<LinhaBanco[]> {
   return (await todos<LinhaBanco>((a, b) => fin.from("stfv_extrato_bancario").select("*").eq("conta_id", contaId).eq("status", status)
-    .order("data", { ascending: status === "pendente" }).range(a, b))).map((l) => ({ ...l, valor: Number(l.valor) }));
+    .order("data", { ascending: status === "pendente" }).order("id").range(a, b))).map((l) => ({ ...l, valor: Number(l.valor) }));
 }
 export async function pendenciasPorConta(): Promise<Record<string, number>> {
-  const r = await todos<{ conta_id: string }>((a, b) => fin.from("stfv_extrato_bancario").select("conta_id").eq("status", "pendente").range(a, b));
+  const r = await todos<{ conta_id: string }>((a, b) => fin.from("stfv_extrato_bancario").select("conta_id").eq("status", "pendente").order("id").range(a, b));
   const out: Record<string, number> = {};
   for (const x of r) out[x.conta_id] = (out[x.conta_id] ?? 0) + 1;
   return out;
@@ -63,7 +64,7 @@ export async function pendenciasPorConta(): Promise<Record<string, number>> {
 /** Lançamentos em aberto candidatos (para sugestão e "Buscar lançamento"). */
 export async function abertosParaConciliar(de: string, ate: string): Promise<ParcelaV[]> {
   return (await todos<ParcelaV>((a, b) => fin.from("stfv_v_parcelas").select("*").gte("vencimento", de).lte("vencimento", ate)
-    .in("situacao", ["aberto", "atrasado", "parcial"]).range(a, b))).map(numerar);
+    .in("situacao", ["aberto", "atrasado", "parcial"]).order("id").range(a, b))).map(numerar);
 }
 
 export type Sugestao = { parcela: ParcelaV; nivel: "Encontramos" | "Quase lá" };
@@ -84,7 +85,11 @@ async function marcar(linhaId: string, campos: { baixa_id?: string | null; trans
 }
 
 /** Concilia com lançamento existente: baixa com a data e o valor do banco (o que passar do saldo vira juros). */
-export async function conciliarComParcela(l: LinhaBanco, p: ParcelaV) {
+export async function conciliarComParcela(l: LinhaBanco, p0: ParcelaV) {
+  // 12/12: lê o saldo ATUAL da parcela (não o da tela) — evita baixar duas vezes a mesma conta.
+  const atual = ok(await fin.from("stfv_v_parcelas").select("*").eq("id", p0.id).single()) as ParcelaV;
+  const p = numerar(atual);
+  if (p.saldo <= 0.004) throw new Error(`"${p.descricao}" já está paga. Escolha outro lançamento.`);
   const v = Math.abs(l.valor);
   const valor = Math.min(v, p.saldo);
   const juros = r2(Math.max(0, v - p.saldo));
@@ -98,6 +103,7 @@ export async function conciliarComNovo(l: LinhaBanco, d: { descricao: string; ca
     categoria_id: d.categoria_id, centro_custo_id: d.centro_custo_id, codigo_referencia: null, rateios: null, observacoes: null, nsu: null,
     condicao: "avista", parcelas: 1, vencimento: l.data, intervalo_dias: 30, recorrencia: null, forma_pagamento: null, conta_id: l.conta_id, pago: true, agendado: false,
   });
+  ok(await fin.from("stfv_lancamentos").update({ origem: "Conciliação bancária" }).eq("id", lancId));
   const [p] = await parcelasDoLancamento(lancId);
   const b = ok(await fin.from("stfv_baixas").select("id").eq("parcela_id", p.id).limit(1).single()) as { id: string };
   await marcar(l.id, { baixa_id: b.id, status: "conciliado" });
@@ -113,7 +119,13 @@ export async function conciliarComTransferencia(l: LinhaBanco, outraConta: strin
 
 /** Desfazer conciliação: apaga a baixa/transferência criada e a linha volta para pendente. */
 export async function desfazerConciliacao(l: LinhaBanco) {
-  if (l.baixa_id) ok(await fin.from("stfv_baixas").delete().eq("id", l.baixa_id));
+  if (l.baixa_id) {
+    // Se o lançamento foi CRIADO pela conciliação, sai junto (12/12: antes ficava sobrando em aberto).
+    const b = ok(await fin.from("stfv_baixas").select("parcela_id").eq("id", l.baixa_id).maybeSingle()) as { parcela_id: string } | null;
+    const lanc = b ? (ok(await fin.from("stfv_parcelas").select("lancamento_id, stfv_lancamentos(origem)").eq("id", b.parcela_id).maybeSingle()) as { lancamento_id: string; stfv_lancamentos: { origem: string } | null } | null) : null;
+    if (lanc?.stfv_lancamentos?.origem === "Conciliação bancária") ok(await fin.from("stfv_lancamentos").delete().eq("id", lanc.lancamento_id));
+    else ok(await fin.from("stfv_baixas").delete().eq("id", l.baixa_id));
+  }
   if (l.transferencia_id) ok(await fin.from("stfv_transferencias").delete().eq("id", l.transferencia_id));
   await marcar(l.id, { baixa_id: null, transferencia_id: null, status: "pendente" });
 }
