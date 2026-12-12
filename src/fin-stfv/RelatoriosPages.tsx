@@ -6,7 +6,7 @@
 import { Fragment, useEffect, useMemo, useState } from "react";
 import type { ParcelaV } from "./db";
 import { brl, dataBR, deYmd, hoje, periodoDoMes, semAcento, somaDias, type Periodo } from "./fmt";
-import { parcelasPorVencimento } from "./api";
+// (parcelasPorVencimento saiu: inadimplentes vêm de abertasAte)
 import { abertasAte, fluxoDiario, fluxoMensal, type DiaFluxo, type FluxoMensal } from "./relatorios";
 import { Botao, Multi, PeriodoFiltro, msgErro, useAviso, useCad, useIndices } from "./comp";
 import { BaixaModal, DetalheModal } from "./Janelas";
