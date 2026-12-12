@@ -79,7 +79,7 @@ export default function ContasPage({ tipo }: { tipo: TipoLanc }) {
     return () => { vivo = false; };
   }, [tipo, periodo, rodada]);
   const recarregar = useCallback((msg?: string) => { setRodada((r) => r + 1); setSel(new Set()); if (msg) avisar(msg); }, [avisar]);
-  useEffect(() => { setPagina(0); }, [busca, fContas, fPessoas, fCats, fCentros, fSit, fFormas, fRec, cartao, periodo]);
+  useEffect(() => { setPagina(0); }, [busca, fContas, fPessoas, fCats, fCentros, fSit, fFormas, fRec, fComp, fPag, fPrev, fCad, fOrigem, fAgend, fValor, porPagina, cartao, periodo]);
 
   const h = hoje();
   // Filtros (sem o cartão) → base dos cartões; com o cartão → lista.

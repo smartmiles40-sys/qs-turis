@@ -23,7 +23,8 @@ export function BaixaModal({ parcela, baixaEditar, onFechar, onFeito }: {
   parcela: ParcelaV; baixaEditar?: Baixa | null; onFechar: () => void; onFeito: (msg: string) => void;
 }) {
   const ehPagar = parcela.tipo === "pagar";
-  const [data, setData] = useState(baixaEditar?.data ?? parcela.vencimento);
+  // 12/12: conta vencida → data do pagamento vem com HOJE (antes vinha com o vencimento).
+  const [data, setData] = useState(baixaEditar?.data ?? (parcela.vencimento < hoje() ? hoje() : parcela.vencimento));
   const [forma, setForma] = useState(baixaEditar?.forma_pagamento ?? parcela.forma_pagamento ?? "");
   const [conta, setConta] = useState<string | null>(baixaEditar?.conta_id ?? parcela.conta_id);
   const [valor, setValor] = useState(brl(baixaEditar?.valor ?? parcela.saldo));
@@ -42,6 +43,7 @@ export function BaixaModal({ parcela, baixaEditar, onFechar, onFeito }: {
     if (!conta) return setErro("Escolha a conta.");
     if (v <= 0) return setErro(`Informe o valor ${ehPagar ? "pago" : "recebido"}.`);
     if (v > limite) return setErro(`O valor não pode passar do saldo em aberto (R$ ${brl(limite)}).`);
+    if (lerValor(desc) > v + lerValor(juros) + lerValor(multa)) return setErro("O desconto não pode ser maior que o valor pago + juros + multa.");
     setSalvando(true); setErro(null);
     try {
       const dados = { parcela_id: parcela.id, data, valor: v, juros: lerValor(juros), multa: lerValor(multa), desconto: lerValor(desc), conta_id: conta, forma_pagamento: forma || null, observacao: obs || null };

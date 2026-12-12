@@ -86,10 +86,10 @@ export async function todos<T>(montar: (de: number, ate: number) => PromiseLike<
 export interface Cadastros { contas: Conta[]; categorias: Categoria[]; centros: CentroCusto[]; pessoas: Pessoa[] }
 export async function carregarCadastros(): Promise<Cadastros> {
   const [contas, categorias, centros, pessoas] = await Promise.all([
-    todos<Conta>((a, b) => fin.from("stfv_contas").select("*").order("ordem").order("nome").range(a, b)),
-    todos<Categoria>((a, b) => fin.from("stfv_categorias").select("*").order("ordem").range(a, b)),
-    todos<CentroCusto>((a, b) => fin.from("stfv_centros_custo").select("*").order("codigo", { nullsFirst: true }).order("nome").range(a, b)),
-    todos<Pessoa>((a, b) => fin.from("stfv_pessoas").select("*").order("nome").range(a, b)),
+    todos<Conta>((a, b) => fin.from("stfv_contas").select("*").order("ordem").order("nome").order("id").range(a, b)),
+    todos<Categoria>((a, b) => fin.from("stfv_categorias").select("*").order("ordem").order("id").range(a, b)),
+    todos<CentroCusto>((a, b) => fin.from("stfv_centros_custo").select("*").order("codigo", { nullsFirst: true }).order("nome").order("id").range(a, b)),
+    todos<Pessoa>((a, b) => fin.from("stfv_pessoas").select("*").order("nome").order("id").range(a, b)),
   ]);
   return {
     contas: contas.map((c) => ({ ...c, saldo_inicial: Number(c.saldo_inicial) })),

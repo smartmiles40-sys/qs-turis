@@ -35,8 +35,8 @@ export async function fluxoDiario(de: string, ate: string, contas: string[], hoj
   const filtro = (id: string | null) => !contas.length || (id != null && contas.includes(id));
   const [inicial, movs, abertas] = await Promise.all([
     saldoAte(somaDias(de, -1), contas),
-    todos<{ data: string; valor: number; origem: string; conta_id: string }>((a, b) => fin.from("stfv_v_movimentos").select("data, valor, origem, conta_id").gte("data", de).lte("data", ate).range(a, b)),
-    todos<ParcelaV>((a, b) => fin.from("stfv_v_parcelas").select("*").lte("vencimento", ate).in("situacao", ["aberto", "atrasado", "parcial"]).range(a, b)),
+    todos<{ data: string; valor: number; origem: string; conta_id: string }>((a, b) => fin.from("stfv_v_movimentos").select("id, data, valor, origem, conta_id").gte("data", de).lte("data", ate).order("id").order("origem").range(a, b)),
+    todos<ParcelaV>((a, b) => fin.from("stfv_v_parcelas").select("*").lte("vencimento", ate).in("situacao", ["aberto", "atrasado", "parcial"]).order("id").range(a, b)),
   ]);
   const dias: DiaFluxo[] = [];
   let saldo = inicial;
@@ -147,7 +147,7 @@ export interface Dre {
 }
 export async function dre(de: string, ate: string, centros: string[], categorias: Categoria[]): Promise<Dre> {
   const porId = Object.fromEntries(categorias.map((c) => [c.id, c]));
-  const lancs = (await todos<Lancamento>((a, b) => fin.from("stfv_lancamentos").select("*").gte("data_competencia", de).lte("data_competencia", ate).range(a, b)))
+  const lancs = (await todos<Lancamento>((a, b) => fin.from("stfv_lancamentos").select("*").gte("data_competencia", de).lte("data_competencia", ate).order("id").range(a, b)))
     .map((l) => ({ ...l, valor: Number(l.valor) }));
   const rateios = await rateiosDosLancamentos(lancs.filter((l) => l.rateio).map((l) => l.id));
   const meses: string[] = [];
@@ -191,7 +191,7 @@ export interface Item { data: string; tipo: "pagar" | "receber"; categoria: stri
 export async function itens(regime: Regime, de: string, ate: string): Promise<Item[]> {
   const out: Item[] = [];
   if (regime === "competencia") {
-    const lancs = (await todos<Lancamento>((a, b) => fin.from("stfv_lancamentos").select("*").gte("data_competencia", de).lte("data_competencia", ate).range(a, b))).map((l) => ({ ...l, valor: Number(l.valor) }));
+    const lancs = (await todos<Lancamento>((a, b) => fin.from("stfv_lancamentos").select("*").gte("data_competencia", de).lte("data_competencia", ate).order("id").range(a, b))).map((l) => ({ ...l, valor: Number(l.valor) }));
     const rat = await rateiosDosLancamentos(lancs.filter((l) => l.rateio).map((l) => l.id));
     for (const l of lancs) for (const p of dividirPorCategoria(l.valor, l.categoria_id, l.centro_custo_id, rat[l.id]))
       out.push({ data: l.data_competencia, tipo: l.tipo, categoria: p.categoria, centro: p.centro, pessoa: l.pessoa_id, valor: p.valor, aberto: 0, descricao: l.descricao, conta: null });

@@ -10,9 +10,9 @@ import { ESCOPOS, FORMAS_PAGAMENTO, ROTULO_FREQ, criarLancamento, editarLancamen
 import { Botao, Campo, CategoriaSelect, CentroSelect, ContaSelect, Entrada, Modal, PessoaPicker, Sel, msgErro, useCad } from "./comp";
 
 const PRESETS: { id: string; rotulo: string; rec: Recorrencia }[] = [
-  { id: "m12", rotulo: "Mensal: A cada 1 mês(es), 12 vez(es)", rec: { intervalo: 1, frequencia: "mes", ocorrencias: 12, dia_cobranca: 1 } },
-  { id: "m10", rotulo: "Mensal: A cada 1 mês(es), 10 vez(es)", rec: { intervalo: 1, frequencia: "mes", ocorrencias: 10, dia_cobranca: 1 } },
-  { id: "m3", rotulo: "Mensal: A cada 1 mês(es), 3 vez(es)", rec: { intervalo: 1, frequencia: "mes", ocorrencias: 3, dia_cobranca: 1 } },
+  { id: "m12", rotulo: "Mensal: A cada 1 mês(es), 12 vez(es)", rec: { intervalo: 1, frequencia: "mes", ocorrencias: 12, dia_cobranca: null } },
+  { id: "m10", rotulo: "Mensal: A cada 1 mês(es), 10 vez(es)", rec: { intervalo: 1, frequencia: "mes", ocorrencias: 10, dia_cobranca: null } },
+  { id: "m3", rotulo: "Mensal: A cada 1 mês(es), 3 vez(es)", rec: { intervalo: 1, frequencia: "mes", ocorrencias: 3, dia_cobranca: null } },
 ];
 
 interface Props {
@@ -70,7 +70,7 @@ export default function LancamentoForm({ tipo, editarId, onFechar, onSalvo }: Pr
     if (parcelas !== "avista" && Number(parcelas) >= 2) setVencimento((v) => (v === hoje() ? somaMeses(hoje(), 1) : v));
     if (parcelas === "avista") setVencimento((v) => (v === somaMeses(hoje(), 1) ? hoje() : v));
   }, [parcelas, editarId]);
-  useEffect(() => { if (!editarId && repetir) setVencimento(somaMeses(hoje(), 1, 1)); }, [repetir, editarId]);
+  useEffect(() => { if (!editarId && repetir) setVencimento(somaMeses(hoje(), 1)); }, [repetir, editarId]);
 
   // Carregar para edição
   useEffect(() => {
@@ -204,7 +204,7 @@ export default function LancamentoForm({ tipo, editarId, onFechar, onSalvo }: Pr
             </Campo>
             <Campo rotulo="Data de competência *"><Entrada type="date" value={competencia} onChange={(e) => setCompetencia(e.target.value)} /></Campo>
             <Campo rotulo="Descrição *"><Entrada value={descricao} onChange={(e) => setDescricao(e.target.value)} /></Campo>
-            <Campo rotulo="Valor *"><Entrada inputMode="decimal" value={valor} disabled={travado} onChange={(e) => setValor(e.target.value)} onBlur={() => setValor(brl(valorN))} /></Campo>
+            <Campo rotulo="Valor *"><Entrada inputMode="decimal" value={valor} disabled={travado} onFocus={(e) => e.target.select()} onChange={(e) => setValor(e.target.value)} onBlur={() => setValor(brl(valorN))} /></Campo>
           </div>
 
           <label style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 13, margin: "10px 0 4px" }}>
@@ -276,8 +276,9 @@ export default function LancamentoForm({ tipo, editarId, onFechar, onSalvo }: Pr
               )}
               {rec.frequencia === "mes" && (
                 <Campo rotulo="Cobrar sempre no">
-                  <Sel value={String(rec.dia_cobranca ?? 1)} onChange={(e) => setRec({ ...rec, dia_cobranca: Number(e.target.value) })}>
-                    {Array.from({ length: 30 }, (_, i) => <option key={i + 1} value={i + 1}>{i + 1}º dia do mês</option>)}
+                  <Sel value={rec.dia_cobranca == null ? "" : String(rec.dia_cobranca)} onChange={(e) => setRec({ ...rec, dia_cobranca: e.target.value === "" ? null : Number(e.target.value) })}>
+                    <option value="">Mesmo dia do 1º vencimento ({Number(vencimento.slice(8, 10)) || "—"})</option>
+                    {Array.from({ length: 31 }, (_, i) => <option key={i + 1} value={i + 1}>{i + 1}º dia do mês</option>)}
                     <option value={0}>Último dia do mês</option>
                   </Sel>
                 </Campo>

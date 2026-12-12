@@ -17,8 +17,9 @@ export function extenso(v: number): string {
     if (n > 0) p.push(u[n]);
     return p.join(" e ");
   };
-  const inteiro = Math.floor(v);
-  const cent = Math.round((v - inteiro) * 100);
+  const tot = Math.round(Math.abs(v) * 100); // 12/12: em centavos inteiros (4,10 − 0,10 dava "três reais e cem centavos")
+  const inteiro = Math.floor(tot / 100);
+  const cent = tot % 100;
   const partes: string[] = [];
   const mi = Math.floor(inteiro / 1e6), mil = Math.floor((inteiro % 1e6) / 1000), resto = inteiro % 1000;
   if (mi) partes.push(`${ate999(mi)} ${mi === 1 ? "milhão" : "milhões"}`);

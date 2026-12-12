@@ -517,7 +517,7 @@ export function HistoricoPage() {
     let vivo = true;
     setLinhas(null);
     todos<Historico>((a, b) => fin.from("stfv_historico").select("id, em, user_email, acao, valor, tabela")
-      .gte("em", `${periodo.de}T00:00:00-03:00`).lte("em", `${periodo.ate}T23:59:59-03:00`).order("em", { ascending: false }).range(a, b))
+      .gte("em", `${periodo.de}T00:00:00-03:00`).lte("em", `${periodo.ate}T23:59:59-03:00`).order("em", { ascending: false }).order("id").range(a, b))
       .then((r) => { if (vivo) setLinhas(r); }).catch((e) => { if (vivo) setErro(msgErro(e)); });
     return () => { vivo = false; };
   }, [periodo]);
