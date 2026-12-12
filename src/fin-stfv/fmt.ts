@@ -75,12 +75,25 @@ export function rotuloPeriodo(p: Periodo): string {
   return `${dataBR(p.de)} a ${dataBR(p.ate)}`;
 }
 
-/** Lê "1.234,56" / "1234.56" / "1234,5" como número. */
+/**
+ * Lê valor digitado no jeito brasileiro (12/12/2026: "1.500" era lido como 1,50).
+ *  - com vírgula: ponto é milhar e vírgula é decimal  → "1.234,56" = 1234,56
+ *  - sem vírgula e cada grupo após o ponto com 3 dígitos → ponto é milhar → "1.500" = 1500, "1.234.567" = 1234567
+ *  - sem vírgula e outro formato ("12.5", "1234.56", vindo do Excel) → ponto é decimal
+ */
 export function lerValor(s: string): number {
-  const t = s.replace(/[^\d,.-]/g, "");
-  if (!t) return 0;
-  const n = t.includes(",") ? t.replace(/\./g, "").replace(",", ".") : t;
-  return Math.round((Number(n) || 0) * 100) / 100;
+  const bruto = String(s ?? "").trim();
+  const t = bruto.replace(/[^\d,.-]/g, "");
+  if (!t || t === "-") return 0;
+  const neg = t.includes("-") || /^\(.*\)$/.test(bruto);
+  const d = t.replace(/-/g, "");
+  let n: string;
+  if (d.includes(",") && d.includes(".")) { const dec = d.lastIndexOf(",") > d.lastIndexOf(".") ? "," : "."; n = d.split(dec === "," ? "." : ",").join("").replace(dec, "."); }
+  else if (d.includes(",")) n = d.replace(/,(?=[^,]*,)/g, "").replace(",", ".");
+  else if (/^\d{1,3}(\.\d{3})+$/.test(d)) n = d.replace(/\./g, "");
+  else { const partes = d.split("."); n = partes.length > 2 ? partes.slice(0, -1).join("") + "." + partes.at(-1) : d; }
+  const v = Math.round((Number(n) || 0) * 100) / 100;
+  return neg ? -v : v;
 }
 export const r2 = (n: number) => Math.round(n * 100) / 100;
 
