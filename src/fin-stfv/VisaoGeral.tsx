@@ -13,6 +13,7 @@ import { useEffect, useMemo, useState, type ReactNode } from "react";
 import type { ParcelaV } from "./db";
 import { brl, dataBR, deYmd, hoje, moverPeriodo, periodoDoMes, rotuloPeriodo, somaDias, somaMeses, type Periodo } from "./fmt";
 import { parcelasPorVencimento, saldos } from "./api";
+import { abertasAte, resumoCaixaMensal } from "./relatorios";
 import { fluxoDiario, itens, mesesEntre, type DiaFluxo, type Item } from "./relatorios";
 import { BaixaModal } from "./Janelas";
 import { BarrasH, BarrasMes, GRAF_CSS, GraficoLinha, Progresso, Sparkline, curto } from "./graficos";
@@ -55,7 +56,7 @@ export default function VisaoGeral() {
   const [rodada, setRodada] = useState(0);
   const [sal, setSal] = useState<Record<string, number> | null>(null);
   const [fluxo, setFluxo] = useState<DiaFluxo[] | null>(null);
-  const [caixa12, setCaixa12] = useState<Item[] | null>(null);
+  const [caixa12, setCaixa12] = useState<{ mes: string; tipo: "pagar" | "receber"; total: number }[] | null>(null);
   const [parcMes, setParcMes] = useState<ParcelaV[] | null>(null);
   const [compMes, setCompMes] = useState<Item[] | null>(null);
   const [abertas, setAbertas] = useState<ParcelaV[] | null>(null);
@@ -65,8 +66,9 @@ export default function VisaoGeral() {
   // Fixos (não dependem do mês escolhido)
   useEffect(() => {
     const de12 = `${somaMeses(h, -11).slice(0, 7)}-01`;
-    Promise.all([saldos(), fluxoDiario(somaDias(h, -30), somaDias(h, 30), [], h), itens("caixa", de12, periodoDoMes(h).ate), parcelasPorVencimento(null, somaDias(h, -1100), somaDias(h, 7))])
-      .then(([s, f, c, a]) => { setSal(s); setFluxo(f.dias); setCaixa12(c); setAbertas(a.filter((p) => p.saldo > 0 && p.situacao !== "desconsiderado")); })
+    // 12/12: totais por mês e só as parcelas em aberto vêm prontos do banco (antes ~50 s baixando ~26 mil linhas).
+    Promise.all([saldos(), fluxoDiario(somaDias(h, -30), somaDias(h, 30), [], h), resumoCaixaMensal(de12, periodoDoMes(h).ate), abertasAte(somaDias(h, 7))])
+      .then(([s, f, c, a]) => { setSal(s); setFluxo(f.dias); setCaixa12(c); setAbertas(a); })
       .catch((e) => setErro(msgErro(e)));
   }, [h, rodada]);
   // Do mês escolhido
@@ -81,8 +83,8 @@ export default function VisaoGeral() {
   const meses12 = useMemo(() => {
     if (!caixa12) return [];
     return mesesEntre(`${somaMeses(h, -11).slice(0, 7)}-01`, h).map((m) => {
-      const doMes = caixa12.filter((i) => i.data.startsWith(m));
-      return { m, rot: MES[Number(m.slice(5, 7)) - 1], rec: doMes.filter((i) => i.tipo === "receber").reduce((s, i) => s + i.valor, 0), desp: doMes.filter((i) => i.tipo === "pagar").reduce((s, i) => s + i.valor, 0) };
+      const doMes = caixa12.filter((i) => i.mes === m);
+      return { m, rot: MES[Number(m.slice(5, 7)) - 1], rec: doMes.filter((i) => i.tipo === "receber").reduce((s, i) => s + i.total, 0), desp: doMes.filter((i) => i.tipo === "pagar").reduce((s, i) => s + i.total, 0) };
     });
   }, [caixa12, h]);
 

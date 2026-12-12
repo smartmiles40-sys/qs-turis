@@ -6,8 +6,8 @@
 import { Fragment, useEffect, useMemo, useState } from "react";
 import type { ParcelaV } from "./db";
 import { brl, dataBR, deYmd, hoje, periodoDoMes, semAcento, somaDias, type Periodo } from "./fmt";
-import { parcelasPorVencimento } from "./api";
-import { fluxoDiario, fluxoMensal, type DiaFluxo, type FluxoMensal } from "./relatorios";
+// (parcelasPorVencimento saiu: inadimplentes vêm de abertasAte)
+import { abertasAte, fluxoDiario, fluxoMensal, type DiaFluxo, type FluxoMensal } from "./relatorios";
 import { Botao, Multi, PeriodoFiltro, msgErro, useAviso, useCad, useIndices } from "./comp";
 import { BaixaModal, DetalheModal } from "./Janelas";
 import { baixarCsv } from "./csv";
@@ -201,8 +201,8 @@ export function InadimplentesPage() {
   const [detalhe, setDetalhe] = useState<string | null>(null);
   useEffect(() => {
     let vivo = true;
-    parcelasPorVencimento("receber", "1900-01-01", somaDias(hoje(), -1))
-      .then((r) => { if (vivo) setPs(r.filter((p) => p.saldo > 0 && p.situacao !== "desconsiderado")); }).catch((e) => { if (vivo) setErro(msgErro(e)); });
+    abertasAte(somaDias(hoje(), -1)) // 12/12: só as em aberto, direto do banco
+      .then((r) => { if (vivo) setPs(r.filter((p) => p.tipo === "receber")); }).catch((e) => { if (vivo) setErro(msgErro(e)); });
     return () => { vivo = false; };
   }, [rodada]);
   const grupos = useMemo(() => {
