@@ -15,11 +15,15 @@ import {
   AJUDA_FORMA, FORMAS_LINHA, ROTULO_FORMA, brl, conferirPagamento, formaLegada, linhaVazia, problemaDaLinha,
   type FormaNova, type LinhaPagamento,
 } from "./vendaFinal";
+import { lerValor } from "./vendaRegras";
+import GerarPixVenda, { type ContextoPix } from "./GerarPixVenda";
 
-export default function PagamentoLinhas({ linhas, total, onLinhas }: {
+export default function PagamentoLinhas({ linhas, total, onLinhas, pix }: {
   linhas: LinhaPagamento[];
   total: number;
   onLinhas: (l: LinhaPagamento[]) => void;
+  /** 13/12: com isto, toda linha de Pix ganha o "Gerar Pix" (QR + copia e cola, Conta Simples). */
+  pix?: ContextoPix;
 }) {
   const lista = linhas.length ? linhas : [linhaVazia()];
   const c = conferirPagamento(lista, total);
@@ -81,6 +85,12 @@ export default function PagamentoLinhas({ linhas, total, onLinhas }: {
                   onChange={(e) => mudar(l.chave, { obs: e.target.value })} />
               </div>
             </div>
+            {pix && (l.forma === "pix" || l.forma === "pix_entrada") && (
+              <div className="mt-2">
+                <GerarPixVenda valor={lerValor(l.valor) ?? 0} contexto={pix} descricao={`Pagamento ${n + 1}`}
+                  onRecebido={(dia) => { if (!l.data) mudar(l.chave, { data: dia }); }} />
+              </div>
+            )}
             {prob && <p className="text-[12px] mt-1.5" style={{ color: "var(--err-ink)" }}>{prob}</p>}
           </div>
         );

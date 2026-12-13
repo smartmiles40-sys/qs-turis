@@ -89,6 +89,7 @@ import { carregarRegras } from "@/lib/emissaoRegras";
 import { avisosDoAereo, dadosParaBanco, lerTrechos, precisaDeTrechos, problemasDoAereo } from "./iata";
 import ExtratoAnalise from "./ExtratoAnalise";
 import PagamentoLinhas from "./PagamentoLinhas";
+import GerarPixVenda, { type ContextoPix } from "./GerarPixVenda";
 import BlocosDaVenda from "./BlocosDaVenda";
 import { STATUS_ANALISE, abrirPedidoSem0230, analisarRascunho, analisarVendaGravada, type Analise } from "./analise";
 import { anexarPropostas, desfazerAnexos, listarPropostasDaVenda, vincularPropostas, type PropostaAnexada } from "./propostaAnexo";
@@ -1143,6 +1144,13 @@ A regra é subir a venda com a maior parte já emitida. Consolidar mesmo assim? 
                 </Campo>
   );
   const guiada = modo === "entrada" || modo === "consolidar";
+  /** 13/12: o "Gerar Pix" (Conta Simples) liga o Pix a este Card/venda e a quem está nela. Igual para os 3 setores. */
+  const contextoPix: ContextoPix = {
+    ref: ehCloser ? negocio!.id : vendaIdProp ?? cliente?.id ?? viagemId ?? vendaId ?? null,
+    setor: origem,
+    cliente: pessoa.nome.trim(),
+    pessoas: [pessoa.nome, ...todosAcompanhantes().map((v) => v.nome)].map((x) => x.trim()).filter(Boolean),
+  };
   const titulo = `${modo === "entrada" ? "Pix de entrada" : modo === "consolidar" ? "Consolidar a venda" : "Subir venda"}${pessoa.nome ? ` — ${pessoa.nome}` : ""}`;
   return (
     <Modal aberto={aberto} titulo={titulo} onFechar={onFechar} largura={880}
@@ -1293,6 +1301,8 @@ A regra é subir a venda com a maior parte já emitida. Consolidar mesmo assim? 
                     <Entrada type="date" value={linhaEntrada?.data ?? ""} onChange={(e) => mudarEntrada({ data: e.target.value })} />
                   </Campo>
                 </div>
+                <GerarPixVenda valor={valorEntrada} contexto={contextoPix} descricao="Pix de entrada"
+                  onRecebido={(dia) => { if (!linhaEntrada?.data) mudarEntrada({ data: dia }); }} />
                 {total > 0 && valorEntrada > 0 && valorEntrada <= total && (
                   <p className="text-[12.5px]" style={{ color: "var(--ink3)" }}>Falta receber {brl(total - valorEntrada)} — isso você combina na etapa 3 (Consolidar).</p>
                 )}
@@ -1333,7 +1343,7 @@ A regra é subir a venda com a maior parte já emitida. Consolidar mesmo assim? 
                   <b>No contrato está:</b> {doContrato.forma_pagamento}
                 </p>
               )}
-              <PagamentoLinhas linhas={linhas} total={total} onLinhas={setLinhas} />
+              <PagamentoLinhas linhas={linhas} total={total} onLinhas={setLinhas} pix={contextoPix} />
             </section>
             <section className="rel-card p-4 space-y-3">
               <TituloGuia n="C">Antes de consolidar</TituloGuia>
@@ -1521,7 +1531,7 @@ A regra é subir a venda com a maior parte já emitida. Consolidar mesmo assim? 
                   <b>No contrato está:</b> {doContrato.forma_pagamento}
                 </p>
               )}
-              <PagamentoLinhas linhas={linhas} total={total} onLinhas={setLinhas} />
+              <PagamentoLinhas linhas={linhas} total={total} onLinhas={setLinhas} pix={contextoPix} />
               <Campo rotulo="Observação para o Financeiro" dica="Ex.: boleto todo dia 10, parte no cartão da mãe, Pix do sinal já caiu.">
                 <textarea className="rel-input" rows={2} value={obsFin} onChange={(e) => setObsFin(e.target.value)} />
               </Campo>
