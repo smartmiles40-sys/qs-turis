@@ -23,6 +23,7 @@ import ContasPage from "./ContasPage";
 import ExtratoPage from "./ExtratoPage";
 import CompetenciaPage from "./CompetenciaPage";
 import ConciliacaoPage from "./ConciliacaoPage";
+import PixPage from "./PixPage";
 import { FluxoCaixaPage, InadimplentesPage } from "./RelatoriosPages";
 import { ANALISES, AnalisePage, DrePage, RELATORIOS, RelatoriosHub } from "./AnalisesPages";
 import { CategoriasPage, CentrosCustoPage, ContasFinanceirasPage, HistoricoPage, PessoasPage } from "./CadastrosPages";
@@ -38,6 +39,7 @@ const TELAS: Record<string, { titulo: string; sub: string }> = {
   relatorios: { titulo: "Relatórios", sub: "DRE, fluxo de caixa, visão de caixa e análises financeiras." },
   ...Object.fromEntries(RELATORIOS.flatMap((g) => g.itens).filter((i) => i.id.startsWith("dre-") || i.id.startsWith("rel-")).map((i) => [i.id, { titulo: i.nome, sub: "" }])),
   inadimplentes: { titulo: "Inadimplentes", sub: "Contas a receber vencidas e não recebidas, por cliente." },
+  pix: { titulo: "Pix (teste)", sub: "Pix com identificação direto na Conta Simples, sem taxa." },
   conciliacao: { titulo: "Conciliação bancária", sub: "Importe o extrato .OFX e concilie com os lançamentos." },
   contas: { titulo: "Contas financeiras", sub: "Bancos, aplicações e cartões, com saldo." },
   categorias: { titulo: "Categorias financeiras", sub: "Plano de contas." },
@@ -79,7 +81,7 @@ export default function FinStfvApp() {
   const groups = [
     { items: [item("inicio", "Visão geral", Icon.inicio)] },
     { label: "Financeiro", items: [item("pagar", "Contas a pagar", Icon.pagamento), item("receber", "Contas a receber", Icon.dinheiro),
-      item("extrato", "Extrato de movimentações", Icon.doc), item("competencia", "Visão de competência", Icon.grafico), item("inadimplentes", "Inadimplentes", Icon.alerta), item("conciliacao", "Conciliação bancária", Icon.check)] },
+      item("extrato", "Extrato de movimentações", Icon.doc), item("competencia", "Visão de competência", Icon.grafico), item("inadimplentes", "Inadimplentes", Icon.alerta), item("conciliacao", "Conciliação bancária", Icon.check), item("pix", "Pix (teste)", Icon.dinheiro)] },
     { label: "Relatórios", items: [item("relatorios", "Relatórios", Icon.doc), item("fluxo", "Fluxo de caixa", Icon.kpi), item("dre", "DRE Gerencial", Icon.grafico)] },
     { label: "Cadastros", items: [item("contas", "Contas financeiras", Icon.carteira), item("categorias", "Categorias financeiras", Icon.funil),
       item("centros", "Centros de custo", Icon.mapa), item("clientes", "Clientes", Icon.cliente), item("fornecedores", "Fornecedores", Icon.fornecedor)] },
@@ -119,6 +121,7 @@ export default function FinStfvApp() {
               {ANALISES[tela] && <AnalisePage key={tela} id={tela} />}
               {tela === "inadimplentes" && <InadimplentesPage />}
               {tela === "conciliacao" && <ConciliacaoPage />}
+              {tela === "pix" && <PixPage />}
               {tela === "contas" && <ContasFinanceirasPage />}
               {tela === "categorias" && <CategoriasPage />}
               {tela === "centros" && <CentrosCustoPage />}

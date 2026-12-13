@@ -25,6 +25,7 @@ export const VISAO_GERAL: { setor: string; titulo: string; texto: string }[] = [
 ];
 
 export const MUDANCAS: Mudanca[] = [
+  { data: "13/12/2026", setor: "financeiro", texto: "Financeiro - STFV: aba Pix (teste) — gera Pix com valor e identificação direto na chave da Conta Simples (sem taxa) e confere sozinho no extrato da Conta Simples se caiu. Teste antes de levar o botão para o closer." },
   { data: "12/12/2026", setor: "financeiro", texto: "Financeiro - STFV, correções da revisão: editar lançamento não recria mais as parcelas (mantém ajustes), série \"Todos\" não mexe em ocorrências pagas, recorrência começa no vencimento digitado (dia 31 vira último dia), conciliação não baixa duas vezes a mesma conta e desfazer apaga o lançamento criado, importação barra datas inválidas e desfaz lote com erro, pagamento vem com a data de hoje se vencido, banco recusa pagamento acima da parcela." },
   { data: "11/12/2026", setor: "relacionamento", texto: "Viagens › Painel mostra só pacote mesmo (serviço = Pacote): saem as expedições e o aéreo/hotel/seguro avulso — mapa, cards e quadro de partidas contam só os pacotes." },
   { data: "11/12/2026", setor: "operacoes", texto: "Pacotes ganham a visão Kanban (padrão, no Ops e no Rel): cada pacote na etapa da Esteira em que está (Bastão → Revisão → D-30 → D-7 → D-3 → Check-in → Em viagem → Retorno), no mesmo visual das Expedições, com atrasadas em vermelho, etapas feitas e tarefas atrasadas; Operações passa a ler as etapas (0525)." },
