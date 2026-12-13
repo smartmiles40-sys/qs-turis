@@ -14,6 +14,8 @@ import { supabase } from "@/lib/supabase";
 import { Botao, Entrada } from "@/rel/ui";
 import { NOME_ETAPA, brl, dataBr, dataHoraBr, type Etapa, type EventoNegocio, type Negocio } from "./lib";
 import { passosDaVenda, type Passo } from "@/venda/passosDaVenda";
+import { PixDaEntrada } from "@/venda/GerarPixVenda";
+import type { ContextoPix } from "@/venda/GerarPixVenda";
 
 // ── Dados extras do perfil (lead + reunião + 1ª mensagem) ────────────────────
 export interface ExtrasPerfil {
@@ -129,7 +131,7 @@ function Bolinha({ n, feito, atual }: { n: ReactNode; feito: boolean; atual?: bo
   );
 }
 
-export function PassoAPasso({ passos }: { passos: Passo[] }) {
+export function PassoAPasso({ passos, pix }: { passos: Passo[]; /** 13/12: "Gerar Pix" direto no passo 1. */ pix?: ContextoPix }) {
   const feitos = passos.filter((p) => p.feito).length;
   const atual = passos.findIndex((p) => !p.feito);
   return (
@@ -159,6 +161,7 @@ export function PassoAPasso({ passos }: { passos: Passo[] }) {
               : p.tom === "aviso" ? { background: "var(--warn-bg)", color: "var(--warn-ink)" }
               : { background: "var(--card2)", color: "var(--ink2)" }}>{p.estado}</span>
           {p.botao && <Botao variante={p.botao.primario && i === atual ? "primario" : "secundario"} onClick={p.botao.onClick}>{p.botao.rotulo}</Botao>}
+          {i === 0 && !p.feito && pix && <PixDaEntrada contexto={pix} />}
         </div>
       ))}
     </section>

@@ -1294,15 +1294,15 @@ A regra é subir a venda com a maior parte já emitida. Consolidar mesmo assim? 
               <section className="rel-card p-4 space-y-3" style={{ borderColor: entradaLancada ? "var(--ok)" : "var(--rel)" }}>
                 <TituloGuia n="C">Pix de entrada</TituloGuia>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <Campo rotulo="Quanto caiu? *">
+                  <Campo rotulo="Valor da entrada *">
                     <Entrada inputMode="decimal" placeholder="R$ 0,00" value={linhaEntrada?.valor ?? ""} onChange={(e) => mudarEntrada({ valor: e.target.value })} />
                   </Campo>
-                  <Campo rotulo="Em que dia? *">
+                  <Campo rotulo="Dia que caiu * (o Pix preenche sozinho)">
                     <Entrada type="date" value={linhaEntrada?.data ?? ""} onChange={(e) => mudarEntrada({ data: e.target.value })} />
                   </Campo>
                 </div>
                 <GerarPixVenda valor={valorEntrada} contexto={contextoPix} descricao="Pix de entrada"
-                  onRecebido={(dia) => { if (!linhaEntrada?.data) mudarEntrada({ data: dia }); }} />
+                  onRecebido={(dia, v) => mudarEntrada({ ...(linhaEntrada?.data ? {} : { data: dia }), ...(valorEntrada > 0 ? {} : { valor: String(v).replace(".", ",") }) })} />
                 {total > 0 && valorEntrada > 0 && valorEntrada <= total && (
                   <p className="text-[12.5px]" style={{ color: "var(--ink3)" }}>Falta receber {brl(total - valorEntrada)} — isso você combina na etapa 3 (Consolidar).</p>
                 )}
