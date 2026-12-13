@@ -103,12 +103,12 @@ export const CLOSER: SetorFluxo = {
       nome: "Subir venda (3 passos)",
       etapas: [
         {
-          id: "clo-pix", titulo: "1. Pix de entrada", quem: "Closer", tela: "cartão › Como subir a venda › Lançar o Pix",
-          oque: "O closer informa o que vendeu e o valor/data do Pix. Na expedição, lançar o Pix já reserva a vaga. A venda passa a contar no Dashboard e o Bitrix vai pra \"Em Emissão / Pix Expedição\".",
-          regras: ["Pix \"lançado\", não \"recebido\": ninguém confere se o dinheiro entrou.", "Faltou algo pra reservar: salva e avisa \"vaga ainda NÃO reservada\".", "Bitrix: comentário \"⚡ VAGA RESERVADA\"."],
+          id: "clo-pix", titulo: "1. Receber o 1º pagamento", quem: "Closer", tela: "Card › Como subir a venda › Pagamentos › + Gerar Pix",
+          oque: "13/12: o closer digita o valor e gera o Pix no próprio Card (QR + copia e cola, Conta Simples, sem taxa). Quando cai, o Card marca sozinho (pago, quando, quem pagou) e soma Pago/Falta. Depois, \"Registrar na venda\": o que vendeu (expedição: a turma) — valor e data já vêm preenchidos. Na expedição isso reserva a vaga; a venda passa a contar no Dashboard e o Bitrix vai pra \"Em Emissão / Pix Expedição\".",
+          regras: ["Pix gerado no QS é conferido no extrato da Conta Simples (valor + horário; empate → nome de quem pagou × quem está na venda). Sem certeza: a Milena confere no Financeiro.", "A chave Pix da empresa nunca aparece na tela.", "Pagou fora do QS: \"Lançar à mão\" (aí ninguém confere se entrou).", "Todos os Pix que caíram entram sozinhos nas linhas de pagamento da venda, sem repetir.", "Ainda não: reservar a vaga sozinho com o Card fechado (precisa de função nova no banco do QS) e cartão Pagar.me/Asaas.", "Faltou algo pra reservar: salva e avisa \"vaga ainda NÃO reservada\".", "Bitrix: comentário \"⚡ VAGA RESERVADA\"."],
           proximos: [{ id: "clo-reserva", quando: "expedição" }, { id: "clo-contrato" }, { id: "clo-pix-nao-caiu", quando: "dinheiro não entrou" }],
-          status: "nao-testado", obs: "No ar desde 04/12; nenhuma venda consolidada de verdade ainda.",
-          arquivos: ["src/venda/SubirVenda.tsx", "src/venda/passosDaVenda.ts"],
+          status: "nao-testado", obs: "Pagamentos no Card (Pix) no ar desde 13/12; falta testar com Pix real pelo Card.",
+          arquivos: ["src/venda/SubirVenda.tsx", "src/venda/passosDaVenda.ts", "src/venda/GerarPixVenda.tsx", "src/venda/juntarPix.ts"],
         },
         {
           id: "clo-reserva", titulo: "Reserva: expedição × pacote", quem: "Sistema", tela: "automático (Ops › Vendas novas)",

@@ -16,14 +16,14 @@ const resumo = (s: Partial<SituacaoDaVenda>) => passosDaVenda(sit(s), acoes).map
 
 test("venda nova: os 3 passos pendentes, o passo 1 em destaque", () => {
   const p = passosDaVenda(sit({ vendaEstado: null }), acoes);
-  assert.deepEqual(p.map((x) => x.titulo), ["Receber o Pix de entrada", "Enviar o contrato", "Consolidar a venda"]);
-  assert.deepEqual(resumo({ vendaEstado: null }), ["· Pendente *", "· Não enviado *", "· Pendente *"]);
-  assert.equal(p[0].botao?.rotulo, "Lançar o Pix de entrada");
+  assert.deepEqual(p.map((x) => x.titulo), ["Receber o 1º pagamento", "Enviar o contrato", "Consolidar a venda"]);
+  assert.deepEqual(resumo({ vendaEstado: null }), ["· Pendente", "· Não enviado *", "· Pendente *"]);
+  assert.equal(p[0].botao?.rotulo, "Pagou fora do QS? Lançar à mão");
 });
 
 test("Pix lançado (expedição reserva a vaga) → passo 1 feito", () => {
   assert.deepEqual(resumo({ vendaEstado: "reservada" }), ["✓ Vaga reservada", "· Não enviado *", "· Pendente *"]);
-  assert.deepEqual(resumo({ temEntrada: true }), ["✓ Entrada lançada", "· Não enviado *", "· Pendente *"]);
+  assert.deepEqual(resumo({ temEntrada: true }), ["✓ Pagamento registrado", "· Não enviado *", "· Pendente *"]);
   assert.equal(passosDaVenda(sit({ temEntrada: true }), acoes)[0].botao?.rotulo, "Corrigir");
 });
 
@@ -56,8 +56,8 @@ test("os botões chamam a ação certa", () => {
 test("o cartão do closer dá o MESMO resultado de antes (passosDoFechamento traduz o cartão)", () => {
   // Mesma tabela que o cartão usava: (consolidada_em, pre_venda_em, status_contrato, estado da venda, temEntrada).
   const casos: [Partial<SituacaoDaVenda>, string[]][] = [
-    [{ vendaEstado: null }, ["· Pendente *", "· Não enviado *", "· Pendente *"]],
-    [{ preVenda: true, statusContrato: "enviado" }, ["✓ Entrada lançada", "✓ Enviado", "· Pendente *"]],
+    [{ vendaEstado: null }, ["· Pendente", "· Não enviado *", "· Pendente *"]],
+    [{ preVenda: true, statusContrato: "enviado" }, ["✓ Pagamento registrado", "✓ Enviado", "· Pendente *"]],
     [{ consolidada: true, statusContrato: "assinado" }, ["✓ Feito", "✓ Assinado", "✓ Consolidada"]],
   ];
   for (const [s, esperado] of casos) assert.deepEqual(resumo(s), esperado);
@@ -105,4 +105,9 @@ test("venda cancelada não tem passo a passo; área do cancelamento de quem sobe
   assert.equal(areaDoCancelamento("ops"), "operacional");
   assert.equal(areaDoCancelamento("rel"), "relacionamento");
   assert.equal(areaDoCancelamento("closer"), "closer");
+});
+
+test("13/12: Pix do QS caiu e a venda ainda não registrou → passo 1 pede 'Registrar na venda'", () => {
+  const p = passosDaVenda(sit({ pagoNoQs: 1500 }), acoes)[0];
+  assert.equal(p.feito, false); assert.equal(p.estado, "Pagamento caiu"); assert.equal(p.botao?.rotulo, "Registrar na venda"); assert.equal(p.botao?.primario, true);
 });

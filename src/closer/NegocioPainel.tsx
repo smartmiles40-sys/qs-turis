@@ -41,6 +41,7 @@ import AvisoBitrix from "./AvisoBitrix";
 import InfoDaVenda from "./InfoDaVenda";
 // 28/10 (0214): a venda do closer usa a tela única de venda (src/venda/SubirVenda.tsx).
 import SubirVenda from "@/venda/SubirVenda";
+import { usePixDoRef } from "@/venda/GerarPixVenda";
 import { ListaPropostasAnexadas } from "@/venda/PropostasAnexadas";
 import FamiliaDaVenda from "@/venda/FamiliaDaVenda";
 import { consolidarVenda, temPixDeEntrada, vendaAtivaDoCartao } from "@/venda/api";
@@ -169,6 +170,8 @@ export default function NegocioPainel({ id, onVoltar, links }: { id: string; onV
     finally { setOcupado(false); }
   }
 
+  // 13/12: pagamentos gerados no Card (Pix Conta Simples) — marcam sozinhos quando caem.
+  const pixCard = usePixDoRef(n?.id ?? null);
   if (erro) return <div className="space-y-3"><Botao onClick={onVoltar}>← Voltar ao pipeline</Botao><Aviso tom="erro">{erro}</Aviso></div>;
   if (!n) return <p className="text-sm" style={{ color: "var(--ink3)" }}>Carregando…</p>;
   const nome = nomeDoLead(n.lead);
@@ -259,8 +262,9 @@ export default function NegocioPainel({ id, onVoltar, links }: { id: string; onV
   const irPara = (alvo: string) => document.getElementById(alvo)?.scrollIntoView({ behavior: "smooth", block: "start" });
   const mostraPagamento = !!(vendaRegistrada || (!encerrado && itensVenda.length > 0) || n.status_pagamento || n.status_contrato);
   function abrirVenda(e?: "entrada" | "consolidar") { setEtapaVenda(e); setRegistrarAberto(true); }
+  const totalDoCard = Number(n.valor_previsto ?? 0) || 0;
   const passos = passosDoFechamento({
-    n, vendaEstado: vendaAtiva?.estado ?? null, temEntrada,
+    n, vendaEstado: vendaAtiva?.estado ?? null, temEntrada, pagoNoQs: pixCard.pago,
     abrirEntrada: () => abrirVenda("entrada"), abrirConsolidar: () => abrirVenda("consolidar"), irPara,
   });
   const propostaEnviadaEm = extras?.proposta_anexada_em
@@ -332,7 +336,7 @@ export default function NegocioPainel({ id, onVoltar, links }: { id: string; onV
       {aba === "fechamento" && (
       <div className="grid grid-cols-1 lg:grid-cols-[1fr_380px] gap-5 items-start">
         <div className="space-y-5 min-w-0">
-          {!encerrado && <PassoAPasso passos={passos} pix={{ ref: n.id, setor: "closer", cliente: nome, pessoas: [nome] }} />}
+          {!encerrado && <PassoAPasso passos={passos} pagamentos={{ contexto: { ref: n.id, setor: "closer", cliente: nome, pessoas: [nome] }, total: totalDoCard, pix: pixCard }} />}
 
           {/* Contrato à parte da venda (29/10): sempre no cartão, antes ou depois de consolidar; sem ZapSign, modo manual. */}
           {(!encerrado || n.status_contrato) && (

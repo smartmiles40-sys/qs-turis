@@ -171,24 +171,134 @@ export default function GerarPixVenda({ valor, contexto, descricao, onRecebido }
   );
 }
 
-/**
- * 13/12: atalho no passo 1 do "Como subir a venda" (Card do closer e painel da venda de Rel/Ops):
- * o closer digita o valor da entrada e gera o Pix ali mesmo, na reunião. Quando abrir o
- * "Lançar o Pix de entrada", o mesmo Pix já vem (valor e data preenchidos quando cair).
- */
-export function PixDaEntrada({ contexto }: { contexto: ContextoPix }) {
-  const [valor, setValor] = useState("");
-  const [caiu, setCaiu] = useState(false);
+/** Todos os Pix gerados no QS para este Card/venda (mais novo primeiro). */
+export async function pixDoRef(ref: string): Promise<PixQs[]> {
+  const r = await chamar({ acao: "status", ref });
+  return Array.isArray(r.pix) ? r.pix : [];
+}
+
+/** Os Pix do Card/venda, conferindo a cada 30 s enquanto algum aguarda pagamento. */
+export function usePixDoRef(ref: string | null) {
+  const [lista, setLista] = useState<PixQs[]>([]);
+  const [carregou, setCarregou] = useState(false);
+  const recarregar = useCallback(async () => {
+    if (!ref) return;
+    const l = await pixDoRef(ref);
+    setLista(l); setCarregou(true);
+  }, [ref]);
+  useEffect(() => { setLista([]); setCarregou(false); void recarregar(); }, [recarregar]);
+  const aguardando = lista.some((p) => p.status === "pendente" || p.status === "conferir");
+  useEffect(() => {
+    if (!aguardando) return;
+    const t = setInterval(() => void recarregar(), 30_000);
+    return () => clearInterval(t);
+  }, [aguardando, recarregar]);
+  const pago = Math.round(lista.filter((p) => p.status === "recebido").reduce((s, p) => s + Number(p.valor), 0) * 100) / 100;
+  return { lista, pago, carregou, recarregar, setLista };
+}
+export type PixDoRef = ReturnType<typeof usePixDoRef>;
+
+function QrDoPix({ pix }: { pix: PixQs }) {
+  const [copiado, setCopiado] = useState(false);
+  const qr = useMemo(() => svgDoQr(pix.copia_e_cola), [pix.copia_e_cola]);
+  async function copiar() {
+    try { await navigator.clipboard.writeText(pix.copia_e_cola); setCopiado(true); setTimeout(() => setCopiado(false), 2500); } catch { /* sem permissão */ }
+  }
   return (
-    <div className="w-full pl-9 space-y-2">
-      <div className="flex flex-wrap items-end gap-2">
-        <label className="flex flex-col gap-1 text-[12px] font-semibold" style={{ color: "var(--ink2)" }}>
-          Valor da entrada
-          <Entrada inputMode="decimal" placeholder="R$ 0,00" value={valor} onChange={(e) => setValor(e.target.value)} style={{ width: 160 }} />
-        </label>
+    <div className="flex flex-col sm:flex-row gap-3 items-start pt-2">
+      <div className="w-36 h-36 shrink-0 rounded-lg overflow-hidden bg-white" aria-label="QR Code do Pix" dangerouslySetInnerHTML={{ __html: qr }} />
+      <div className="flex-1 min-w-0 space-y-2">
+        <Botao variante="primario" onClick={copiar}>{copiado ? "✓ Copiado" : "Copiar Pix copia e cola"}</Botao>
+        <p className="text-[12px]" style={{ color: "var(--ink3)" }}>Mande o QR ou o copia e cola para o cliente. Quando cair, marca sozinho. Vale 48 h.</p>
       </div>
-      <GerarPixVenda valor={lerValor(valor) ?? 0} contexto={contexto} descricao="Pix de entrada" onRecebido={() => setCaiu(true)} />
-      {caiu && <p className="text-[12.5px]" style={{ color: "var(--ink2)" }}>Agora clique em <b>Lançar o Pix de entrada</b>: valor e data já vêm preenchidos.</p>}
     </div>
   );
 }
+
+const SITUACAO: Record<PixQs["status"], { icone: string; texto: string; cor: string }> = {
+  recebido: { icone: "✓", texto: "pago", cor: "var(--ok)" },
+  pendente: { icone: "⏳", texto: "aguardando", cor: "var(--ink2)" },
+  conferir: { icone: "⏳", texto: "Financeiro conferindo", cor: "var(--warn-ink)" },
+  expirado: { icone: "–", texto: "expirou sem pagamento", cor: "var(--ink3)" },
+  cancelado: { icone: "–", texto: "cancelado", cor: "var(--ink3)" },
+};
+
+/**
+ * 13/12 (Everton): PAGAMENTOS do Card — todos os pagamentos num lugar só, em qualquer forma,
+ * somando sozinho. Fase 1: Pix (Conta Simples). Cartão (Pagar.me / Asaas) entra na fase 2.
+ * Fica no passo 1 do "Como subir a venda" (Card do closer e painel da venda de Rel/Ops).
+ */
+export function PagamentosDoCard({ contexto, total, pix }: { contexto: ContextoPix; total: number; pix: PixDoRef }) {
+  const [valor, setValor] = useState("");
+  const [gerando, setGerando] = useState(false);
+  const [erro, setErro] = useState<string | null>(null);
+  const [aberto, setAberto] = useState<string | null>(null);
+  const [conferindo, setConferindo] = useState(false);
+  const visiveis = pix.lista.filter((p) => p.status !== "cancelado" && !(p.status === "expirado" && pix.lista.length > 3));
+  const falta = total > 0 ? Math.max(0, Math.round((total - pix.pago) * 100) / 100) : 0;
+
+  async function gerar() {
+    setErro(null);
+    const v = lerValor(valor) ?? 0;
+    if (!(v > 0)) { setErro("Digite o valor do Pix."); return; }
+    if (!contexto.ref) { setErro("Card sem identificação."); return; }
+    setGerando(true);
+    const r = await chamar({ acao: "gerar", valor: v, ref: contexto.ref, setor: contexto.setor, cliente: contexto.cliente, pessoas: contexto.pessoas, descricao: "Pagamento" });
+    setGerando(false);
+    if (r.erro || !r.pix || Array.isArray(r.pix)) { setErro(r.erro ?? "Não deu para gerar o Pix."); return; }
+    const novo = r.pix;
+    pix.setLista((l) => [novo, ...l]); setAberto(novo.id); setValor("");
+  }
+  async function conferirAgora() { setConferindo(true); await pix.recarregar(); setConferindo(false); }
+
+  return (
+    <div className="w-full sm:pl-9 space-y-2">
+      <div className="rounded-xl" style={{ border: "1px solid var(--line)" }}>
+        <div className="flex items-center gap-2 px-3 py-2 border-b" style={{ borderColor: "var(--line)" }}>
+          <span className="text-[12px] font-semibold uppercase tracking-wider flex-1" style={{ color: "var(--ink3)" }}>Pagamentos</span>
+          {total > 0 && <span className="text-[12.5px]" style={{ color: "var(--ink2)" }}>Total da venda <b style={{ color: "var(--ink)" }}>{brl(total)}</b></span>}
+        </div>
+        {visiveis.length === 0 && (
+          <p className="px-3 py-2 text-[12.5px]" style={{ color: "var(--ink3)" }}>{pix.carregou ? "Nenhum pagamento ainda." : "Carregando…"}</p>
+        )}
+        {visiveis.map((p) => {
+          const st = SITUACAO[p.status];
+          const espera = p.status === "pendente" || p.status === "conferir";
+          return (
+            <div key={p.id} className="px-3 py-2 border-b last:border-b-0" style={{ borderColor: "var(--line)" }}>
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[13px]">
+                <span aria-hidden className="w-4 text-center font-bold" style={{ color: st.cor }}>{st.icone}</span>
+                <span className="w-12" style={{ color: "var(--ink2)" }}>Pix</span>
+                <b className="min-w-[90px]" style={{ color: "var(--ink)" }}>{brl(Number(p.valor))}</b>
+                <span className="flex-1 min-w-[160px]" style={{ color: st.cor }}>
+                  {p.status === "recebido" && p.recebido_em ? `pago ${hora(p.recebido_em)}${p.pagador_nome ? ` · ${p.pagador_nome}` : ""}` : `${st.texto} · gerado ${hora(p.criado_em)}`}
+                </span>
+                {espera && <Botao variante="fantasma" onClick={() => setAberto((a) => (a === p.id ? null : p.id))}>{aberto === p.id ? "Esconder QR" : "Ver QR"}</Botao>}
+              </div>
+              {espera && aberto === p.id && <QrDoPix pix={p} />}
+            </div>
+          );
+        })}
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-1 px-3 py-2 text-[13px] font-semibold rounded-b-xl" style={{ background: "var(--card2)" }}>
+          <span style={{ color: pix.pago > 0 ? "var(--ok)" : "var(--ink2)" }}>Pago {brl(pix.pago)}{total > 0 ? ` (${Math.round((pix.pago / total) * 100)}%)` : ""}</span>
+          {total > 0 && <span style={{ color: falta > 0 ? "var(--ink)" : "var(--ok)" }}>{falta > 0 ? `Falta ${brl(falta)}` : "✓ Tudo pago"}</span>}
+          {pix.lista.some((p) => p.status === "pendente" || p.status === "conferir") && (
+            <Botao variante="fantasma" className="ml-auto" onClick={conferirAgora} disabled={conferindo}>{conferindo ? "Conferindo…" : "Já pagou? Conferir agora"}</Botao>
+          )}
+        </div>
+      </div>
+      <div className="flex flex-wrap items-end gap-2">
+        <label className="flex flex-col gap-1 text-[12px] font-semibold" style={{ color: "var(--ink2)" }}>
+          Valor do Pix
+          <Entrada inputMode="decimal" placeholder={falta > 0 ? brl(falta) : "R$ 0,00"} value={valor} onChange={(e) => setValor(e.target.value)} style={{ width: 160 }}
+            onKeyDown={(e) => { if (e.key === "Enter") void gerar(); }} />
+        </label>
+        <Botao variante="secundario" onClick={gerar} disabled={gerando}>{gerando ? "Gerando…" : "+ Gerar Pix"}</Botao>
+        <span className="text-[12px] pb-2" style={{ color: "var(--ink3)" }}>Cartão (Pagar.me / Asaas) chega em breve.</span>
+      </div>
+      {erro && <p className="text-[12px]" style={{ color: "var(--err-ink)" }}>{erro}</p>}
+    </div>
+  );
+}
+
+export { juntarPixNasLinhas } from "./juntarPix";
