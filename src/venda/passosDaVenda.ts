@@ -60,13 +60,13 @@ export function passosDaVenda(s: SituacaoDaVenda, a: AcoesDosPassos): Passo[] {
       titulo: "Receber o 1º pagamento",
       texto: pagoQs > 0 && !entrou
         ? "O pagamento já caiu. Falta registrar na venda o que ele comprou (na expedição, a turma) — valor e data já vêm preenchidos. Na expedição, isso reserva a vaga."
-        : "Gere o Pix aqui embaixo e mande pro cliente: quando cai, marca sozinho. Na expedição, o 1º pagamento reserva a vaga no Operacional.",
+        : "Clique em GERAR PIX aqui embaixo e mande pro cliente: quando cai, marca sozinho. Na expedição, o 1º pagamento reserva a vaga no Operacional.",
       estado: subiu ? "Feito" : entrou ? (s.vendaEstado === "reservada" ? "Vaga reservada" : "Pagamento registrado") : pagoQs > 0 ? "Pagamento caiu" : "Pendente",
       feito: entrou, tom: entrou ? "ok" : pagoQs > 0 ? "aviso" : undefined,
       botao: subiu ? undefined
         : entrou ? { rotulo: "Corrigir", onClick: a.abrirEntrada }
         : pagoQs > 0 ? { rotulo: "Registrar na venda", onClick: a.abrirEntrada, primario: true }
-        : { rotulo: "Pagou fora do QS? Lançar à mão", onClick: a.abrirEntrada },
+        : undefined,   // 13/12 (Everton): pagou fora do QS → vai direto no "Lançar venda"
     },
     {
       titulo: "Enviar o contrato", texto: "Um clique manda pra todo mundo que vai. O cliente assina pelo celular.",
@@ -75,9 +75,9 @@ export function passosDaVenda(s: SituacaoDaVenda, a: AcoesDosPassos): Passo[] {
       botao: { rotulo: contratoOk || contratoFoi ? "Ver contrato" : "Enviar contrato", onClick: a.irParaContrato, primario: !(contratoOk || contratoFoi) },
     },
     {
-      titulo: "Consolidar a venda", texto: "Como paga o resto e conferir o que falta. Manda pro Relacionamento e pro Financeiro.",
+      titulo: "Lançar venda", texto: "Como paga o resto (os Pix que caíram já vêm preenchidos) e conferir o que falta. Pagou algo fora do QS? Coloque aqui. Manda pro Relacionamento e pro Financeiro.",
       estado: subiu ? "Consolidada" : "Pendente", feito: subiu, tom: subiu ? "ok" : undefined,
-      botao: { rotulo: subiu ? "Corrigir a venda" : "Consolidar a venda", onClick: a.abrirConsolidar, primario: !subiu },
+      botao: { rotulo: subiu ? "Corrigir a venda" : "Lançar venda", onClick: a.abrirConsolidar, primario: !subiu },
     },
   ];
 }
