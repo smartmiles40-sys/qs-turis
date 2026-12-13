@@ -50,18 +50,29 @@ export async function configPix(): Promise<{ chave: string; nome: string; cidade
 }
 
 export interface PixCobranca {
-  id: string; txid: string; valor: number; descricao: string | null; copia_e_cola: string; status: "pendente" | "recebido" | "cancelado";
+  id: string; txid: string; valor: number; descricao: string | null; copia_e_cola: string; status: "pendente" | "conferir" | "recebido" | "expirado" | "cancelado";
   identificado_por: string | null; recebido_em: string | null; detalhe_banco: Record<string, unknown> | null; criado_em: string;
+  cliente_nome: string | null; pagador_nome: string | null;
+  candidato: { transacao_id: string; data: string; valor: number; pagador: string | null } | null;
+}
+/** Já existe Pix aguardando pagamento com o mesmo valor? (aviso ao gerar: valor repetido pode precisar de conferência). */
+export async function pendentesMesmoValor(valor: number): Promise<number> {
+  const r = ok(await fin.from("stfv_pix_cobrancas").select("id").eq("status", "pendente").eq("valor", valor)) as { id: string }[];
+  return r.length;
+}
+export async function confirmarPix(pixId: string, transacaoId: string) {
+  const { error } = await fin.functions.invoke("pix-verificar", { body: { acao: "confirmar", pix_id: pixId, transacao_id: transacaoId } });
+  if (error) throw new Error(error.message);
 }
 export async function listarPix(): Promise<PixCobranca[]> {
   return (ok(await fin.from("stfv_pix_cobrancas").select("*").order("criado_em", { ascending: false }).limit(50)) as PixCobranca[]).map((p) => ({ ...p, valor: Number(p.valor) }));
 }
-export async function criarPix(valor: number, descricao: string): Promise<PixCobranca> {
+export async function criarPix(valor: number, descricao: string, cliente = ""): Promise<PixCobranca> {
   const cfg = await configPix();
   if (!cfg.chave) throw new Error("Chave Pix não configurada.");
   const txid = novoTxid();
   const copia = brCode({ ...cfg, valor, txid, mensagem: `${txid} ${descricao}`.trim() });
-  return ok(await fin.from("stfv_pix_cobrancas").insert({ txid, valor, descricao: descricao || null, copia_e_cola: copia }).select("*").single()) as PixCobranca;
+  return ok(await fin.from("stfv_pix_cobrancas").insert({ txid, valor, descricao: descricao || null, cliente_nome: cliente.trim() || null, copia_e_cola: copia }).select("*").single()) as PixCobranca;
 }
 export async function verificarPix(): Promise<{ verificados: number; recebidos: { txid: string; por: string }[] }> {
   const { data, error } = await fin.functions.invoke("pix-verificar", { body: {} });
