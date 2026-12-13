@@ -89,7 +89,7 @@ import { carregarRegras } from "@/lib/emissaoRegras";
 import { avisosDoAereo, dadosParaBanco, lerTrechos, precisaDeTrechos, problemasDoAereo } from "./iata";
 import ExtratoAnalise from "./ExtratoAnalise";
 import PagamentoLinhas from "./PagamentoLinhas";
-import GerarPixVenda, { type ContextoPix } from "./GerarPixVenda";
+import GerarPixVenda, { juntarPixNasLinhas, pixDoRef, type ContextoPix } from "./GerarPixVenda";
 import BlocosDaVenda from "./BlocosDaVenda";
 import { STATUS_ANALISE, abrirPedidoSem0230, analisarRascunho, analisarVendaGravada, type Analise } from "./analise";
 import { anexarPropostas, desfazerAnexos, listarPropostasDaVenda, vincularPropostas, type PropostaAnexada } from "./propostaAnexo";
@@ -228,6 +228,20 @@ export default function SubirVenda({ origem, aberto, onFechar, onSalvo, negocio,
   const chaveLocal = chaveRascunho({ origem, negocioId: ehCloser ? negocio!.id : null, clienteId: cliente?.id ?? null, viagemId, vendaId: abrirPorId ? vendaIdProp : null });
   /** O cartão do closer que acompanha no Bitrix: o do closer, ou o ligado pelo Ops/Rel. */
   const negocioBitrix = ehCloser ? negocio!.id : cartaoLigado?.id ?? null;
+  /** 13/12: a que os Pix gerados no QS ficam ligados (Card do closer; venda/ficha/viagem no Rel/Ops). */
+  const pixRef = ehCloser ? negocio!.id : vendaIdProp ?? cliente?.id ?? viagemId ?? vendaId ?? null;
+  // 13/12 (Everton: "o mais automático possível"): os Pix que já caíram entram sozinhos nas linhas de
+  // pagamento (valor + data + identificação), uma vez ao abrir. Ninguém digita de novo.
+  const pixPuxados = useRef(false);
+  useEffect(() => {
+    if (!aberto) { pixPuxados.current = false; return; }
+    if (modo === null || pixPuxados.current || !pixRef) return;
+    pixPuxados.current = true;
+    void pixDoRef(pixRef).then((lista) => {
+      const caiu = lista.filter((p) => p.status === "recebido" && p.recebido_em).reverse();   // mais antigo primeiro
+      if (caiu.length) setLinhas((atual) => juntarPixNasLinhas(atual, caiu));
+    }).catch(() => undefined);
+  }, [aberto, modo, pixRef]);
   useEffect(() => {
     if (!aberto || ehCloser || usuarios !== null) return;
     usuariosAtivos().then(setUsuarios).catch(() => setUsuarios([]));
@@ -1146,12 +1160,12 @@ A regra é subir a venda com a maior parte já emitida. Consolidar mesmo assim? 
   const guiada = modo === "entrada" || modo === "consolidar";
   /** 13/12: o "Gerar Pix" (Conta Simples) liga o Pix a este Card/venda e a quem está nela. Igual para os 3 setores. */
   const contextoPix: ContextoPix = {
-    ref: ehCloser ? negocio!.id : vendaIdProp ?? cliente?.id ?? viagemId ?? vendaId ?? null,
+    ref: pixRef,
     setor: origem,
     cliente: pessoa.nome.trim(),
     pessoas: [pessoa.nome, ...todosAcompanhantes().map((v) => v.nome)].map((x) => x.trim()).filter(Boolean),
   };
-  const titulo = `${modo === "entrada" ? "Pix de entrada" : modo === "consolidar" ? "Consolidar a venda" : "Subir venda"}${pessoa.nome ? ` — ${pessoa.nome}` : ""}`;
+  const titulo = `${modo === "entrada" ? "Registrar o pagamento" : modo === "consolidar" ? "Consolidar a venda" : "Subir venda"}${pessoa.nome ? ` — ${pessoa.nome}` : ""}`;
   return (
     <Modal aberto={aberto} titulo={titulo} onFechar={onFechar} largura={880}
       rodape={guiada ? <>
@@ -1160,7 +1174,7 @@ A regra é subir a venda com a maior parte já emitida. Consolidar mesmo assim? 
           title="Os 5 passos completos: voucher, aéreo, dados de cada pessoa, condição especial…">Abrir a venda completa</Botao>
         {modo === "entrada" ? (
           <Botao variante="primario" onClick={confirmarEntrada} disabled={ocupado || carregando}>
-            {salvando ? "Gravando…" : temExpedicaoNaVenda && estado === "negociacao" ? "Confirmar Pix e reservar a vaga" : "Confirmar Pix de entrada"}
+            {salvando ? "Gravando…" : temExpedicaoNaVenda && estado === "negociacao" ? "Confirmar pagamento e reservar a vaga" : "Confirmar pagamento"}
           </Botao>
         ) : (
           <Botao variante="primario" onClick={() => void executar("consolidar")} disabled={ocupado || carregando}
@@ -1292,7 +1306,7 @@ A regra é subir a venda com a maior parte já emitida. Consolidar mesmo assim? 
             )}
             {itens.length > 0 && (
               <section className="rel-card p-4 space-y-3" style={{ borderColor: entradaLancada ? "var(--ok)" : "var(--rel)" }}>
-                <TituloGuia n="C">Pix de entrada</TituloGuia>
+                <TituloGuia n="C">1º pagamento</TituloGuia>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <Campo rotulo="Valor da entrada *">
                     <Entrada inputMode="decimal" placeholder="R$ 0,00" value={linhaEntrada?.valor ?? ""} onChange={(e) => mudarEntrada({ valor: e.target.value })} />

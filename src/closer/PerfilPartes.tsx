@@ -14,8 +14,7 @@ import { supabase } from "@/lib/supabase";
 import { Botao, Entrada } from "@/rel/ui";
 import { NOME_ETAPA, brl, dataBr, dataHoraBr, type Etapa, type EventoNegocio, type Negocio } from "./lib";
 import { passosDaVenda, type Passo } from "@/venda/passosDaVenda";
-import { PixDaEntrada } from "@/venda/GerarPixVenda";
-import type { ContextoPix } from "@/venda/GerarPixVenda";
+import { PagamentosDoCard, type ContextoPix, type PixDoRef } from "@/venda/GerarPixVenda";
 
 // ── Dados extras do perfil (lead + reunião + 1ª mensagem) ────────────────────
 export interface ExtrasPerfil {
@@ -111,12 +110,12 @@ export type { Passo };
  * Aqui só traduz o CARTÃO do closer pra situação da venda (mesmo resultado de antes).
  */
 export function passosDoFechamento(p: {
-  n: Negocio; vendaEstado: string | null; temEntrada: boolean;
+  n: Negocio; vendaEstado: string | null; temEntrada: boolean; pagoNoQs?: number;
   abrirEntrada: () => void; abrirConsolidar: () => void; irPara: (id: string) => void;
 }): Passo[] {
-  const { n, vendaEstado, temEntrada, abrirEntrada, abrirConsolidar, irPara } = p;
+  const { n, vendaEstado, temEntrada, pagoNoQs, abrirEntrada, abrirConsolidar, irPara } = p;
   return passosDaVenda(
-    { vendaEstado, temEntrada, consolidada: !!n.consolidada_em, preVenda: !!n.pre_venda_em, statusContrato: n.status_contrato },
+    { vendaEstado, temEntrada, pagoNoQs, consolidada: !!n.consolidada_em, preVenda: !!n.pre_venda_em, statusContrato: n.status_contrato },
     { abrirEntrada, abrirConsolidar, irParaContrato: () => irPara("bloco-contrato") },
   );
 }
@@ -131,7 +130,11 @@ function Bolinha({ n, feito, atual }: { n: ReactNode; feito: boolean; atual?: bo
   );
 }
 
-export function PassoAPasso({ passos, pix }: { passos: Passo[]; /** 13/12: "Gerar Pix" direto no passo 1. */ pix?: ContextoPix }) {
+export function PassoAPasso({ passos, pagamentos }: {
+  passos: Passo[];
+  /** 13/12: o bloco Pagamentos (gera Pix, marca sozinho quando cai) no passo 1. */
+  pagamentos?: { contexto: ContextoPix; total: number; pix: PixDoRef };
+}) {
   const feitos = passos.filter((p) => p.feito).length;
   const atual = passos.findIndex((p) => !p.feito);
   return (
@@ -161,7 +164,7 @@ export function PassoAPasso({ passos, pix }: { passos: Passo[]; /** 13/12: "Gera
               : p.tom === "aviso" ? { background: "var(--warn-bg)", color: "var(--warn-ink)" }
               : { background: "var(--card2)", color: "var(--ink2)" }}>{p.estado}</span>
           {p.botao && <Botao variante={p.botao.primario && i === atual ? "primario" : "secundario"} onClick={p.botao.onClick}>{p.botao.rotulo}</Botao>}
-          {i === 0 && !p.feito && pix && <PixDaEntrada contexto={pix} />}
+          {i === 0 && pagamentos && <PagamentosDoCard {...pagamentos} />}
         </div>
       ))}
     </section>

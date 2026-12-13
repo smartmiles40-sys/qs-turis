@@ -3,7 +3,7 @@
 // 07/12 (Bruno: "subir vendas tem que ser igual ao do comercial. O mesmo processo
 // que for feito por um seja para todos"). Os 3 passos de subir a venda — iguais
 // pro closer (cartão do pipeline), Operacional e Relacionamento (painel da venda):
-//   1. Receber o Pix de entrada (expedição: já reserva a vaga)
+//   1. Receber o 1º pagamento (13/12: Pix gerado no Card marca sozinho; expedição: reserva a vaga)
 //   2. Enviar o contrato (pra todo mundo que vai; o cliente assina pelo celular)
 //   3. Consolidar (manda pro Relacionamento e pro Financeiro)
 // Regras PURAS (sem React, sem banco) — testadas em tests/venda/passosDaVenda.test.ts.
@@ -31,6 +31,8 @@ export interface SituacaoDaVenda {
   preVenda?: boolean;
   /** Status do contrato que vale pra venda (closer: o do cartão; venda: statusDosContratos). */
   statusContrato: string | null;
+  /** 13/12: quanto já caiu nos Pix gerados no QS para este Card/venda (Conta Simples, reconhecido sozinho). */
+  pagoNoQs?: number;
 }
 
 export interface AcoesDosPassos {
@@ -50,12 +52,21 @@ export function passosDaVenda(s: SituacaoDaVenda, a: AcoesDosPassos): Passo[] {
   const contratoFoi = s.statusContrato === "enviado" || s.statusContrato === "visualizado";
   const subiu = !!s.consolidada || s.vendaEstado === "consolidada";
   const entrou = subiu || s.temEntrada || s.vendaEstado === "reservada" || !!s.preVenda;
+  const pagoQs = s.pagoNoQs ?? 0;
   return [
+    // 13/12 (Everton): não existe "Pix de entrada" à parte — é o 1º pagamento. Gerado no Card,
+    // ele se marca sozinho quando cai; só falta registrar na venda o que ele comprou (e a turma).
     {
-      titulo: "Receber o Pix de entrada", texto: "O que ele comprou + o valor e o dia do Pix. Na expedição, lançar o Pix já reserva a vaga no Operacional.",
-      estado: subiu ? "Feito" : entrou ? (s.vendaEstado === "reservada" ? "Vaga reservada" : "Entrada lançada") : "Pendente",
-      feito: entrou, tom: entrou ? "ok" : undefined,
-      botao: subiu ? undefined : { rotulo: entrou ? "Corrigir" : "Lançar o Pix de entrada", onClick: a.abrirEntrada, primario: !entrou },
+      titulo: "Receber o 1º pagamento",
+      texto: pagoQs > 0 && !entrou
+        ? "O pagamento já caiu. Falta registrar na venda o que ele comprou (na expedição, a turma) — valor e data já vêm preenchidos. Na expedição, isso reserva a vaga."
+        : "Gere o Pix aqui embaixo e mande pro cliente: quando cai, marca sozinho. Na expedição, o 1º pagamento reserva a vaga no Operacional.",
+      estado: subiu ? "Feito" : entrou ? (s.vendaEstado === "reservada" ? "Vaga reservada" : "Pagamento registrado") : pagoQs > 0 ? "Pagamento caiu" : "Pendente",
+      feito: entrou, tom: entrou ? "ok" : pagoQs > 0 ? "aviso" : undefined,
+      botao: subiu ? undefined
+        : entrou ? { rotulo: "Corrigir", onClick: a.abrirEntrada }
+        : pagoQs > 0 ? { rotulo: "Registrar na venda", onClick: a.abrirEntrada, primario: true }
+        : { rotulo: "Pagou fora do QS? Lançar à mão", onClick: a.abrirEntrada },
     },
     {
       titulo: "Enviar o contrato", texto: "Um clique manda pra todo mundo que vai. O cliente assina pelo celular.",
