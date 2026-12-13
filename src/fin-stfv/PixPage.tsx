@@ -66,7 +66,7 @@ export default function PixPage() {
       <div className="rel-card" style={{ padding: 14, fontSize: 13, color: "var(--ink2)", background: "var(--rel-soft)", borderColor: "transparent" }}>
         <b>Teste do Pix direto na Conta Simples.</b> O pagamento é reconhecido pelo <b>valor + horário</b> (e pelo nome do cliente, se houver empate). Gere um Pix pequeno, pague de qualquer banco e clique em "Verificar pagamento"
         (ou espere: a tela confere sozinha a cada 30 segundos). O objetivo é ver se a <b>identificação</b> do Pix aparece no extrato da Conta Simples.
-        {cfg && <div style={{ marginTop: 6, fontSize: 12 }}>Recebedor: <b>{cfg.nome}</b> · chave <b>{cfg.chave}</b> · {cfg.cidade}</div>}
+        {cfg && <div style={{ marginTop: 6, fontSize: 12 }}>Recebedor: <b>{cfg.nome}</b>. Envie sempre o QR Code ou o "copia e cola" gerado aqui (cada um é de uma venda).</div>}
       </div>
 
       <div style={{ display: "grid", gap: 16, gridTemplateColumns: "repeat(auto-fit, minmax(320px, 1fr))", alignItems: "start" }}>
