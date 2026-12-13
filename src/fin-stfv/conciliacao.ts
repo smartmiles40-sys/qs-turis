@@ -13,6 +13,8 @@ import { deYmd, lerValor, r2, somaDias } from "./fmt";
 export interface LinhaBanco {
   id: string; conta_id: string; fitid: string; data: string; valor: number; descricao: string | null;
   status: "pendente" | "conciliado" | "arquivado"; baixa_id: string | null; transferencia_id: string | null;
+  /** 13/12: o que a conciliação automática (Asaas) fez — ou, se começa com "conferir:", por que parou. */
+  auto?: string | null;
 }
 export interface TxOfx { fitid: string; data: string; valor: number; descricao: string }
 
@@ -123,7 +125,7 @@ export async function desfazerConciliacao(l: LinhaBanco) {
     // Se o lançamento foi CRIADO pela conciliação, sai junto (12/12: antes ficava sobrando em aberto).
     const b = ok(await fin.from("stfv_baixas").select("parcela_id").eq("id", l.baixa_id).maybeSingle()) as { parcela_id: string } | null;
     const lanc = b ? (ok(await fin.from("stfv_parcelas").select("lancamento_id, stfv_lancamentos(origem)").eq("id", b.parcela_id).maybeSingle()) as { lancamento_id: string; stfv_lancamentos: { origem: string } | null } | null) : null;
-    if (lanc?.stfv_lancamentos?.origem === "Conciliação bancária") ok(await fin.from("stfv_lancamentos").delete().eq("id", lanc.lancamento_id));
+    if (lanc?.stfv_lancamentos?.origem === "Conciliação bancária" || lanc?.stfv_lancamentos?.origem === "Asaas automático") ok(await fin.from("stfv_lancamentos").delete().eq("id", lanc.lancamento_id));
     else ok(await fin.from("stfv_baixas").delete().eq("id", l.baixa_id));
   }
   if (l.transferencia_id) ok(await fin.from("stfv_transferencias").delete().eq("id", l.transferencia_id));
@@ -135,3 +137,21 @@ export const janela = (linhas: LinhaBanco[]) => {
   const datas = linhas.map((l) => l.data).sort();
   return { de: somaDias(datas[0] ?? "2000-01-01", -5), ate: somaDias(datas.at(-1) ?? "2000-01-01", 5) };
 };
+
+// ── 13/12: Asaas (extrato pela API, concilia sozinho o que é certo) ──────────
+export interface SyncAsaas { em?: string; lidos?: number; pendentes?: number; feitos?: Record<string, number>; erro?: string }
+/** Busca o extrato do Asaas agora (a rotina também roda sozinha a cada 15 min, das 7h às 22h). */
+export async function buscarAsaas(): Promise<SyncAsaas> {
+  const { data, error } = await fin.functions.invoke("asaas-sync", { body: {} });
+  if (error) {
+    let m = error.message;
+    try { const j = await (error as { context?: Response }).context?.json(); if (j?.erro) m = j.erro; } catch { /* */ }
+    throw new Error(m);
+  }
+  return data as SyncAsaas;
+}
+export async function ultimaSyncAsaas(): Promise<SyncAsaas | null> {
+  const r = ok(await fin.from("stfv_config").select("valor").eq("chave", "asaas_ultima_sync").maybeSingle()) as { valor: string } | null;
+  try { return r?.valor ? JSON.parse(r.valor) as SyncAsaas : null; } catch { return null; }
+}
+export const AUTO_ROTULO: Record<string, string> = { baixa: "baixa automática", tarifa: "tarifa automática", transferencia: "transferência automática", ja_lancado: "já estava lançado" };

@@ -4,7 +4,7 @@ import type { ParcelaV } from "./db";
 import { brl, dataBR, semAcento } from "./fmt";
 import { saldos } from "./api";
 import {
-  abertosParaConciliar, arquivar, conciliarComNovo, conciliarComParcela, conciliarComTransferencia, desfazerConciliacao, importarExtrato, janela,
+  AUTO_ROTULO, abertosParaConciliar, arquivar, buscarAsaas, ultimaSyncAsaas, type SyncAsaas, conciliarComNovo, conciliarComParcela, conciliarComTransferencia, desfazerConciliacao, importarExtrato, janela,
   lerOfx, linhasDoBanco, pendenciasPorConta, sugerir, type LinhaBanco,
 } from "./conciliacao";
 import { Botao, CategoriaSelect, CentroSelect, ContaSelect, Entrada, PessoaPicker, Sel, msgErro, useAviso, useCad, useIndices } from "./comp";
@@ -25,6 +25,20 @@ export default function ConciliacaoPage() {
   const [rodada, setRodada] = useState(0);
   const [importando, setImportando] = useState(false);
   const [lote, setLote] = useState(false);
+  // 13/12: Asaas pela API
+  const [asaasUlt, setAsaasUlt] = useState<SyncAsaas | null>(null);
+  const [buscandoAsaas, setBuscandoAsaas] = useState(false);
+  const ehAsaas = /^ASAAS/i.test(cad.contas.find((c) => c.id === conta)?.nome ?? "");
+  useEffect(() => { if (ehAsaas) ultimaSyncAsaas().then(setAsaasUlt).catch(() => undefined); }, [ehAsaas, rodada]);
+  async function puxarAsaas() {
+    setBuscandoAsaas(true);
+    try {
+      const r = await buscarAsaas();
+      const f = r.feitos ?? {};
+      const feitos = Object.entries(f).map(([k, n]) => `${n} ${AUTO_ROTULO[k] ?? k}`).join(", ");
+      recarregar(`Asaas: ${r.lidos ?? 0} movimento(s) lido(s)${feitos ? `; conciliado sozinho: ${feitos}` : ""}. ${r.pendentes ?? 0} para você conferir.`);
+    } catch (e) { avisar(msgErro(e), true); } finally { setBuscandoAsaas(false); }
+  }
 
   useEffect(() => {
     pendenciasPorConta().then((p) => {
@@ -85,6 +99,14 @@ export default function ConciliacaoPage() {
           {importando ? "Importando…" : "Importar extrato (.OFX)"}
           <input type="file" accept=".ofx,.OFX" style={{ display: "none" }} disabled={importando} onChange={(e) => { void importar(e.target.files?.[0]); e.target.value = ""; }} />
         </label>
+        {ehAsaas && (
+          <>
+            <Botao variante="primario" disabled={buscandoAsaas} onClick={puxarAsaas}>{buscandoAsaas ? "Buscando no Asaas…" : "Buscar do Asaas agora"}</Botao>
+            <span style={{ fontSize: 12, color: "var(--ink3)" }}>
+              Automático a cada 15 min (7h–22h){asaasUlt?.em ? ` · última: ${new Date(asaasUlt.em).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })}` : ""}
+            </span>
+          </>
+        )}
         <span style={{ marginLeft: "auto", fontSize: 13, display: "flex", gap: 16 }}>
           <span>Saldo atual no sistema: <b>R$ {brl(saldo)}</b></span>
           {aba === "pendente" && <span>Valor pendente de conciliação: <b>R$ {brl(pendenteValor)}</b></span>}
@@ -105,7 +127,7 @@ export default function ConciliacaoPage() {
         {exatas.length > 0 && <Botao variante="primario" disabled={lote} onClick={conciliarExatas}>{lote ? "Conciliando…" : `Conciliar os ${exatas.length} "Encontramos"`}</Botao>}
       </div>
       {linhas === null ? <p style={{ color: "var(--ink3)" }}>Carregando…</p>
-        : !visiveis.length ? <p style={{ color: "var(--ink3)", padding: 20 }}>{aba === "pendente" ? "Sem pendências. Importe o extrato .OFX do banco para conciliar." : "Nada aqui."}</p>
+        : !visiveis.length ? <p style={{ color: "var(--ink3)", padding: 20 }}>{aba === "pendente" ? (ehAsaas ? "Sem pendências no Asaas." : "Sem pendências. Importe o extrato .OFX do banco para conciliar.") : "Nada aqui."}</p>
         : visiveis.map((l) => <LinhaConc key={l.id} l={l} abertos={abertos} onFeito={recarregar} onErro={(m) => avisar(m, true)} />)}
       {aviso}
     </div>
@@ -133,6 +155,9 @@ function LinhaConc({ l, abertos, onFeito, onErro }: { l: LinhaBanco; abertos: Pa
       <div style={{ fontSize: 12, color: "var(--ink3)" }}>{dataBR(l.data)} · {DIAS[d.getDay()]}</div>
       <div style={{ fontSize: 17, fontWeight: 700, color: saida ? "var(--err-ink)" : "var(--green, #15803D)" }}>{saida ? "-" : "+"} R$ {brl(Math.abs(l.valor))}</div>
       <div style={{ fontSize: 13, color: "var(--ink2)", wordBreak: "break-word" }}>{l.descricao || "—"}</div>
+      {l.auto && (l.auto.startsWith("conferir:")
+        ? <div style={{ fontSize: 12, color: "var(--warn-ink)", marginTop: 4 }}>⚠ {l.auto.slice(9).trim()}</div>
+        : <div style={{ fontSize: 12, color: "var(--green, #15803D)", marginTop: 4 }}>✓ {AUTO_ROTULO[l.auto] ?? l.auto}</div>)}
     </div>
   );
   if (l.status !== "pendente") {
