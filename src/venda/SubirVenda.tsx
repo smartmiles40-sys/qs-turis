@@ -1005,7 +1005,7 @@ A regra é subir a venda com a maior parte já emitida. Consolidar mesmo assim? 
       if (acao === "salvar" && ehCloser && !modeloNovo && estado === "negociacao" && !jaPreVenda) {
         await salvarItensDaVenda(negocio!.id, itensFinais());
         lsApagar(chaveLocal);
-        fim({ tom: problemasIata.length ? "aviso" : "ok", mensagem: `Venda salva (${brl(total)}), ainda em negociação: não ocupa vaga nem conta no Dashboard. Quando o Pix de entrada cair, lance-o: a vaga reserva sozinha. Ou use "Consolidar venda".${problemasIata.length ? ` Atenção: ${problemasIata.length} pendência(s) no aéreo (código IATA dos aeroportos).` : ""}` });
+        fim({ tom: problemasIata.length ? "aviso" : "ok", mensagem: `Venda salva (${brl(total)}), ainda em negociação: não ocupa vaga nem conta no Dashboard. Quando o 1º pagamento cair, registre na venda: a vaga reserva sozinha. Ou use "Lançar venda".${problemasIata.length ? ` Atenção: ${problemasIata.length} pendência(s) no aéreo (código IATA dos aeroportos).` : ""}` });
         return;
       }
 
@@ -1165,7 +1165,7 @@ A regra é subir a venda com a maior parte já emitida. Consolidar mesmo assim? 
     cliente: pessoa.nome.trim(),
     pessoas: [pessoa.nome, ...todosAcompanhantes().map((v) => v.nome)].map((x) => x.trim()).filter(Boolean),
   };
-  const titulo = `${modo === "entrada" ? "Registrar o pagamento" : modo === "consolidar" ? "Consolidar a venda" : "Subir venda"}${pessoa.nome ? ` — ${pessoa.nome}` : ""}`;
+  const titulo = `${modo === "entrada" ? "Registrar o pagamento" : modo === "consolidar" ? "Lançar venda" : "Subir venda"}${pessoa.nome ? ` — ${pessoa.nome}` : ""}`;
   return (
     <Modal aberto={aberto} titulo={titulo} onFechar={onFechar} largura={880}
       rodape={guiada ? <>
@@ -1179,7 +1179,7 @@ A regra é subir a venda com a maior parte já emitida. Consolidar mesmo assim? 
         ) : (
           <Botao variante="primario" onClick={() => void executar("consolidar")} disabled={ocupado || carregando}
             title="Gera a viagem no Relacionamento e as contas no Financeiro.">
-            {salvando === "consolidar" ? "Consolidando…" : "Consolidar venda"}
+            {salvando === "consolidar" ? "Lançando…" : "Lançar venda"}
           </Botao>
         )}
       </> : <>
@@ -1209,7 +1209,7 @@ A regra é subir a venda com a maior parte já emitida. Consolidar mesmo assim? 
         {!cancelada && !consolidada && (
           <Botao variante="primario" onClick={() => void executar("consolidar")} disabled={ocupado || analisando || carregando}
             title="Só com tudo preenchido: pessoas com vínculo, itens, detalhes e pagamento que fecha com o total. Gera a viagem no Relacionamento e as contas no Financeiro.">
-            {salvando === "consolidar" ? "Consolidando…" : analise && analise.status !== "tudo_emitido" ? "Consolidar com pendência" : "Consolidar venda"}
+            {salvando === "consolidar" ? "Consolidando…" : analise && analise.status !== "tudo_emitido" ? "Lançar com pendência" : "Lançar venda"}
           </Botao>
         )}
         {/* 30/11: venda consolidada — mudar (inclusive gente que entra/sai) SEMPRE reconsolida (idempotente). */}
@@ -1318,7 +1318,7 @@ A regra é subir a venda com a maior parte já emitida. Consolidar mesmo assim? 
                 <GerarPixVenda valor={valorEntrada} contexto={contextoPix} descricao="Pix de entrada"
                   onRecebido={(dia, v) => mudarEntrada({ ...(linhaEntrada?.data ? {} : { data: dia }), ...(valorEntrada > 0 ? {} : { valor: String(v).replace(".", ",") }) })} />
                 {total > 0 && valorEntrada > 0 && valorEntrada <= total && (
-                  <p className="text-[12.5px]" style={{ color: "var(--ink3)" }}>Falta receber {brl(total - valorEntrada)} — isso você combina na etapa 3 (Consolidar).</p>
+                  <p className="text-[12.5px]" style={{ color: "var(--ink3)" }}>Falta receber {brl(total - valorEntrada)} — isso você combina na etapa 3 (Lançar venda).</p>
                 )}
                 {!ehCloser && campoVendedor}
               </section>
@@ -1638,7 +1638,7 @@ A regra é subir a venda com a maior parte já emitida. Consolidar mesmo assim? 
             <div className="rel-card p-3 text-[12.5px] space-y-1" style={{ color: "var(--ink2)" }}>
               <p><b>Salvar</b>: guarda tudo{estado === "negociacao" ? " — ainda não ocupa vaga nem conta como venda" : ""}.</p>
               {estado === "negociacao" && temExpedicaoNaVenda && <p><b>Pix de entrada</b> (expedição): lançou o Pix e salvou, a vaga fica reservada — o Operacional vê como vaga reservada —{ehCloser ? " e o valor já entra no Dashboard (Bitrix em Em emissão)" : ""}.</p>}
-              {!consolidada && <p><b>Consolidar venda</b>: só com tudo preenchido (pessoas com vínculo, itens, detalhes e pagamento que fecha com o total). Gera a viagem no Relacionamento e as contas no Financeiro.</p>}
+              {!consolidada && <p><b>Lançar venda</b>: só com tudo preenchido (pessoas com vínculo, itens, detalhes e pagamento que fecha com o total). Gera a viagem no Relacionamento e as contas no Financeiro.</p>}
               {consolidada && <p><b>Salvar e atualizar Financeiro/Rel</b>: grava o que mudou (inclusive quem entrou ou saiu) e refaz a viagem e as contas a receber.</p>}
             </div>
           </div>
@@ -1655,7 +1655,7 @@ A regra é subir a venda com a maior parte já emitida. Consolidar mesmo assim? 
 /** 04/12: em que etapa a venda está (1 Pix de entrada · 2 Contrato · 3 Consolidar).
  *  07/12 (Bruno: "o mesmo processo pra todos"): Ops/Rel também têm o contrato (painel da venda). */
 function GuiaEtapas({ atual }: { atual: 1 | 3 }) {
-  const etapas = ["Pix de entrada", "Contrato", "Consolidar"];
+  const etapas = ["1º pagamento", "Contrato", "Lançar venda"];
   const idx = atual === 1 ? 0 : etapas.length - 1;
   return (
     <ol className="flex flex-wrap items-center gap-2 text-[12.5px]" aria-label="Etapas da venda">

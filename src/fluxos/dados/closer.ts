@@ -103,9 +103,9 @@ export const CLOSER: SetorFluxo = {
       nome: "Subir venda (3 passos)",
       etapas: [
         {
-          id: "clo-pix", titulo: "1. Receber o 1º pagamento", quem: "Closer", tela: "Card › Como subir a venda › Pagamentos › + Gerar Pix",
+          id: "clo-pix", titulo: "1. Receber o 1º pagamento", quem: "Closer", tela: "Card › Como subir a venda › Pagamentos › GERAR PIX",
           oque: "13/12: o closer digita o valor e gera o Pix no próprio Card (QR + copia e cola, Conta Simples, sem taxa). Quando cai, o Card marca sozinho (pago, quando, quem pagou) e soma Pago/Falta. Depois, \"Registrar na venda\": o que vendeu (expedição: a turma) — valor e data já vêm preenchidos. Na expedição isso reserva a vaga; a venda passa a contar no Dashboard e o Bitrix vai pra \"Em Emissão / Pix Expedição\".",
-          regras: ["Pix gerado no QS é conferido no extrato da Conta Simples (valor + horário; empate → nome de quem pagou × quem está na venda). Sem certeza: a Milena confere no Financeiro.", "A chave Pix da empresa nunca aparece na tela.", "Pagou fora do QS: \"Lançar à mão\" (aí ninguém confere se entrou).", "Todos os Pix que caíram entram sozinhos nas linhas de pagamento da venda, sem repetir.", "Ainda não: reservar a vaga sozinho com o Card fechado (precisa de função nova no banco do QS) e cartão Pagar.me/Asaas.", "Faltou algo pra reservar: salva e avisa \"vaga ainda NÃO reservada\".", "Bitrix: comentário \"⚡ VAGA RESERVADA\"."],
+          regras: ["Pix gerado no QS é conferido no extrato da Conta Simples (valor + horário; empate → nome de quem pagou × quem está na venda). Sem certeza: a Milena confere no Financeiro.", "A chave Pix da empresa nunca aparece na tela.", "Pagou fora do QS: entra direto no \"Lançar venda\" (aí ninguém confere se entrou).", "Todos os Pix que caíram entram sozinhos nas linhas de pagamento da venda, sem repetir.", "Ainda não: reservar a vaga sozinho com o Card fechado (precisa de função nova no banco do QS) e cartão Pagar.me/Asaas.", "Faltou algo pra reservar: salva e avisa \"vaga ainda NÃO reservada\".", "Bitrix: comentário \"⚡ VAGA RESERVADA\"."],
           proximos: [{ id: "clo-reserva", quando: "expedição" }, { id: "clo-contrato" }, { id: "clo-pix-nao-caiu", quando: "dinheiro não entrou" }],
           status: "nao-testado", obs: "Pagamentos no Card (Pix) no ar desde 13/12; falta testar com Pix real pelo Card.",
           arquivos: ["src/venda/SubirVenda.tsx", "src/venda/passosDaVenda.ts", "src/venda/GerarPixVenda.tsx", "src/venda/juntarPix.ts"],
@@ -126,7 +126,7 @@ export const CLOSER: SetorFluxo = {
           arquivos: ["src/closer/ContratoBloco.tsx", "api/_contrato.js"],
         },
         {
-          id: "clo-consolidar", titulo: "3. Consolidar a venda", quem: "Closer", tela: "cartão › Consolidar a venda",
+          id: "clo-consolidar", titulo: "3. Lançar venda", quem: "Closer", tela: "Card › Lançar venda",
           oque: "O sistema confere tudo. Completo: a viagem nasce no Rel, as contas a receber nascem no Financeiro e o cartão vai pra Aguardando emissão.",
           regras: ["Bloqueia sem: CPF e nascimento de todos, telefone ou e-mail do comprador, passaporte em viagem internacional, valor em cada item, vaga reservada (expedição).", "Soma dos pagamentos tem que fechar com o total (até R$ 0,05).", "Contrato assinado NÃO é exigido.", "Crédito parcelado (ex.: R$ 5.000 em 5x) vira UMA conta a receber do valor cheio, \"Crédito em 5x\": a operadora é quem cobra as parcelas. Pix/link/transferência parcelados seguem 1 conta por mês.", "Consolidar de novo é seguro.", "Bitrix: Em Emissão com valor e resumo."],
           proximos: [{ id: "clo-passagem" }, { id: "fin-contas-receber" }, { id: "clo-venda-realizada", quando: "depois de emitir" }],

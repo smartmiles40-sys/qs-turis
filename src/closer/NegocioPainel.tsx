@@ -396,7 +396,7 @@ export default function NegocioPainel({ id, onVoltar, links }: { id: string; onV
               ) : (
                 <p className="text-[13px] mb-1" style={{ color: "var(--ink2)" }}>
                   Registre o que o cliente comprou (aéreo, pacote, expedição, seguro…), quem vai e como paga. Dá pra salvar em
-                  negociação; lançar o Pix de entrada já reserva a vaga (e conta no Dashboard) e "Consolidar venda" fecha tudo.
+                  negociação; registrar o 1º pagamento já reserva a vaga (e conta no Dashboard) e "Lançar venda" fecha tudo.
                 </p>
               )}
               {preVenda ? (

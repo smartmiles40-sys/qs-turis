@@ -16,9 +16,9 @@ const resumo = (s: Partial<SituacaoDaVenda>) => passosDaVenda(sit(s), acoes).map
 
 test("venda nova: os 3 passos pendentes, o passo 1 em destaque", () => {
   const p = passosDaVenda(sit({ vendaEstado: null }), acoes);
-  assert.deepEqual(p.map((x) => x.titulo), ["Receber o 1º pagamento", "Enviar o contrato", "Consolidar a venda"]);
+  assert.deepEqual(p.map((x) => x.titulo), ["Receber o 1º pagamento", "Enviar o contrato", "Lançar venda"]);
   assert.deepEqual(resumo({ vendaEstado: null }), ["· Pendente", "· Não enviado *", "· Pendente *"]);
-  assert.equal(p[0].botao?.rotulo, "Pagou fora do QS? Lançar à mão");
+  assert.equal(p[0].botao, undefined);
 });
 
 test("Pix lançado (expedição reserva a vaga) → passo 1 feito", () => {
@@ -48,9 +48,12 @@ test("consolidada: tudo do passo 1 e 3 feito, sem botão no passo 1", () => {
 
 test("os botões chamam a ação certa", () => {
   chamadas.length = 0;
-  const p = passosDaVenda(sit(), acoes);
-  p.forEach((x) => x.botao?.onClick());
-  assert.deepEqual(chamadas, ["entrada", "contrato", "consolidar"]);
+  // 13/12: sem pagamento ainda, o passo 1 não tem botão (o GERAR PIX fica no bloco Pagamentos).
+  passosDaVenda(sit(), acoes).forEach((x) => x.botao?.onClick());
+  assert.deepEqual(chamadas, ["contrato", "consolidar"]);
+  chamadas.length = 0;
+  passosDaVenda(sit({ pagoNoQs: 100 }), acoes)[0].botao?.onClick();
+  assert.deepEqual(chamadas, ["entrada"]);
 });
 
 test("o cartão do closer dá o MESMO resultado de antes (passosDoFechamento traduz o cartão)", () => {

@@ -293,7 +293,11 @@ export function PagamentosDoCard({ contexto, total, pix }: { contexto: ContextoP
           <Entrada inputMode="decimal" placeholder={falta > 0 ? brl(falta) : "R$ 0,00"} value={valor} onChange={(e) => setValor(e.target.value)} style={{ width: 160 }}
             onKeyDown={(e) => { if (e.key === "Enter") void gerar(); }} />
         </label>
-        <Botao variante="secundario" onClick={gerar} disabled={gerando}>{gerando ? "Gerando…" : "+ Gerar Pix"}</Botao>
+        <button type="button" onClick={gerar} disabled={gerando}
+          className="rounded-xl px-6 py-3 text-[15px] font-extrabold tracking-wide text-white transition-opacity disabled:opacity-60 hover:opacity-90"
+          style={{ background: "#16A34A", boxShadow: "0 2px 6px rgba(22,163,74,.35)" }}>
+          {gerando ? "GERANDO…" : "GERAR PIX"}
+        </button>
         <span className="text-[12px] pb-2" style={{ color: "var(--ink3)" }}>Cartão (Pagar.me / Asaas) chega em breve.</span>
       </div>
       {erro && <p className="text-[12px]" style={{ color: "var(--err-ink)" }}>{erro}</p>}
