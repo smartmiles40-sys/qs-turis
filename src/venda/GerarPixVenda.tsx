@@ -13,8 +13,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { supabase } from "@/lib/supabase";
 import { svgDoQr } from "@/mkt/automacoes/qr";
-import { Botao } from "@/rel/ui";
+import { Botao, Entrada } from "@/rel/ui";
 import { brl } from "./vendaFinal";
+import { lerValor } from "./vendaRegras";
 
 const URL_PIX = "https://nymdzxjcucdjsxrmazzx.supabase.co/functions/v1/pix-qs";
 
@@ -72,7 +73,9 @@ export default function GerarPixVenda({ valor, contexto, descricao, onRecebido }
     let vivo = true;
     chamar({ acao: "status", ref: contexto.ref }).then((r) => {
       if (!vivo || !Array.isArray(r.pix)) return;
-      const mesmo = r.pix.find((p) => Math.abs(Number(p.valor) - valorOk) < 0.005 && p.status !== "expirado" && p.status !== "cancelado");
+      const vivos = r.pix.filter((p) => p.status !== "expirado" && p.status !== "cancelado");
+      // Valor ainda vazio (ex.: Pix gerado no Card, venda aberta depois): pega o último deste Card.
+      const mesmo = valorOk > 0 ? vivos.find((p) => Math.abs(Number(p.valor) - valorOk) < 0.005) : vivos[0];
       if (mesmo) setPix(mesmo);
     });
     return () => { vivo = false; };
@@ -164,6 +167,28 @@ export default function GerarPixVenda({ valor, contexto, descricao, onRecebido }
       )}
       {pix.status === "expirado" && <Botao variante="secundario" onClick={gerar} disabled={gerando}>Gerar novo Pix de {brl(valorOk || Number(pix.valor))}</Botao>}
       {erro && <p className="text-[12px]" style={{ color: "var(--err-ink)" }}>{erro}</p>}
+    </div>
+  );
+}
+
+/**
+ * 13/12: atalho no passo 1 do "Como subir a venda" (Card do closer e painel da venda de Rel/Ops):
+ * o closer digita o valor da entrada e gera o Pix ali mesmo, na reunião. Quando abrir o
+ * "Lançar o Pix de entrada", o mesmo Pix já vem (valor e data preenchidos quando cair).
+ */
+export function PixDaEntrada({ contexto }: { contexto: ContextoPix }) {
+  const [valor, setValor] = useState("");
+  const [caiu, setCaiu] = useState(false);
+  return (
+    <div className="w-full pl-9 space-y-2">
+      <div className="flex flex-wrap items-end gap-2">
+        <label className="flex flex-col gap-1 text-[12px] font-semibold" style={{ color: "var(--ink2)" }}>
+          Valor da entrada
+          <Entrada inputMode="decimal" placeholder="R$ 0,00" value={valor} onChange={(e) => setValor(e.target.value)} style={{ width: 160 }} />
+        </label>
+      </div>
+      <GerarPixVenda valor={lerValor(valor) ?? 0} contexto={contexto} descricao="Pix de entrada" onRecebido={() => setCaiu(true)} />
+      {caiu && <p className="text-[12.5px]" style={{ color: "var(--ink2)" }}>Agora clique em <b>Lançar o Pix de entrada</b>: valor e data já vêm preenchidos.</p>}
     </div>
   );
 }

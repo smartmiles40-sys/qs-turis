@@ -186,7 +186,7 @@ export default function PainelDaVenda({ vendaId: vendaInicial, origem, onFechar,
             {aviso && <Aviso tom={aviso.tom}>{aviso.t}</Aviso>}
 
             {/* ── Os mesmos 3 passos do closer ── */}
-            {!encerrada && <PassoAPasso passos={passos} />}
+            {!encerrada && <PassoAPasso passos={passos} pix={{ ref: v.id, setor: origem, cliente: v.titular, pessoas: [v.titular, ...v.pessoas.map((x) => x.nome ?? "")].filter(Boolean) }} />}
 
             {/* ── Passo 2: o mesmo bloco do contrato do cartão ── */}
             {(!encerrada || v.statusContrato) && (

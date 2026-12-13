@@ -332,7 +332,7 @@ export default function NegocioPainel({ id, onVoltar, links }: { id: string; onV
       {aba === "fechamento" && (
       <div className="grid grid-cols-1 lg:grid-cols-[1fr_380px] gap-5 items-start">
         <div className="space-y-5 min-w-0">
-          {!encerrado && <PassoAPasso passos={passos} />}
+          {!encerrado && <PassoAPasso passos={passos} pix={{ ref: n.id, setor: "closer", cliente: nome, pessoas: [nome] }} />}
 
           {/* Contrato à parte da venda (29/10): sempre no cartão, antes ou depois de consolidar; sem ZapSign, modo manual. */}
           {(!encerrado || n.status_contrato) && (
