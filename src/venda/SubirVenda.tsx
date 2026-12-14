@@ -69,7 +69,7 @@ import {
 import { completarPessoa, faltaQuarto, normNome, restaurarViajantes, viajantesParaJson, type AcompFicha, type PaxJson } from "./vendaRegras";
 import {
   conferirPagamento, linhaEmBranco, passoDaFalta, somaLinhas,
-  ESTADOS_VENDA, PASSO, VERSAO_RASCUNHO, chaveRascunho, escolherRascunho, estadoDaVenda, faltasDePassaporteNaTela, faltasParaConsolidar, faltasParaReservar, juntarPessoas,
+  ESTADOS_VENDA, PASSO, VERSAO_RASCUNHO, chaveRascunho, escolherRascunho, estadoDaVenda, faltasDePassaporteNaTela, faltasDoGeradoParaLancar, faltasParaConsolidar, faltasParaReservar, juntarPessoas,
   lerRascunho, linhaVazia, linhasDoBanco, linhasDoLegado, linhasParaPayload, pagamentoLegadoDasLinhas, pessoasQueOcupamVaga, primeiroPassoDasFaltas,
   problemaDaLinha, problemaParaSalvar, quemSaiu, tirarPessoas, vagasParaEstaVenda, vendaInternacional,
   contratoMaisNovo, dadosDoContrato, itemPeloContrato, pessoaComContrato,
@@ -90,6 +90,7 @@ import { avisosDoAereo, dadosParaBanco, lerTrechos, precisaDeTrechos, problemasD
 import ExtratoAnalise from "./ExtratoAnalise";
 import PagamentoLinhas from "./PagamentoLinhas";
 import GerarPixVenda, { juntarPixNasLinhas, pixDoRef, type ContextoPix } from "./GerarPixVenda";
+import { supabase } from "@/lib/supabase";
 import BlocosDaVenda from "./BlocosDaVenda";
 import { STATUS_ANALISE, abrirPedidoSem0230, analisarRascunho, analisarVendaGravada, type Analise } from "./analise";
 import { anexarPropostas, desfazerAnexos, listarPropostasDaVenda, vincularPropostas, type PropostaAnexada } from "./propostaAnexo";
@@ -892,6 +893,23 @@ export default function SubirVenda({ origem, aberto, onFechar, onSalvo, negocio,
    * gravar: senão o "Consolidar" reservava a vaga e só o banco barrava. Completa com a pasta
    * do cartão (passaporte editado em "Quem vai") e, com a ficha travada, relê a ficha do comprador.
    */
+  /** 14/12 (Everton): closer só lança com tudo GERADO (contrato enviado, Pix/link gerado). Lê o Card na hora. */
+  async function faltasDoGeradoAgora(): Promise<string[]> {
+    if (!ehCloser || !negocio?.id) return [];
+    const [{ data: c }, pix] = await Promise.all([
+      supabase.from("qs_closer_negocios").select("status_contrato, pagamento_link, pagamento_solicitacao_id").eq("id", negocio.id).maybeSingle(),
+      pixDoRef(negocio.id).catch(() => null),
+    ]);
+    const card = (c ?? negocio) as { status_contrato: string | null; pagamento_link: string | null; pagamento_solicitacao_id: string | null };
+    return faltasDoGeradoParaLancar({
+      linhas,
+      statusContrato: card.status_contrato,
+      // sem resposta do Pix (fora do ar) não trava a venda
+      temPixGerado: pix === null || pix.some((p) => p.status !== "cancelado" && p.status !== "expirado"),
+      temLinkOuPedido: !!card.pagamento_link || !!card.pagamento_solicitacao_id,
+    });
+  }
+
   async function faltasDePassaporteAgora(): Promise<string[]> {
     if (!internacional) return [];
     const daPasta = (cid: string | null | undefined, nome: string) => pasta?.pessoas.find((p) => !p.removida_em
@@ -983,6 +1001,11 @@ export default function SubirVenda({ origem, aberto, onFechar, onSalvo, negocio,
         // 0362 → 30/11: viagem internacional (expedição fora ou aéreo pra fora) → passaporte + validade de todos.
         f.push(...await faltasDePassaporteAgora());
         if (f.length) { setFaltasDe("consolidar"); setFaltas(f); irPara(primeiroPassoDasFaltas(f)); return; }
+        // 14/12: contrato enviado + Pix/link gerado (só na 1ª vez; corrigir venda já lançada não trava).
+        if (!reconsolidar) {
+          const g = await faltasDoGeradoAgora();
+          if (g.length) { setFaltasDe("consolidar"); setFaltas(g); return; }
+        }
         // 26/11 (Bruno): "tem que subir com a maior parte emitida". O que só abre depois
         // (regra de emissão, ex. trem-bala) não conta contra; o resto que ficou pra
         // depois, se for a maioria, pede confirmação. Toda pendência vai pra rotina do Rel.

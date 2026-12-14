@@ -179,8 +179,15 @@ export default function PipelinePage({ abrirId, onAbrirId, links }: {
     if (!n || n.etapa === etapa) return;
     if (etapa === "aguardando_emissao" && !n.consolidada_em) {
       setAviso(emPreVenda(n)
-        ? "Pra ir pra Aguardando emissão, use \"Fechar a venda\" no cartão (pagamento e contrato)."
-        : "Pra ir pra Aguardando emissão, use \"Registrar venda\" no cartão.");
+        ? "Pra ir pra Venda lançada, use \"Lançar venda\" no cartão."
+        : "Pra ir pra Venda lançada, use \"Lançar venda\" no cartão.");
+      onAbrirId(id);
+      return;
+    }
+    // 14/12 (Everton): Venda realizada só pelo "Revisar e finalizar venda" do cartão
+    // (confere contrato assinado e 1º pagamento) — arrastar não finaliza.
+    if (etapa === "venda_realizada" && n.consolidada_em) {
+      setAviso("Pra finalizar, use \"Revisar e finalizar venda\" no cartão: confere se o contrato foi assinado e se o 1º pagamento caiu.");
       onAbrirId(id);
       return;
     }
