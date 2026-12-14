@@ -47,7 +47,8 @@ import InfoDaVenda from "./InfoDaVenda";
 // 28/10 (0214): a venda do closer usa a tela única de venda (src/venda/SubirVenda.tsx).
 import SubirVenda from "@/venda/SubirVenda";
 import { usePixDoRef } from "@/venda/GerarPixVenda";
-import { useLinksDoRef } from "@/venda/GerarLinkVenda";
+import GerarLinkVenda, { useLinksDoRef } from "@/venda/GerarLinkVenda";
+import { pagamentoLink } from "./contrato";
 import { ListaPropostasAnexadas } from "@/venda/PropostasAnexadas";
 import FamiliaDaVenda from "@/venda/FamiliaDaVenda";
 import { consolidarVenda, temPixDeEntrada, vendaAtivaDoCartao } from "@/venda/api";
@@ -410,7 +411,12 @@ export default function NegocioPainel({ id, onVoltar, links }: { id: string; onV
             </dl>
             {faltasFinalizar.length > 0 && <div className="mt-3"><Aviso tom="aviso">{faltasFinalizar.join(" ")}</Aviso></div>}
           </Modal>
-          {!encerrado && <PassoAPasso passos={passos} pagamentos={{ contexto: { ref: n.id, setor: "closer", cliente: nome, pessoas: [nome] }, total: totalDoCard, pix: pixCard }} />}
+          {!encerrado && <PassoAPasso passos={passos} pagamentos={{ contexto: { ref: n.id, setor: "closer", cliente: nome, pessoas: [nome] }, total: totalDoCard, pix: pixCard }}
+            cartao={<div className="rounded-xl p-3 space-y-2" style={{ border: "1px solid var(--line)" }}>
+              <p className="text-[12px] font-semibold uppercase tracking-wider" style={{ color: "var(--ink3)" }}>Link de cartão · Pagar.me ou Asaas</p>
+              <GerarLinkVenda refCard={n.id} setor="closer" cliente={nome} valorSugerido={totalDoCard || undefined} links={linksCard}
+                onGerado={(l) => { void pagamentoLink(n.id, l.url, `Link ${l.gateway === "pagarme" ? "Pagar.me" : "Asaas"} gerado no QS`).catch(() => null).finally(() => void carregar()); }} />
+            </div>} />}
 
           {/* Contrato à parte da venda (29/10): sempre no cartão, antes ou depois de consolidar; sem ZapSign, modo manual. */}
           {(!encerrado || n.status_contrato) && (
@@ -504,7 +510,7 @@ export default function NegocioPainel({ id, onVoltar, links }: { id: string; onV
           {/* 30/11: o pagamento (Solicitar pagamento / link) também em negociação, quando já há itens na venda. */}
           {mostraPagamento && (
             <div id="bloco-pagamento" className="scroll-mt-4">
-              <PagamentoBloco negocio={n} onMudou={() => void carregar()} onAbrirSolicitacao={links.onAbrirSolicitacao} links={linksCard} cliente={nome} valorSugerido={totalDoCard || undefined} />
+              <PagamentoBloco negocio={n} onMudou={() => void carregar()} onAbrirSolicitacao={links.onAbrirSolicitacao} cliente={nome} valorSugerido={totalDoCard || undefined} />
             </div>
           )}
           {/* 0213: cadastro único (nome, DN, CPF, passaporte, endereço) — vale pra contrato, Ops, Fin e Rel. */}
