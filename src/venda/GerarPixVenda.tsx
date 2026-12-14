@@ -298,7 +298,7 @@ export function PagamentosDoCard({ contexto, total, pix }: { contexto: ContextoP
           style={{ background: "#16A34A", boxShadow: "0 2px 6px rgba(22,163,74,.35)" }}>
           {gerando ? "GERANDO…" : "GERAR PIX"}
         </button>
-        <span className="text-[12px] pb-2" style={{ color: "var(--ink3)" }}>Cartão? O link é gerado no Lançar venda, com o CPF do cliente.</span>
+        <span className="text-[12px] pb-2" style={{ color: "var(--ink3)" }}>Cartão? Gere o link logo abaixo (com o CPF do titular).</span>
       </div>
       {erro && <p className="text-[12px]" style={{ color: "var(--err-ink)" }}>{erro}</p>}
     </div>

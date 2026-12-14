@@ -412,8 +412,8 @@ export default function NegocioPainel({ id, onVoltar, links }: { id: string; onV
           </Modal>
           {!encerrado && <PassoAPasso passos={passos} pagamentos={{ contexto: { ref: n.id, setor: "closer", cliente: nome, pessoas: [nome] }, total: totalDoCard, pix: pixCard }}
             cartao={<div className="rounded-xl p-3 space-y-2" style={{ border: "1px solid var(--line)" }}>
-              <p className="text-[12px] font-semibold uppercase tracking-wider" style={{ color: "var(--ink3)" }}>Links de cartão deste Card</p>
-              <GerarLinkVenda soLista refCard={n.id} setor="closer" cliente={nome} valorSugerido={totalDoCard || undefined} links={linksCard}
+              <p className="text-[12px] font-semibold uppercase tracking-wider" style={{ color: "var(--ink3)" }}>Link de cartão · Pagar.me ou Asaas</p>
+              <GerarLinkVenda cadastro={{ leadId: n.lead_id }} refCard={n.id} setor="closer" cliente={nome} valorSugerido={totalDoCard || undefined} links={linksCard}
                 onGerado={(l) => { void pagamentoLink(n.id, l.url, `Link ${l.gateway === "pagarme" ? "Pagar.me" : "Asaas"} gerado no QS`).catch(() => null).finally(() => void carregar()); }}
                 onExcluido={(l) => { if (n.pagamento_link === l.url && n.status_pagamento !== "pago") void pagamentoLimpar(n.id, "Link excluído no QS").catch(() => null).finally(() => void carregar()); }} />
             </div>} />}
