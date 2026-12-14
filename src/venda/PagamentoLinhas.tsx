@@ -21,7 +21,7 @@ import { gerarLinkQs, type LinkQs } from "./GerarLinkVenda";
 import { marcaDoLink } from "./juntarLinks";
 
 /** 15/12: links de cartão do Card/venda — o que já foi gerado aparece na linha; sem link, gera ali mesmo. */
-export interface LinksDaVenda { ref: string; setor: "closer" | "rel" | "ops"; cliente: string; lista: LinkQs[]; onNovo: (l: LinkQs) => void }
+export interface LinksDaVenda { ref: string; setor: "closer" | "rel" | "ops"; cliente: string; /** CPF de quem compra: obrigatório pra gerar (14/12). */ cpf: string; lista: LinkQs[]; onNovo: (l: LinkQs) => void }
 
 const NOME_GW = { pagarme: "Pagar.me", asaas: "Asaas" } as const;
 function LinkDaLinha({ linha, links, onMarcar }: { linha: LinhaPagamento; links: LinksDaVenda; onMarcar: (obs: string) => void }) {
@@ -48,12 +48,14 @@ function LinkDaLinha({ linha, links, onMarcar }: { linha: LinhaPagamento; links:
   const max = recorrente ? 24 : 12;
   const min = recorrente ? 2 : 1;
   const porMes = recorrente ? Math.round((total / n) * 100) / 100 : 0;
-  const problema = !(total >= 5) ? "Coloque o valor da linha pra gerar o link." : n > max || n < min ? (recorrente ? "Recorrente: de 2 a 24 meses (campo Parcelas)." : "Pagar.me: até 12 parcelas.") : null;
+  const cpf = links.cpf.replace(/\D/g, "");
+  const semCpf = cpf.length !== 11 && cpf.length !== 14;
+  const problema = semCpf ? "Preencha o CPF de quem compra (em Quem comprou) pra gerar o link — o link fica no nome e CPF do cliente." : !(total >= 5) ? "Coloque o valor da linha pra gerar o link." : n > max || n < min ? (recorrente ? "Recorrente: de 2 a 24 meses (campo Parcelas)." : "Pagar.me: até 12 parcelas.") : null;
   async function gerar() {
     if (problema) { setErro(problema); return; }
     setGerando(true); setErro(null);
     try {
-      const k = await gerarLinkQs({ gateway: recorrente ? "asaas" : "pagarme", valor: recorrente ? porMes : total, parcelas: n, ref: links.ref, setor: links.setor, cliente: links.cliente });
+      const k = await gerarLinkQs({ gateway: recorrente ? "asaas" : "pagarme", valor: recorrente ? porMes : total, parcelas: n, ref: links.ref, setor: links.setor, cliente: links.cliente, cpf });
       links.onNovo(k);
       onMarcar(linha.obs.trim() ? `${linha.obs.trim()} · ${marcaDoLink(k.id)}` : marcaDoLink(k.id));
     } catch (e) { setErro((e as Error).message); }
@@ -61,11 +63,11 @@ function LinkDaLinha({ linha, links, onMarcar }: { linha: LinhaPagamento; links:
   }
   return (
     <div className="mt-2 flex flex-wrap items-center gap-2">
-      <Botao variante="primario" disabled={gerando} onClick={() => void gerar()}>
+      <Botao variante="primario" disabled={gerando || semCpf} onClick={() => void gerar()}>
         {gerando ? "Gerando…" : recorrente ? `Gerar link Asaas · ${n}x de ${brl(porMes)}/mês` : `Gerar link Pagar.me · até ${n}x de ${brl(total)}`}
       </Botao>
       <span className="text-[12px]" style={{ color: "var(--ink3)" }}>
-        {recorrente ? "Cobra todo mês e para sozinho no último." : "O cliente escolhe de 1x até o nº de parcelas, sem juros."} Já gerou no passo 1? Ele aparece aqui sozinho.
+        {semCpf ? <b style={{ color: "var(--err-ink)" }}>Falta o CPF de quem compra.</b> : recorrente ? `Assinatura no CPF ${cpf}: cobra todo mês e para sozinha na ${n}ª.` : `Link no nome do cliente (CPF ${cpf}); ele escolhe de 1x até ${n}x, sem juros.`}
       </span>
       {erro && <p className="w-full text-[12px]" style={{ color: "var(--err-ink)" }}>{erro}</p>}
     </div>

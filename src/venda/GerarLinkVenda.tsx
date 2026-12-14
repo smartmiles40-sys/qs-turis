@@ -37,7 +37,7 @@ async function chamar(corpo: Record<string, unknown>): Promise<{ link?: LinkQs; 
 }
 
 /** 15/12: gerar direto (linha de pagamento do Lançar venda). */
-export async function gerarLinkQs(p: { gateway: "pagarme" | "asaas"; valor: number; parcelas: number; ref: string; setor: string; cliente: string; descricao?: string }) {
+export async function gerarLinkQs(p: { gateway: "pagarme" | "asaas"; valor: number; parcelas: number; ref: string; setor: string; cliente: string; cpf: string; descricao?: string }) {
   const r = await chamar({ acao: "gerar", modo: p.gateway === "asaas" ? "recorrente" : "parcelado", ...p });
   if (r.erro || !r.link) throw new Error(r.erro ?? "Não gerou o link.");
   return r.link;
@@ -73,7 +73,7 @@ const NOME_GW = { pagarme: "Pagar.me", asaas: "Asaas" } as const;
 const brl = (v: number) => v.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
 const valorDe = (t: string) => { const n = Number(t.replace(/\./g, "").replace(",", ".")); return Number.isFinite(n) ? n : 0; };
 
-export default function GerarLinkVenda({ refCard, setor, cliente, descricao, valorSugerido, links, onGerado, onExcluido }: {
+export default function GerarLinkVenda({ refCard, setor, cliente, descricao, valorSugerido, links, onGerado, onExcluido, soLista }: {
   refCard: string;
   setor: "closer" | "rel" | "ops";
   cliente: string;
@@ -84,6 +84,8 @@ export default function GerarLinkVenda({ refCard, setor, cliente, descricao, val
   onGerado?: (l: LinkQs) => void;
   /** Link excluído (o Card limpa o link de pagamento, se era esse). */
   onExcluido?: (l: LinkQs) => void;
+  /** 14/12 (depois do incidente do Asaas): no Card só a LISTA; gerar é no Lançar venda, com o CPF do cliente. */
+  soLista?: boolean;
 }) {
   const [gw, setGw] = useState<"pagarme" | "asaas">("pagarme");
   const [valor, setValor] = useState(valorSugerido ? valorSugerido.toFixed(2).replace(".", ",") : "");
@@ -141,6 +143,11 @@ export default function GerarLinkVenda({ refCard, setor, cliente, descricao, val
   const visiveis = links.lista.filter((l) => l.status !== "cancelado" || links.lista.length <= 4);
   return (
     <div className="space-y-2">
+      {soLista ? (
+        <p className="text-[12.5px]" style={{ color: "var(--ink3)" }}>
+          O link de cartão (Pagar.me parcelado ou Asaas recorrente) é gerado em <b style={{ color: "var(--ink)" }}>Lançar venda → Pagamento</b>, na linha de Crédito, com o <b style={{ color: "var(--ink)" }}>CPF de quem compra</b>. Os links deste Card aparecem aqui.
+        </p>
+      ) : <>
       <div className="flex flex-wrap gap-2 items-end">
         <label className="text-[12px] flex flex-col gap-1" style={{ color: "var(--ink3)" }}>Tipo
           <select className="rel-input" value={gw} onChange={(e) => trocarGateway(e.target.value as "pagarme" | "asaas")}>
@@ -160,11 +167,12 @@ export default function GerarLinkVenda({ refCard, setor, cliente, descricao, val
       </div>
       {recorrente ? (
         <p className="text-[12px]" style={{ color: "var(--ink3)" }}>
-          Cobra {vNum > 0 ? <b style={{ color: "var(--ink)" }}>{brl(vNum)}</b> : "o valor"} todo mês no cartão do cliente, <b style={{ color: "var(--ink)" }}>{nParc} vezes</b>{vNum > 0 ? <> (total {brl(vNum * nParc)})</> : null} e para sozinho — o QS grava o fim da cobrança no Asaas assim que o cliente paga a 1ª.
+          Cobra {vNum > 0 ? <b style={{ color: "var(--ink)" }}>{brl(vNum)}</b> : "o valor"} todo mês no cartão do cliente, <b style={{ color: "var(--ink)" }}>{nParc} vezes</b>{vNum > 0 ? <> (total {brl(vNum * nParc)})</> : null} e para sozinho na última (assinatura no CPF do cliente com o nº de meses).
         </p>
       ) : (
         <p className="text-[12px]" style={{ color: "var(--ink3)" }}>O cliente escolhe de 1x até {nParc}x sem juros, no valor total.</p>
       )}
+      </>}
       {erro && <Aviso tom="erro">{erro}</Aviso>}
       {visiveis.length > 0 && (
         <ul className="space-y-1.5">
@@ -177,14 +185,14 @@ export default function GerarLinkVenda({ refCard, setor, cliente, descricao, val
               </Etiqueta>
               {l.modo === "recorrente" && l.status === "pago" && (
                 <span className="text-[12px]" style={{ color: l.recorrencia_fim ? "var(--ink3)" : "var(--warn-ink)" }}>
-                  {l.recorrencia_fim ? `última cobrança até ${l.recorrencia_fim.split("-").reverse().join("/")}` : l.recorrencia_erro ? "⚠ fim da cobrança não gravado no Asaas — avise o Financeiro" : "gravando o fim da cobrança…"}
+                  {`${l.parcelas} cobranças e para`}
                 </span>
               )}
               <span className="flex-1" />
               {l.status === "aberto" && <>
                 <button type="button" className="underline text-[12px]" style={{ color: "var(--rel-ink)" }} onClick={() => void copiar(l)}>{copiado === l.id ? "copiado ✓" : "copiar link"}</button>
                 <a className="underline text-[12px]" style={{ color: "var(--ink3)" }} href={l.url} target="_blank" rel="noreferrer">abrir</a>
-                <button type="button" className="underline text-[12px]" style={{ color: "var(--ink2)" }} disabled={excluindo === l.id} onClick={() => void excluir(l, true)}>trocar link</button>
+                {!soLista && <button type="button" className="underline text-[12px]" style={{ color: "var(--ink2)" }} disabled={excluindo === l.id} onClick={() => void excluir(l, true)}>trocar link</button>}
                 <button type="button" className="underline text-[12px]" style={{ color: "var(--danger)" }} disabled={excluindo === l.id} onClick={() => void excluir(l, false)}>{excluindo === l.id ? "excluindo…" : "excluir"}</button>
               </>}
             </li>

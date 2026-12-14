@@ -206,8 +206,8 @@ export default function PainelDaVenda({ vendaId: vendaInicial, origem, onFechar,
             {/* ── Os mesmos 3 passos do closer ── */}
             {!encerrada && <PassoAPasso passos={passos} pagamentos={{ contexto: { ref: v.id, setor: origem, cliente: v.titular, pessoas: [v.titular, ...v.pessoas.map((x) => x.nome ?? "")].filter(Boolean) }, total: Number(v.valor_total ?? 0) || totalItens, pix: pixVenda }}
               cartao={<div className="rounded-xl p-3 space-y-2" style={{ border: "1px solid var(--line)" }}>
-                <p className="text-[12px] font-semibold uppercase tracking-wider" style={{ color: "var(--ink3)" }}>Link de cartão · Pagar.me ou Asaas</p>
-                <GerarLinkVenda refCard={v.id} setor={origem} cliente={v.titular} valorSugerido={Number(v.valor_total ?? 0) || totalItens || undefined} links={linksVenda} />
+                <p className="text-[12px] font-semibold uppercase tracking-wider" style={{ color: "var(--ink3)" }}>Links de cartão deste Card</p>
+                <GerarLinkVenda soLista refCard={v.id} setor={origem} cliente={v.titular} valorSugerido={Number(v.valor_total ?? 0) || totalItens || undefined} links={linksVenda} />
               </div>} />}
 
             {/* ── Passo 2: o mesmo bloco do contrato do cartão ── */}
