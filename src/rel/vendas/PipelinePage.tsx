@@ -17,7 +17,11 @@
 //               cartão: voltou de viagem, embarca sem seguro, aniversário.
 // -----------------------------------------------------------------------------
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Segmented } from "@/components/ui";
+import { Avatar, Segmented } from "@/components/ui";
+import "@/kanban/kanban.css";
+import { MenuColuna } from "@/kanban/Estrutura";
+import { useColunasPers } from "@/kanban/colunasPersonalizadas";
+import { corDoTextoSobre, tempoCurto } from "@/kanban/logica";
 import { useQsAuth } from "@/contexts/QsAuthContext";
 import {
   ETAPAS, gerarOportunidades, lerConfig, listarHunters, listarOportunidades, mudarOportunidade, nomeCurto, numerosDoPipeline, ORIGENS, ORIGENS_AUTO,
@@ -32,31 +36,65 @@ type Aba = "quadro" | "numeros" | "origens";
 const hojeIso = () => new Date(Date.now() - 3 * 3600_000).toISOString().slice(0, 10);
 
 // ── Quadro ──────────────────────────────────────────────────────────────────
-function Cartao({ o, onAbrir }: { o: Oportunidade; onAbrir: () => void }) {
+// 14/12 (Everton): igual ao Kanban de Negócios — faixa colorida em seta, "⋯" de
+// nome/cor (gestão), soma da coluna, cartão com borda colorida (classes kb-*).
+const COR_PADRAO: Record<Etapa, string> = {
+  oportunidade: "#39a8ef", contato: "#2fc6f6", proposta: "#47e4c2", negociacao: "#ffa900", ganho: "#1eae43", perdido: "#ff8b8b",
+};
+const IC_TEL = <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d="M22 16.9v3a2 2 0 0 1-2.2 2 19.8 19.8 0 0 1-8.6-3.1 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.1 4.2 2 2 0 0 1 4.1 2h3a2 2 0 0 1 2 1.7c.1 1 .4 1.9.7 2.8a2 2 0 0 1-.5 2.1L8 9.9a16 16 0 0 0 6 6l1.3-1.3a2 2 0 0 1 2.1-.4c.9.3 1.8.6 2.8.7a2 2 0 0 1 1.7 2z" /></svg>;
+const IC_CHAT = <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d="M21 11.5a8.4 8.4 0 0 1-9 8.4 8.5 8.5 0 0 1-3.8-.9L3 21l1.9-5.2A8.4 8.4 0 0 1 12 3a8.4 8.4 0 0 1 9 8.5z" /></svg>;
+
+function Cartao({ o, cor, agora, onAbrir, onArrastar, onSoltarArrasto, arrastando }: {
+  o: Oportunidade; cor: string; agora: Date; onAbrir: () => void; onArrastar: () => void; onSoltarArrasto: () => void; arrastando: boolean;
+}) {
   const acao = o.etapa === "ganho" || o.etapa === "perdido" ? null : situacaoAcao(o.proxima_acao_em);
   const prod = PRODUTOS.find((p) => p.id === o.produto);
+  const valor = Number(o.valor_ganho ?? o.valor_estimado) || 0;
+  const tel = o.cliente?.telefone?.replace(/[^\d+]/g, "");
+  const dias = Math.max(0, Math.floor((agora.getTime() - new Date(o.etapa_em).getTime()) / 86400000));
+  const parar = (e: { stopPropagation: () => void }) => e.stopPropagation();
   return (
-    <button type="button" draggable onDragStart={(e) => { e.dataTransfer.setData("text/plain", o.id); e.dataTransfer.effectAllowed = "move"; }}
-      onClick={onAbrir} className="rel-card w-full text-left p-2.5 space-y-1 transition-shadow hover:shadow-md cursor-grab active:cursor-grabbing">
-      <span className="block text-[13px] font-semibold truncate" style={{ color: "var(--ink)" }}>{o.cliente?.nome ?? "—"}</span>
-      <span className="block text-[12px] leading-snug line-clamp-2" style={{ color: "var(--ink2)" }}>{prod ? `${prod.emoji} ` : ""}{o.titulo}</span>
-      <span className="flex flex-wrap items-center gap-1 text-[11px]" style={{ color: "var(--ink3)" }}>
-        {(o.valor_ganho ?? o.valor_estimado) != null && <b style={{ color: "var(--ink)" }}>{reais(o.valor_ganho ?? o.valor_estimado)}</b>}
-        <span>· {o.dono?.name ? nomeCurto(o.dono.name).split(" ")[0] : "sem dono"}</span>
-        {o.origem !== "manual" && <span>· {ORIGENS[o.origem]}</span>}
+    <div role="button" tabIndex={0} draggable
+      className={`kb-cartao${arrastando ? " kb-cartao--arrastando" : ""}`} style={{ borderLeftColor: cor }}
+      onClick={onAbrir} onKeyDown={(e) => { if (e.key === "Enter") onAbrir(); }}
+      onDragStart={(e) => { e.dataTransfer.setData("text/plain", o.id); e.dataTransfer.effectAllowed = "move"; onArrastar(); }}
+      onDragEnd={onSoltarArrasto}
+      aria-label={`${o.cliente?.nome ?? "Oportunidade"}. Abrir`}>
+      <span className="kb-cartao__t">{o.cliente?.nome ?? "—"}</span>
+      <span className="kb-cartao__valor">{reais(valor)}</span>
+      <span className="kb-cartao__quando">{prod ? `${prod.emoji} ` : ""}{o.titulo}</span>
+      <span className="kb-cartao__campo"><span>Dono</span><span>{o.dono?.name ? nomeCurto(o.dono.name) : "sem dono"}</span></span>
+      {o.origem !== "manual" && <span className="kb-cartao__campo"><span>Origem</span><span>{ORIGENS[o.origem]}</span></span>}
+      <span className="kb-cartao__campo"><span>Dias na coluna</span><span>{dias}</span></span>
+      {o.proxima_acao && (
+        <span className="kb-cartao__campo"><span>Próxima ação</span>
+          <span>{o.proxima_acao_em ? `${new Date(o.proxima_acao_em).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })} · ` : ""}{o.proxima_acao}</span>
+        </span>
+      )}
+      {o.etapa === "perdido" && o.motivo_perda && <span className="kb-cartao__campo"><span>Motivo</span><span>{o.motivo_perda}</span></span>}
+      {acao && <div className="flex flex-wrap gap-1"><Etiqueta tom={acao.tom}>{acao.texto}</Etiqueta></div>}
+      <span className="kb-cartao__icones">
+        <a className="kb-ic" href={tel ? `tel:${tel}` : undefined} aria-disabled={!tel} onClick={parar} title={o.cliente?.telefone ? `Ligar: ${o.cliente.telefone}` : "Sem telefone"}>{IC_TEL}</a>
+        <a className="kb-ic" href={tel ? `https://wa.me/${tel.replace(/^\+/, "")}` : undefined} target="_blank" rel="noopener noreferrer" aria-disabled={!tel} onClick={parar} title="WhatsApp">{IC_CHAT}</a>
       </span>
-      {acao && <Etiqueta tom={acao.tom}>{acao.texto}</Etiqueta>}
-      {o.etapa === "perdido" && o.motivo_perda && <span className="block text-[11px]" style={{ color: "var(--err-ink)" }}>{o.motivo_perda}</span>}
-    </button>
+      <span className="kb-cartao__pe">
+        <span className="kb-cartao__ativ">Abrir cartão</span>
+        <span className="kb-cartao__tempo" title="Desde a última mudança">{tempoCurto(o.atualizado_em, agora)}</span>
+        {o.dono?.name ? <span title={o.dono.name}><Avatar name={o.dono.name} size={22} /></span> : null}
+      </span>
+    </div>
   );
 }
 
-function Quadro({ lista, eu, onAbrir, onMover }: {
-  lista: Oportunidade[]; eu: string; onAbrir: (id: string) => void; onMover: (o: Oportunidade, e: Etapa) => void;
+function Quadro({ lista, eu, supervisao, onAbrir, onMover, onNovo }: {
+  lista: Oportunidade[]; eu: string; supervisao: boolean; onAbrir: (id: string) => void; onMover: (o: Oportunidade, e: Etapa) => void; onNovo: () => void;
 }) {
   const [quem, setQuem] = useState<"todos" | "meus" | "sem">("todos");
   const [busca, setBusca] = useState("");
   const [sobre, setSobre] = useState<Etapa | null>(null);
+  const [arrastando, setArrastando] = useState<string | null>(null);
+  const { pers, salvar } = useColunasPers("pipeline_rel_colunas");
+  const agora = new Date();
   const t = busca.trim().toLowerCase();
   const visiveis = lista.filter((o) =>
     (quem === "todos" || (quem === "meus" ? o.dono_id === eu : !o.dono_id))
@@ -69,33 +107,45 @@ function Quadro({ lista, eu, onAbrir, onMover }: {
           options={[{ value: "todos", label: "Todos" }, { value: "meus", label: "Meus" }, { value: "sem", label: "Sem dono", count: lista.filter((o) => !o.dono_id && o.etapa !== "ganho" && o.etapa !== "perdido").length || undefined }]} />
         <div className="flex-1 min-w-[180px] max-w-xs"><Entrada value={busca} onChange={(e) => setBusca(e.target.value)} placeholder="Buscar cliente ou pedido" /></div>
       </div>
-      <div className="overflow-x-auto pb-2 -mx-1">
-        <div className="grid gap-2 px-1" style={{ gridTemplateColumns: `repeat(${ETAPAS.length}, minmax(210px, 1fr))`, minWidth: ETAPAS.length * 220 }}>
-          {ETAPAS.map((et) => {
-            const col = visiveis.filter((o) => o.etapa === et.id);
-            const soma = col.reduce((s, o) => s + (Number(o.valor_ganho ?? o.valor_estimado) || 0), 0);
-            return (
-              <section key={et.id}
-                onDragOver={(e) => { e.preventDefault(); setSobre(et.id); }}
-                onDragLeave={() => setSobre((s) => (s === et.id ? null : s))}
-                onDrop={(e) => {
-                  e.preventDefault(); setSobre(null);
-                  const o = lista.find((x) => x.id === e.dataTransfer.getData("text/plain"));
-                  if (o && o.etapa !== et.id) onMover(o, et.id);
-                }}
-                className="rounded-xl p-2 space-y-2 min-h-[200px]"
-                style={{ background: sobre === et.id ? "var(--rel-soft)" : "var(--card2)", border: "1px solid var(--line2)" }}>
-                <header className="px-1" title={et.dica}>
-                  <p className="text-[12px] font-bold uppercase tracking-wide" style={{ color: et.id === "ganho" ? "var(--rel-ink)" : et.id === "perdido" ? "var(--err-ink)" : "var(--ink2)" }}>
-                    {et.rotulo} <span className="tabular-nums">({col.length})</span>
-                  </p>
-                  <p className="text-[11px] tabular-nums" style={{ color: "var(--ink3)" }}>{soma ? reais(soma) : "—"}{(et.id === "ganho" || et.id === "perdido") ? " · 30 dias" : ""}</p>
-                </header>
-                {col.map((o) => <Cartao key={o.id} o={o} onAbrir={() => onAbrir(o.id)} />)}
-              </section>
-            );
-          })}
-        </div>
+      <div className="kb-quadro" style={{ padding: "4px 0 12px", minHeight: 460 }}>
+        {ETAPAS.map((et) => {
+          const col = visiveis.filter((o) => o.etapa === et.id);
+          const soma = col.reduce((s, o) => s + (Number(o.valor_ganho ?? o.valor_estimado) || 0), 0);
+          const nome = pers[et.id]?.nome || et.rotulo;
+          const cor = pers[et.id]?.cor || COR_PADRAO[et.id];
+          const fechada = et.id === "ganho" || et.id === "perdido";
+          return (
+            <section key={et.id} aria-label={`Coluna ${nome}`} className={`kb-col${sobre === et.id ? " kb-col--alvo" : ""}`}
+              onDragOver={(e) => { if (arrastando) { e.preventDefault(); e.dataTransfer.dropEffect = "move"; } }}
+              onDragEnter={(e) => { if (arrastando) { e.preventDefault(); setSobre(et.id); } }}
+              onDrop={(e) => {
+                e.preventDefault(); setSobre(null); setArrastando(null);
+                const o = lista.find((x) => x.id === e.dataTransfer.getData("text/plain"));
+                if (o && o.etapa !== et.id) onMover(o, et.id);
+              }}>
+              <div className="kb-col__cab" title={et.dica}>
+                <div className="kb-faixa" style={{ background: cor, color: corDoTextoSobre(cor) }}>
+                  <span className="kb-faixa__nome" title={nome}>{nome}</span>
+                  <span className="kb-faixa__n">{col.length}</span>
+                </div>
+                {supervisao && (
+                  <MenuColuna simples primeira ultima motivoNaoApaga={null} onApagar={async () => {}}
+                    etapa={{ id: et.id, funil_id: "pipeline_rel", nome, cor, ordem: 0, semantica: "aberta", ativo: true }}
+                    onEditar={async (m) => { if (m.nome || m.cor) await salvar(et.id, { ...(m.nome ? { nome: m.nome } : {}), ...(m.cor ? { cor: m.cor } : {}) }); }} />
+                )}
+              </div>
+              <div className="kb-col__soma">{reais(soma)}{fechada ? " · 30 dias" : ""}</div>
+              {!fechada && <button type="button" className="kb-col__novo" onClick={onNovo}>+ Nova oportunidade</button>}
+              <div className="kb-col__lista">
+                {!col.length && <div className="kb-col__vazia">Nenhuma oportunidade</div>}
+                {col.map((o) => (
+                  <Cartao key={o.id} o={o} cor={cor} agora={agora} arrastando={arrastando === o.id}
+                    onAbrir={() => onAbrir(o.id)} onArrastar={() => setArrastando(o.id)} onSoltarArrasto={() => { setArrastando(null); setSobre(null); }} />
+                ))}
+              </div>
+            </section>
+          );
+        })}
       </div>
       <p className="text-[11.5px]" style={{ color: "var(--ink3)" }}>Arraste o cartão pra mudar de etapa. Ganho pede o valor; Perdido pede o motivo.</p>
     </div>
@@ -326,7 +376,7 @@ export default function PipelinePage({ abrirId, onAbrirId, onAbrirCliente, onAbr
         ? <p className="text-[13px]" style={{ color: "var(--ink3)" }}>Carregando…</p>
         : lista.length === 0
           ? <div className="rel-card"><Vazio titulo="Nenhuma oportunidade ainda" texto="Crie a primeira, use a lista de Recompra ou ligue as origens automáticas." acao={<Botao variante="primario" onClick={() => setNova(true)}>Criar</Botao>} /></div>
-          : <Quadro lista={lista} eu={eu} onAbrir={(id) => onAbrirId(id)} onMover={mover} />)}
+          : <Quadro lista={lista} eu={eu} supervisao={supervisao} onAbrir={(id) => onAbrirId(id)} onMover={mover} onNovo={() => setNova(true)} />)}
       {aba === "numeros" && <Numeros fechadas={fechadas} />}
       {aba === "origens" && <Origens podeMudar={supervisao} eu={eu} onGerou={carregar} />}
 
