@@ -304,6 +304,11 @@ async function chamarApi<T>(acao: string, corpo: Record<string, unknown>): Promi
 }
 
 /** Traz pro quadro um cliente que já existe no Bitrix, pelo ID do negócio. */
+/** Negócio rápido (14/12): cria o cartão direto numa coluna do Pipeline. */
+export function criarNegocioRapido(d: { nome: string; telefone: string; valor: number | null; tipoVenda: string | null; etapa: Etapa; closerId?: string | null }) {
+  return chamarApi<{ ok: boolean; negocioId: string; leadId: string; clienteNovo: boolean; cliente: string; etapa: Etapa; com: string | null; comOutro: boolean }>("negocio-rapido", { ...d, closerId: d.closerId ?? null });
+}
+
 export function trazerDoBitrix(dealId: string, closerId?: string | null) {
   return chamarApi<{ ok: boolean; negocioId: string; etapa: Etapa; cliente?: string; com?: string | null; comOutro?: boolean }>("importar", { dealId, closerId: closerId ?? null });
 }
