@@ -17,12 +17,12 @@
 // 0351: cartão com família vira PASTA — "Família · N pessoas" e, aberto, quem vai.
 // 0352: com contrato por pessoa, a pasta mostra "contratos 2/4 assinados".
 // -----------------------------------------------------------------------------
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
+import React, { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import { supabase } from "@/lib/supabase";
 import { useQsAuth, coordena } from "@/contexts/QsAuthContext";
 import { Aviso, Botao, Etiqueta, Modal, Vazio } from "@/rel/ui";
 import { TIPOS_DE_VENDA, valorNumerico } from "@/components/sdr/agenda/DesfechoVenda";
-import { ETAPAS, ETAPAS_COM_FORECAST, ETAPAS_COM_MOTIVO, forecastCompleto, salvarNegocio, ETAPAS_FINAIS, NOME_ETAPA, paxDaPrevia, bancoSemPipelineV2, brl, dataBr, emPreVenda, espelharNoBitrix, listarNegocios, moverNegocio, nomeDoLead, seloDaVenda, trazerDoBitrix, useConfigDaArea, type Etapa, type Negocio } from "./lib";
+import { criarNegocioRapido, ETAPAS, ETAPAS_COM_FORECAST, ETAPAS_COM_MOTIVO, forecastCompleto, salvarNegocio, ETAPAS_FINAIS, NOME_ETAPA, paxDaPrevia, bancoSemPipelineV2, brl, dataBr, emPreVenda, espelharNoBitrix, listarNegocios, moverNegocio, nomeDoLead, seloDaVenda, trazerDoBitrix, useConfigDaArea, type Etapa, type Negocio } from "./lib";
 import NegocioPainel, { type LinksDoPainel } from "./NegocioPainel";
 import { Avatar, Btn } from "@/components/ui";
 import { corDoTextoSobre, tempoCurto } from "@/kanban/logica";
@@ -62,6 +62,7 @@ export default function PipelinePage({ abrirId, onAbrirId, links }: {
   const [busca, setBusca] = useState("");
   const [arrastando, setArrastando] = useState<string | null>(null);
   const [alvo, setAlvo] = useState<Etapa | null>(null);
+  const [novoNa, setNovoNa] = useState<Etapa | "topo" | null>(null);
   const [perdendo, setPerdendo] = useState<{ id: string; etapa: Etapa; motivo: string } | null>(null);
   // 0450: mover pra Em cotação/Em negociação sem forecast → pede tipo + valor antes.
   const [completando, setCompletando] = useState<{ id: string; etapa: Etapa; tipo: string; valor: string; ocupado?: boolean; erro?: string } | null>(null);
@@ -210,6 +211,13 @@ export default function PipelinePage({ abrirId, onAbrirId, links }: {
     }
   }
 
+  function depoisDeCriar(texto: string) {
+    setNovoNa(null);
+    setAviso(texto);
+    // o cartão pode ter entrado antes do período escolhido? não: nasce agora.
+    void carregar();
+  }
+
   if (abrirId) {
     return <NegocioPainel id={abrirId} onVoltar={() => { onAbrirId(null); void carregar(); }} links={links} />;
   }
@@ -235,7 +243,8 @@ export default function PipelinePage({ abrirId, onAbrirId, links }: {
           Vendas <b>{vendas.length}</b> · {brl(vendas.reduce((s, n) => s + valorDe(n), 0))}
         </span>
         <Btn onClick={() => void carregar()} title="Recarregar o quadro">Atualizar</Btn>
-        {config?.bitrix !== false && <Btn variant="primary" onClick={() => setTrazendo({ dealId: "", closerId: closerFiltro, ocupado: false, erro: null })}>Trazer do Bitrix</Btn>}
+        {config?.bitrix !== false && <Btn onClick={() => setTrazendo({ dealId: "", closerId: closerFiltro, ocupado: false, erro: null })}>Trazer do Bitrix</Btn>}
+        <Btn variant="primary" onClick={() => setNovoNa("topo")}>+ Criar</Btn>
       </header>
 
       <div className="kb-filtros">
@@ -287,8 +296,15 @@ export default function PipelinePage({ abrirId, onAbrirId, links }: {
                   </div>
                 </div>
                 <div className="kb-col__soma">{brl(total)}</div>
+                {ETAPAS_RAPIDO.includes(col.id) && (
+                  <button type="button" className="kb-col__novo" onClick={() => setNovoNa(novoNa === col.id ? null : col.id)}>+ Negócio rápido</button>
+                )}
                 <div className="kb-col__lista">
-                  {!itens.length && <div className="kb-col__vazia">Nenhum cliente</div>}
+                  {novoNa === col.id && (
+                    <NegocioRapidoCloser etapa={col.id} closers={gestao ? closers : null} closerInicial={closerFiltro}
+                      onCriado={depoisDeCriar} onCancelar={() => setNovoNa(null)} />
+                  )}
+                  {!itens.length && novoNa !== col.id && <div className="kb-col__vazia">Nenhum cliente</div>}
                   {itens.map((n) => {
                     const atrasada = n.proxima_acao_em && new Date(n.proxima_acao_em).getTime() < Date.now();
                     const fam = familias.get(n.id);
@@ -379,6 +395,11 @@ export default function PipelinePage({ abrirId, onAbrirId, links }: {
         </div>
       )}
 
+      {novoNa === "topo" && (
+        <NegocioRapidoCloser etapa="em_cotacao" escolherColuna closers={gestao ? closers : null} closerInicial={closerFiltro}
+          onCriado={depoisDeCriar} onCancelar={() => setNovoNa(null)} />
+      )}
+
       <Modal aberto={!!perdendo} titulo={perdendo?.etapa === "venda_cancelada" ? "Cancelar a venda" : "Marcar como perdido"} onFechar={() => setPerdendo(null)}
         rodape={<>
           <Botao variante="fantasma" onClick={() => setPerdendo(null)}>Cancelar</Botao>
@@ -451,6 +472,89 @@ export default function PipelinePage({ abrirId, onAbrirId, links }: {
           onKeyDown={(e) => { if (e.key === "Enter") void trazer(); }} />
         {trazendo?.erro && <div className="mt-2"><Aviso tom="erro">{trazendo.erro}</Aviso></div>}
       </Modal>
+    </div>
+  );
+}
+
+/** Colunas que aceitam negócio rápido (as de venda/cancelamento pedem a ficha de fechamento). */
+const ETAPAS_RAPIDO: Etapa[] = ["aguardando_reuniao", "reagendamento", "em_cotacao", "em_negociacao", "no_show", "oportunidade_futura"];
+
+/** Mini-form "Negócio rápido" (14/12, igual ao Kanban): na coluna ou pelo "+ Criar" do topo. */
+function NegocioRapidoCloser({ etapa: etapa0, escolherColuna, closers, closerInicial, onCriado, onCancelar }: {
+  etapa: Etapa;
+  /** "+ Criar" do topo: mostra o seletor de coluna. */
+  escolherColuna?: boolean;
+  /** Gestão: escolhe o closer (closer cria sempre pra si). */
+  closers: { id: string; name: string }[] | null;
+  closerInicial: string;
+  onCriado: (texto: string) => void;
+  onCancelar: () => void;
+}) {
+  const [nome, setNome] = useState("");
+  const [tel, setTel] = useState("");
+  const [valor, setValor] = useState("");
+  const [tipo, setTipo] = useState("");
+  const [etapa, setEtapa] = useState<Etapa>(etapa0);
+  const [closerId, setCloserId] = useState(closerInicial);
+  const [salvando, setSalvando] = useState(false);
+  const [erro, setErro] = useState<string | null>(null);
+  const pedeForecast = ETAPAS_COM_FORECAST.includes(etapa);
+
+  async function enviar(e: React.FormEvent) {
+    e.preventDefault();
+    if (salvando) return;
+    setErro(null);
+    if (nome.trim().length < 2) { setErro("Informe o nome do cliente."); return; }
+    if (tel.replace(/\D/g, "").length < 10) { setErro("Informe o telefone com DDD."); return; }
+    if (pedeForecast && (!tipo || !valorNumerico(valor))) { setErro(`${NOME_ETAPA[etapa]} pede tipo de venda e valor.`); return; }
+    if (closers && !closerId) { setErro("Escolha o closer."); return; }
+    setSalvando(true);
+    try {
+      const r = await criarNegocioRapido({ nome, telefone: tel, valor: valorNumerico(valor) || null, tipoVenda: tipo || null, etapa, closerId: closers ? closerId : null });
+      onCriado(r.comOutro
+        ? `${r.cliente} já está com ${r.com} (cartão em “${NOME_ETAPA[r.etapa]}”). Peça pra ${r.com} ou pro gestor passar pra você.`
+        : `${r.cliente} entrou em “${NOME_ETAPA[r.etapa]}”${r.clienteNovo ? "" : " (cliente que já estava no QS)"}.`);
+    } catch (err) {
+      setErro((err as Error).message);
+      setSalvando(false);
+    }
+  }
+
+  const form = (
+    <form className="kb-form" onSubmit={enviar}>
+      <input className="kb-in" placeholder="Nome do cliente" value={nome} onChange={(e) => setNome(e.target.value)} autoFocus aria-label="Nome do cliente" />
+      <input className="kb-in" placeholder="Telefone com DDD" inputMode="tel" value={tel} onChange={(e) => setTel(e.target.value)} aria-label="Telefone" />
+      <input className="kb-in" placeholder={pedeForecast ? "Valor previsto (R$)" : "Valor previsto (opcional)"} inputMode="decimal" value={valor}
+        onChange={(e) => setValor(e.target.value.replace(/[^\d.,]/g, ""))} aria-label="Valor previsto" />
+      <select className="kb-sel" value={tipo} onChange={(e) => setTipo(e.target.value)} aria-label="Tipo de venda">
+        <option value="">{pedeForecast ? "Tipo de venda…" : "Tipo de venda (opcional)"}</option>
+        {TIPOS_DE_VENDA.map((t) => <option key={t.id} value={t.id}>{t.nome}</option>)}
+      </select>
+      {escolherColuna && (
+        <select className="kb-sel" value={etapa} onChange={(e) => setEtapa(e.target.value as Etapa)} aria-label="Coluna">
+          {ETAPAS.filter((x) => ETAPAS_RAPIDO.includes(x.id)).map((x) => <option key={x.id} value={x.id}>{x.rotulo}</option>)}
+        </select>
+      )}
+      {closers && (
+        <select className="kb-sel" value={closerId} onChange={(e) => setCloserId(e.target.value)} aria-label="Closer">
+          <option value="">Closer…</option>
+          {closers.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+        </select>
+      )}
+      {erro && <span className="kb-erro-txt">{erro}</span>}
+      <div className="kb-form__acoes">
+        <Btn variant="ghost" onClick={onCancelar}>Cancelar</Btn>
+        <Btn variant="primary" type="submit" disabled={salvando}>{salvando ? "Criando…" : "Criar"}</Btn>
+      </div>
+    </form>
+  );
+  if (!escolherColuna) return <div className="kb-mini">{form}</div>;
+  return (
+    <div className="kb-fundo" onClick={onCancelar}>
+      <div className="kb-modal" onClick={(e) => e.stopPropagation()} role="dialog" aria-label="Negócio rápido">
+        <h2>Negócio rápido</h2>
+        {form}
+      </div>
     </div>
   );
 }

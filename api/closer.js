@@ -306,6 +306,68 @@ async function importarDoBitrix(u, body) {
 }
 
 /**
+ * NEGÓCIO RÁPIDO (14/12/2026, Everton: "igual ao Kanban"): o closer cria o cartão
+ * direto numa coluna do Pipeline com nome, telefone, valor e tipo de venda.
+ * Cliente: reaproveita o lead do QS com o MESMO telefone (só se houver exatamente 1);
+ * senão cria um lead já com o closer como dono — não entra na distribuição dos SDRs
+ * nem conta como lead novo no Monitor (igual ao "Trazer do Bitrix").
+ */
+const ETAPAS_RAPIDO = ['aguardando_reuniao', 'reagendamento', 'em_cotacao', 'em_negociacao', 'no_show', 'oportunidade_futura'];
+async function negocioRapido(u, body) {
+  const nome = String(body.nome || '').trim().replace(/\s+/g, ' ').slice(0, 160);
+  const tel = String(body.telefone || '').replace(/\D/g, '');
+  const etapa = String(body.etapa || '');
+  const valor = Number(body.valor) > 0 ? Math.round(Number(body.valor) * 100) / 100 : null;
+  const tipo = body.tipoVenda ? String(body.tipoVenda).replace(/\D/g, '').slice(0, 6) : null;
+  if (nome.length < 2) return { status: 400, body: { error: 'Informe o nome do cliente.' } };
+  if (tel.length < 10) return { status: 400, body: { error: 'Informe o telefone com DDD.' } };
+  if (!ETAPAS_RAPIDO.includes(etapa)) return { status: 400, body: { error: 'Essa coluna não aceita negócio rápido.' } };
+  if ((etapa === 'em_cotacao' || etapa === 'em_negociacao') && (!valor || !tipo)) {
+    return { status: 400, body: { error: 'Em cotação e Em negociação pedem tipo de venda e valor (forecast).' } };
+  }
+  const closerId = u.role === 'closer' ? u.id : (UUID_RE.test(String(body.closerId || '')) ? String(body.closerId) : u.id);
+
+  // Mesmo telefone (últimos 10 dígitos, sem o 55) → mesmo cliente, se for um só.
+  const fim = tel.slice(-10);
+  // telefone gravado com ou sem máscara: busca pelos 4 últimos e confere os dígitos aqui
+  const achados = (await rest(`qs_leads?select=id,full_name,phone&phone=ilike.*${fim.slice(-4)}*&limit=1000`).catch(() => [])) || [];
+  const iguais = achados.filter((l) => String(l.phone || '').replace(/\D/g, '').endsWith(fim));
+  let lead = iguais.length === 1 ? iguais[0] : null;
+  let novo = false;
+  if (!lead) {
+    const partes = nome.split(' ');
+    const criado = await rest('qs_leads', {
+      method: 'POST', prefer: 'return=representation',
+      body: {
+        full_name: nome, first_name: partes[0], last_name: partes.slice(1).join(' ') || null,
+        phone: tel.length <= 11 ? `55${tel}` : tel, owner_id: closerId, segment: 'Negócio rápido (Pipeline do closer)',
+      },
+    });
+    lead = Array.isArray(criado) ? criado[0] : criado;
+    if (!lead?.id) return { status: 500, body: { error: 'Não consegui criar o cliente no QS.' } };
+    novo = true;
+    await rest(`qs_lead_entradas?lead_id=eq.${lead.id}`, { method: 'DELETE', prefer: 'return=minimal' }).catch(() => null);
+  }
+
+  const nid = await rest('rpc/closer_negocio_trazer', {
+    method: 'POST',
+    body: { p_lead: lead.id, p_closer: closerId, p_texto: `Negócio rápido criado no Pipeline por ${u.name || 'closer'}.`, p_valor: valor },
+  });
+  const negocioId = Array.isArray(nid) ? nid[0] : nid;
+  if (!UUID_RE.test(String(negocioId || ''))) return { status: 500, body: { error: 'Não consegui abrir o cartão.' } };
+  const dono = (await rest(`qs_closer_negocios?select=closer_id,etapa,closer:qs_users!qs_closer_negocios_closer_id_fkey(name)&id=eq.${negocioId}&limit=1`).catch(() => []))?.[0];
+  const comOutro = Boolean(dono?.closer_id && dono.closer_id !== closerId);
+  // Cartão de outro closer: não mexe na coluna dele, só avisa.
+  if (!comOutro) {
+    await rest(`qs_closer_negocios?id=eq.${negocioId}`, {
+      method: 'PATCH', prefer: 'return=minimal',
+      body: { etapa, ...(valor ? { valor_previsto: valor } : {}), ...(tipo ? { tipo_venda: tipo } : {}) },
+    });
+  }
+  return { status: 200, body: { ok: true, negocioId, leadId: lead.id, clienteNovo: novo, cliente: lead.full_name, etapa: comOutro ? dono?.etapa : etapa, com: dono?.closer?.name || null, comOutro } };
+}
+
+/**
  * 0515: grava o SDR do cartão no campo "Quem fez o agendamento" (alias sdr_agendou)
  * do negócio no Bitrix — é de lá que a comissão lê hoje. Sem SDR → "Não se aplica".
  */
@@ -952,6 +1014,11 @@ async function handler(req, res) {
       if (!bitrixConfigurado()) return res.status(503).json({ error: 'Falta BITRIX_WEBHOOK_BASE na Vercel.' });
       if (!(u.role === 'closer' || ehGestao(u))) return res.status(403).json({ error: 'Só closer e gestão do Comercial.' });
       const r = await importarDoBitrix(u, body);
+      return res.status(r.status).json(r.body);
+    }
+    if (acao === 'negocio-rapido') {
+      if (!(u.role === 'closer' || ehGestao(u))) return res.status(403).json({ error: 'Só closer e gestão do Comercial.' });
+      const r = await negocioRapido(u, body);
       return res.status(r.status).json(r.body);
     }
     // 0207: pré-venda marcada/desfeita no banco (RPC closer_pre_venda) → Bitrix agora.
