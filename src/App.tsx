@@ -37,6 +37,8 @@ import { ehHashDoFinStfv, usePodeAbrirFinStfv } from "@/fin-stfv/acesso";
 // aberta pelo item "Kanban" do menu ou por #kanban/<funil>. Ver src/kanban.
 const KanbanApp = lazy(() => import("@/kanban/KanbanApp"));
 import { ehHashDoKanban } from "@/kanban/entrada";
+/** Kanban aberto pela Área do Closer (#kanban…?de=closer): a casca é a do closer. */
+const kanbanDoCloser = () => /[?&]de=closer(&|$)/.test(window.location.hash);
 // Fluxos do QS (09/12/2026): o mapa de tudo que existe no QS, pra todos os setores. Ver src/fluxos.
 const FluxosApp = lazy(() => import("@/fluxos/FluxosApp"));
 import { ehHashDosFluxos } from "@/fluxos/entrada";
@@ -260,14 +262,8 @@ function AppContent() {
         </Suspense>
       );
     }
-    // Kanban: vale pra todos os setores (o banco filtra os funis de cada um).
-    if (hashKanban && currentUser) {
-      return (
-        <Suspense fallback={<div className="min-h-screen" style={{ background: "var(--bg)" }} />}>
-          <KanbanApp usuario={currentUser} />
-        </Suspense>
-      );
-    }
+    // Kanban (14/12): abre DENTRO da casca da área de onde veio (o AppShell troca as
+    // telas pelo quadro quando o endereço é #kanban), com o menu lateral à vista.
     if (hashFinStfv && podeFinStfv) {
       return (
         <Suspense fallback={<div className="min-h-screen" style={{ background: "var(--bg)" }} />}>
@@ -291,7 +287,7 @@ function AppContent() {
       );
     }
 
-    if (currentUser && (currentUser.role === "closer" || (hashCloser && podeAbrirAreaCloser(currentUser)))) {
+    if (currentUser && (currentUser.role === "closer" || ((hashCloser || (hashKanban && kanbanDoCloser())) && podeAbrirAreaCloser(currentUser)))) {
       return (
         <ChatAppDockProvider>
           <Suspense fallback={<div className="min-h-screen" style={{ background: "var(--bg)" }} />}>

@@ -60,7 +60,8 @@ const OPCAO_NOVO_FUNIL = "__novo_funil_expedicoes";
 
 const FILTROS_INICIAIS: FiltrosQuadro = { busca: "", responsavelId: null, situacao: "abertos", criadoDias: null };
 
-export default function KanbanApp({ usuario }: { usuario: UsuarioKanban }) {
+/** `embutido`: aberto dentro da casca das áreas (14/12) — o menu lateral já leva de volta, sem "Voltar". */
+export default function KanbanApp({ usuario, embutido = false }: { usuario: UsuarioKanban; embutido?: boolean }) {
   const rota0 = useMemo(lerRota, []);
   const [origem] = useState<OrigemKanban | null>(rota0.origem);
   const ehAdmin = usuario.role === "admin";
@@ -331,7 +332,7 @@ export default function KanbanApp({ usuario }: { usuario: UsuarioKanban }) {
   // ── Tela ───────────────────────────────────────────────────────────────────
   const topo = (
     <header className="kb-topo">
-      <Btn variant="ghost" onClick={() => voltarDoKanban(origem)} title="Voltar pra área">← Voltar</Btn>
+      {!embutido && <Btn variant="ghost" onClick={() => voltarDoKanban(origem)} title="Voltar pra área">← Voltar</Btn>}
       <h1>Negócios</h1>
       {funisQuadro.length > 0 && (
         <select className="kb-sel kb-sel--funil" value={funilId ?? ""} aria-label="Funil"

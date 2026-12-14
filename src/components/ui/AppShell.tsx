@@ -11,7 +11,7 @@
 // Quem usa só passa os grupos e reage a `onIr` — a navegação de cada setor
 // continua sendo a dela (hash no Rel/Fin/Ops, estado no Comercial).
 // -----------------------------------------------------------------------------
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { Suspense, lazy, useEffect, useRef, useState, type ReactNode } from "react";
 import { setoresDe, useQsAuth } from "@/contexts/QsAuthContext";
 import { useTheme } from "@/contexts/ThemeContext";
 import { NOME_SETOR, type Setor } from "@/components/sdr/types";
@@ -24,7 +24,29 @@ import { useNatal } from "@/natal/natal";
 import BotaoBaixarBolinha from "@/bolinha/BaixarBolinha";
 import { abrirReportesTi } from "@/reporteTi/entrada";
 import { abrirFinStfv, usePodeAbrirFinStfv } from "@/fin-stfv/acesso";
+import { ITEM_KANBAN, ehHashDoKanban } from "@/kanban/entrada";
 import "./ui.css";
+
+// Kanban dentro da casca (14/12/2026, Everton): "quando eu clico parece que sai da
+// tela do QS". Com #kanban no endereço a casca continua (menu lateral, setor, sino)
+// e o quadro entra no lugar das telas. Baixa só quando alguém abre.
+const KanbanApp = lazy(() => import("@/kanban/KanbanApp"));
+
+/** Acompanha se o endereço é do Kanban. */
+function useNoKanban() {
+  const [no, setNo] = useState(ehHashDoKanban);
+  useEffect(() => {
+    const ler = () => setNo(ehHashDoKanban());
+    window.addEventListener("hashchange", ler);
+    return () => window.removeEventListener("hashchange", ler);
+  }, []);
+  return [no, setNo] as const;
+}
+/** Sai do endereço do Kanban sem navegar (a área assume com a tela pedida). */
+function sairDoKanban() {
+  history.replaceState(null, "", window.location.pathname + window.location.search);
+  window.dispatchEvent(new HashChangeEvent("hashchange"));
+}
 
 export interface ShellItem {
   id: string;
@@ -94,7 +116,7 @@ function useFora(aberto: boolean, fechar: () => void) {
 
 export default function AppShell({
   setor, groups, active, onNavigate, notifications, userActions = [], extraSectors = [], comercial,
-  onBeforeSwitch, onSettings, settingsActive, mainClassName, children, after, naGestao, naFinStfv,
+  onBeforeSwitch: antesDeTrocar, onSettings, settingsActive, mainClassName, children, after, naGestao, naFinStfv,
 }: {
   setor: Setor;
   groups: ShellGroup[];
@@ -131,6 +153,9 @@ export default function AppShell({
   const [gaveta, setGaveta] = useState(false);
   const [senha, setSenha] = useState(false);
   const verFinStfv = usePodeAbrirFinStfv(currentUser?.email);
+  const [noKanban, setNoKanban] = useNoKanban();
+  // Trocar de setor ou sair com o Kanban aberto: o endereço do Kanban não vai junto.
+  const onBeforeSwitch = () => { if (noKanban) { setNoKanban(false); sairDoKanban(); } antesDeTrocar?.(); };
   const setorRef = useFora(setorAberto, () => setSetorAberto(false));
   const userRef = useFora(userAberto, () => setUserAberto(false));
   if (!currentUser) return null;
@@ -140,7 +165,16 @@ export default function AppShell({
   // No painel de Gestão nenhum setor está "aberto": nada leva o check.
   const fixo = naFinStfv ? FIN_STFV : naGestao ? GESTAO : null;
   const aqui = (s: Setor) => !fixo && s === setor;
-  const ir = (id: string) => { setGaveta(false); onNavigate(id); };
+  const ir = (id: string) => {
+    setGaveta(false);
+    if (noKanban) {
+      if (id === ITEM_KANBAN) return; // já está nele
+      setNoKanban(false);
+      sairDoKanban();
+    }
+    onNavigate(id);
+  };
+  const ativo = noKanban ? ITEM_KANBAN : active;
   const buscar = () => window.dispatchEvent(new KeyboardEvent("keydown", { key: "k", ctrlKey: true }));
 
   const side = (
@@ -242,7 +276,7 @@ export default function AppShell({
           <div key={g.label ?? gi} style={{ display: "contents" }}>
             {g.label && <div className="qs-side__group">{g.label}</div>}
             {g.items.map((it) => (
-              <button key={it.id} type="button" className="qs-nav" aria-current={active === it.id ? "page" : undefined} onClick={() => ir(it.id)}>
+              <button key={it.id} type="button" className="qs-nav" aria-current={ativo === it.id ? "page" : undefined} onClick={() => ir(it.id)}>
                 {it.icon}<span className="qs-nav__label">{it.label}</span>
                 {!!it.count && <span className={`qs-nav__n${it.late ? " qs-nav__n--danger" : ""}`}>{it.count}</span>}
                 {it.selo && <span className="qs-nav__selo">{it.selo}</span>}
@@ -313,7 +347,13 @@ export default function AppShell({
       </header>
       {gaveta && <div className="qs-scrim" onClick={() => setGaveta(false)} aria-hidden />}
       {side}
-      <main className={`qs-main ${mainClassName ?? ""}`}>{children}</main>
+      {noKanban ? (
+        <main className="qs-main qs-main--kanban">
+          <Suspense fallback={null}><KanbanApp usuario={currentUser} embutido /></Suspense>
+        </main>
+      ) : (
+        <main className={`qs-main ${mainClassName ?? ""}`}>{children}</main>
+      )}
       <Neve />
       {after}
       <ChangePasswordModal open={senha} onClose={() => setSenha(false)} />

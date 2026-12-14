@@ -15,7 +15,9 @@
 //   3. INCREMENTAL (depois da importação): negócios com DATE_MODIFY >= último
 //      ponto − 2 min, comentários desses negócios, histórico novo (> último ID).
 //
-// Negócio APAGADO no Bitrix: por ora o cartão fica (anotado no docs/KANBAN.md).
+//   4. FAXINA (1x por hora, 14/12/2026): cartão aberto cujo negócio foi APAGADO
+//      no Bitrix sai do QS (apagar no Bitrix não muda DATE_MODIFY de ninguém, então
+//      o incremental nunca via). Antes disso o QS mostrava 56 e o Bitrix 52.
 // Comentário novo num negócio que não mudou DATE_MODIFY só chega quando alguém
 // abre o cartão (acao 'puxar-historico') — limitação do crm.timeline.comment.list,
 // que só filtra um negócio por vez.
@@ -429,6 +431,15 @@ export async function rodarSync({ prazoMs = 45_000, forcarEstrutura = false, fun
         if (r.fim) break;
       }
       resumo.incremental = { negocios: mexidos.length, comentarios, historico };
+
+      // Faxina dos apagados (1x por hora; com o botão "sincronizar", na hora).
+      const fax = (await lerEstado('faxina')) || { em: null };
+      const venceu = !fax.em || Date.now() - new Date(fax.em).getTime() > UMA_HORA;
+      if ((venceu || forcarEstrutura) && temTempo()) {
+        const r = await faxinaApagados(temTempo);
+        if (r.completa) await gravarEstado('faxina', { em: new Date().toISOString(), ...r });
+        resumo.faxina = r;
+      }
     }
   } catch (e) {
     // A rodada para aqui; o que andou já está salvo. A próxima (2 min) continua.
@@ -440,6 +451,48 @@ export async function rodarSync({ prazoMs = 45_000, forcarEstrutura = false, fun
   }
   resumo.ms = Date.now() - inicio;
   return resumo;
+}
+
+// ── 4. Faxina: negócios apagados no Bitrix ─────────────────────────────────
+/**
+ * Confere os cartões ABERTOS do QS contra o Bitrix, 2.500 ids por chamada
+ * (50 comandos × 50 ids). Só apaga o que o Bitrix respondeu que não existe:
+ * comando que deu erro não conta como "apagado".
+ */
+async function faxinaApagados(temTempo) {
+  const ids = [];
+  for (let desde = 0; ; ) {
+    const r = await rest(`kb_cartoes?select=bitrix_deal_id&fechado=eq.false&bitrix_deal_id=gt.${desde}&order=bitrix_deal_id.asc&limit=1000`);
+    const lote = (r || []).map((c) => Number(c.bitrix_deal_id)).filter(Number.isFinite);
+    ids.push(...lote);
+    if (lote.length < 1000) break;
+    desde = lote[lote.length - 1];
+  }
+  const sumidos = [];
+  let conferidos = 0;
+  for (const bloco of emLotes(ids, 50 * 50)) {
+    if (!temTempo()) return { completa: false, conferidos, apagados: 0 };
+    const pedacos = emLotes(bloco, 50);
+    const cmd = {};
+    pedacos.forEach((p, i) => { cmd[`c${i}`] = `crm.deal.list?${p.map((id) => `filter[ID][]=${id}`).join('&')}&select[]=ID`; });
+    const { result } = await bxBatch(cmd, 30_000);
+    pedacos.forEach((p, i) => {
+      const lista = result[`c${i}`];
+      if (!Array.isArray(lista)) return; // erro nesse pedaço: não decide nada
+      conferidos += p.length;
+      const existe = new Set(lista.map((d) => Number(d.ID)));
+      for (const id of p) if (!existe.has(id)) sumidos.push(id);
+    });
+  }
+  // Trava de segurança: se "sumiu" mais de 5% de uma vez, algo está errado (permissão, filtro) — não apaga.
+  if (sumidos.length > Math.max(20, ids.length * 0.05)) {
+    console.warn('[kanban] faxina: muitos sumidos, não apaguei', sumidos.length);
+    return { completa: true, conferidos, apagados: 0, suspeito: sumidos.length };
+  }
+  for (const lote of emLotes(sumidos, 200)) {
+    await rest(`kb_cartoes?bitrix_deal_id=in.(${lote.join(',')})&fechado=eq.false`, { method: 'DELETE', prefer: 'return=minimal' });
+  }
+  return { completa: true, conferidos, apagados: sumidos.length, ids: sumidos.slice(0, 50) };
 }
 
 /** Progresso pra tela de status (admin). */
