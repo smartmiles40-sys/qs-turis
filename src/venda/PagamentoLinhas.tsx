@@ -9,7 +9,7 @@
 // de pagamento" virou botão grande (o link de texto ninguém via). Tudo isto vai pro
 // Financeiro (Vendas reservadas / contas a receber), com o que cada forma pede.
 // -----------------------------------------------------------------------------
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { Botao, Campo, Entrada } from "@/rel/ui";
 import {
   AJUDA_FORMA, FORMAS_LINHA, ROTULO_FORMA, brl, conferirPagamento, formaLegada, linhaVazia, problemaDaLinha,
@@ -17,13 +17,69 @@ import {
 } from "./vendaFinal";
 import { lerValor } from "./vendaRegras";
 import GerarPixVenda, { type ContextoPix } from "./GerarPixVenda";
+import { gerarLinkQs, type LinkQs } from "./GerarLinkVenda";
+import { marcaDoLink } from "./juntarLinks";
 
-export default function PagamentoLinhas({ linhas, total, onLinhas, pix }: {
+/** 15/12: links de cartão do Card/venda — o que já foi gerado aparece na linha; sem link, gera ali mesmo. */
+export interface LinksDaVenda { ref: string; setor: "closer" | "rel" | "ops"; cliente: string; lista: LinkQs[]; onNovo: (l: LinkQs) => void }
+
+const NOME_GW = { pagarme: "Pagar.me", asaas: "Asaas" } as const;
+function LinkDaLinha({ linha, links, onMarcar }: { linha: LinhaPagamento; links: LinksDaVenda; onMarcar: (obs: string) => void }) {
+  const [gerando, setGerando] = useState(false);
+  const [erro, setErro] = useState<string | null>(null);
+  const [copiado, setCopiado] = useState(false);
+  const recorrente = linha.forma === "credito_recorrente";
+  const total = lerValor(linha.valor) ?? 0;
+  const n = Math.max(1, Math.floor(Number(linha.parcelas) || 1));
+  const ligado = links.lista.find((k) => linha.obs.includes(marcaDoLink(k.id)) && k.status !== "cancelado" && k.status !== "expirado");
+  if (ligado) {
+    const st = ligado.status === "pago" ? `pago${ligado.pagador_nome ? ` · ${ligado.pagador_nome}` : ""}` : "aguardando pagamento";
+    return (
+      <div className="mt-2 rounded-lg px-3 py-2 text-[12.5px] flex flex-wrap items-center gap-2" style={{ background: "var(--rel-soft)", color: "var(--rel-ink)" }}>
+        <span aria-hidden>🔗</span>
+        <b>Link {NOME_GW[ligado.gateway]} já gerado</b>
+        <span>{ligado.modo === "recorrente" ? `${brl(Number(ligado.valor))}/mês · ${ligado.parcelas} meses` : `${brl(Number(ligado.valor))} · até ${ligado.parcelas}x`} · {st}</span>
+        <span className="flex-1" />
+        <button type="button" className="underline" onClick={async () => { try { await navigator.clipboard.writeText(ligado.url); setCopiado(true); setTimeout(() => setCopiado(false), 2500); } catch { /* sem permissão */ } }}>{copiado ? "copiado ✓" : "copiar link"}</button>
+        <a className="underline" href={ligado.url} target="_blank" rel="noreferrer">abrir</a>
+      </div>
+    );
+  }
+  const max = recorrente ? 24 : 12;
+  const min = recorrente ? 2 : 1;
+  const porMes = recorrente ? Math.round((total / n) * 100) / 100 : 0;
+  const problema = !(total >= 5) ? "Coloque o valor da linha pra gerar o link." : n > max || n < min ? (recorrente ? "Recorrente: de 2 a 24 meses (campo Parcelas)." : "Pagar.me: até 12 parcelas.") : null;
+  async function gerar() {
+    if (problema) { setErro(problema); return; }
+    setGerando(true); setErro(null);
+    try {
+      const k = await gerarLinkQs({ gateway: recorrente ? "asaas" : "pagarme", valor: recorrente ? porMes : total, parcelas: n, ref: links.ref, setor: links.setor, cliente: links.cliente });
+      links.onNovo(k);
+      onMarcar(linha.obs.trim() ? `${linha.obs.trim()} · ${marcaDoLink(k.id)}` : marcaDoLink(k.id));
+    } catch (e) { setErro((e as Error).message); }
+    finally { setGerando(false); }
+  }
+  return (
+    <div className="mt-2 flex flex-wrap items-center gap-2">
+      <Botao variante="primario" disabled={gerando} onClick={() => void gerar()}>
+        {gerando ? "Gerando…" : recorrente ? `Gerar link Asaas · ${n}x de ${brl(porMes)}/mês` : `Gerar link Pagar.me · até ${n}x de ${brl(total)}`}
+      </Botao>
+      <span className="text-[12px]" style={{ color: "var(--ink3)" }}>
+        {recorrente ? "Cobra todo mês e para sozinho no último." : "O cliente escolhe de 1x até o nº de parcelas, sem juros."} Já gerou no passo 1? Ele aparece aqui sozinho.
+      </span>
+      {erro && <p className="w-full text-[12px]" style={{ color: "var(--err-ink)" }}>{erro}</p>}
+    </div>
+  );
+}
+
+export default function PagamentoLinhas({ linhas, total, onLinhas, pix, links }: {
   linhas: LinhaPagamento[];
   total: number;
   onLinhas: (l: LinhaPagamento[]) => void;
   /** 13/12: com isto, toda linha de Pix ganha o "Gerar Pix" (QR + copia e cola, Conta Simples). */
   pix?: ContextoPix;
+  /** 15/12: com isto, linha de Crédito / Crédito recorrente mostra o link já gerado ou gera ali. */
+  links?: LinksDaVenda;
 }) {
   const lista = linhas.length ? linhas : [linhaVazia()];
   const c = conferirPagamento(lista, total);
@@ -90,6 +146,9 @@ export default function PagamentoLinhas({ linhas, total, onLinhas, pix }: {
                 <GerarPixVenda valor={lerValor(l.valor) ?? 0} contexto={pix} descricao={`Pagamento ${n + 1}`}
                   onRecebido={(dia) => { if (!l.data) mudar(l.chave, { data: dia }); }} />
               </div>
+            )}
+            {links && (l.forma === "credito" || l.forma === "credito_recorrente") && (
+              <LinkDaLinha linha={l} links={links} onMarcar={(obs) => mudar(l.chave, { obs })} />
             )}
             {prob && <p className="text-[12px] mt-1.5" style={{ color: "var(--err-ink)" }}>{prob}</p>}
           </div>
