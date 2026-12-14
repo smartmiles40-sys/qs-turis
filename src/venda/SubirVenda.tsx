@@ -91,7 +91,9 @@ import ExtratoAnalise from "./ExtratoAnalise";
 import PagamentoLinhas from "./PagamentoLinhas";
 import GerarPixVenda, { juntarPixNasLinhas, pixDoRef, type ContextoPix } from "./GerarPixVenda";
 import { supabase } from "@/lib/supabase";
-import { linksDoRef } from "./GerarLinkVenda";
+import { linksDoRef, type LinkQs } from "./GerarLinkVenda";
+import { juntarLinksNasLinhas } from "./juntarLinks";
+import type { LinksDaVenda } from "./PagamentoLinhas";
 import BlocosDaVenda from "./BlocosDaVenda";
 import { STATUS_ANALISE, abrirPedidoSem0230, analisarRascunho, analisarVendaGravada, type Analise } from "./analise";
 import { anexarPropostas, desfazerAnexos, listarPropostasDaVenda, vincularPropostas, type PropostaAnexada } from "./propostaAnexo";
@@ -235,6 +237,8 @@ export default function SubirVenda({ origem, aberto, onFechar, onSalvo, negocio,
   // 13/12 (Everton: "o mais automático possível"): os Pix que já caíram entram sozinhos nas linhas de
   // pagamento (valor + data + identificação), uma vez ao abrir. Ninguém digita de novo.
   const pixPuxados = useRef(false);
+  // 15/12: os links de cartão (Pagar.me/Asaas) gerados no Card também entram sozinhos (abertos ou pagos).
+  const [linksGerados, setLinksGerados] = useState<LinkQs[]>([]);
   useEffect(() => {
     if (!aberto) { pixPuxados.current = false; return; }
     if (modo === null || pixPuxados.current || !pixRef) return;
@@ -242,7 +246,14 @@ export default function SubirVenda({ origem, aberto, onFechar, onSalvo, negocio,
     void pixDoRef(pixRef).then((lista) => {
       const caiu = lista.filter((p) => p.status === "recebido" && p.recebido_em).reverse();   // mais antigo primeiro
       if (caiu.length) setLinhas((atual) => juntarPixNasLinhas(atual, caiu));
-    }).catch(() => undefined);
+    }).catch(() => undefined)
+      .then(() => linksDoRef(pixRef))
+      .then((lks) => {
+        if (!lks) return;
+        setLinksGerados(lks);
+        const valem = lks.filter((k) => k.status === "aberto" || k.status === "pago").reverse();
+        if (valem.length) setLinhas((atual) => juntarLinksNasLinhas(atual, valem));
+      }).catch(() => undefined);
   }, [aberto, modo, pixRef]);
   useEffect(() => {
     if (!aberto || ehCloser || usuarios !== null) return;
@@ -1194,6 +1205,10 @@ A regra é subir a venda com a maior parte já emitida. Consolidar mesmo assim? 
     cliente: pessoa.nome.trim(),
     pessoas: [pessoa.nome, ...todosAcompanhantes().map((v) => v.nome)].map((x) => x.trim()).filter(Boolean),
   };
+  const linksDaVenda: LinksDaVenda | undefined = pixRef ? {
+    ref: pixRef, setor: origem, cliente: pessoa.nome.trim(), lista: linksGerados,
+    onNovo: (k) => setLinksGerados((l) => [k, ...l]),
+  } : undefined;
   const titulo = `${modo === "entrada" ? "Registrar o pagamento" : modo === "consolidar" ? "Lançar venda" : "Subir venda"}${pessoa.nome ? ` — ${pessoa.nome}` : ""}`;
   return (
     <Modal aberto={aberto} titulo={titulo} onFechar={onFechar} largura={880}
@@ -1386,7 +1401,7 @@ A regra é subir a venda com a maior parte já emitida. Consolidar mesmo assim? 
                   <b>No contrato está:</b> {doContrato.forma_pagamento}
                 </p>
               )}
-              <PagamentoLinhas linhas={linhas} total={total} onLinhas={setLinhas} pix={contextoPix} />
+              <PagamentoLinhas linhas={linhas} total={total} onLinhas={setLinhas} pix={contextoPix} links={linksDaVenda} />
             </section>
             <section className="rel-card p-4 space-y-3">
               <TituloGuia n="C">Antes de consolidar</TituloGuia>
@@ -1574,7 +1589,7 @@ A regra é subir a venda com a maior parte já emitida. Consolidar mesmo assim? 
                   <b>No contrato está:</b> {doContrato.forma_pagamento}
                 </p>
               )}
-              <PagamentoLinhas linhas={linhas} total={total} onLinhas={setLinhas} pix={contextoPix} />
+              <PagamentoLinhas linhas={linhas} total={total} onLinhas={setLinhas} pix={contextoPix} links={linksDaVenda} />
               <Campo rotulo="Observação para o Financeiro" dica="Ex.: boleto todo dia 10, parte no cartão da mãe, Pix do sinal já caiu.">
                 <textarea className="rel-input" rows={2} value={obsFin} onChange={(e) => setObsFin(e.target.value)} />
               </Campo>

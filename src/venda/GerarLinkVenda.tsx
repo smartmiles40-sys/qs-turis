@@ -36,6 +36,13 @@ async function chamar(corpo: Record<string, unknown>): Promise<{ link?: LinkQs; 
   }
 }
 
+/** 15/12: gerar direto (linha de pagamento do Lançar venda). */
+export async function gerarLinkQs(p: { gateway: "pagarme" | "asaas"; valor: number; parcelas: number; ref: string; setor: string; cliente: string; descricao?: string }) {
+  const r = await chamar({ acao: "gerar", modo: p.gateway === "asaas" ? "recorrente" : "parcelado", ...p });
+  if (r.erro || !r.link) throw new Error(r.erro ?? "Não gerou o link.");
+  return r.link;
+}
+
 /** Os links de um Card/venda (uma consulta). */
 export async function linksDoRef(ref: string): Promise<LinkQs[]> {
   const r = await chamar({ acao: "status", ref });
