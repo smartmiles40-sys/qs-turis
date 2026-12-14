@@ -36,7 +36,8 @@ export const ETAPAS: { id: Etapa; rotulo: string; cor: string }[] = [
   { id: "em_negociacao", rotulo: "Em negociação", cor: "#7C3AED" },
   { id: "no_show", rotulo: "No-show", cor: "#DC2626" },
   { id: "oportunidade_futura", rotulo: "Oportunidade futura", cor: "#0E7490" },
-  { id: "aguardando_emissao", rotulo: "Aguardando emissão", cor: "#A16207" },
+  // 14/12 (Everton): "Aguardando emissão" virou "Venda lançada" (lançada, esperando assinatura e 1º pagamento).
+  { id: "aguardando_emissao", rotulo: "Venda lançada", cor: "#A16207" },
   { id: "venda_cancelada", rotulo: "Venda cancelada", cor: "#9F1239" },
   { id: "perdido", rotulo: "Perdido", cor: "#B91C1C" },
   { id: "venda_realizada", rotulo: "Venda realizada", cor: "#15803D" },

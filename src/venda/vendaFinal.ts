@@ -744,3 +744,59 @@ export function escolherRascunho(local: RascunhoTela | null, banco: RascunhoTela
   if (banco && (!gravada || gravada - t(banco.salvo_em) <= 5 * 60 * 1000)) return { r: banco, de: "banco" };
   return null;
 }
+
+
+// ── 14/12/2026 (Everton): LANÇAR × FINALIZAR ───────────────────────────────
+// Lançar a venda (closer) exige TUDO GERADO E ENVIADO: contrato enviado e, para cada
+// forma de pagamento, o meio de pagar gerado (Pix no QS; link do cartão/recorrente).
+// O cliente NÃO precisa ter assinado nem pago — isso é do "Revisar e finalizar".
+const FORMAS_PIX = new Set(["pix", "pix_entrada"]);
+const FORMAS_LINK = new Set(["credito", "credito_recorrente", "link", "cartao"]);
+
+export interface GeradoParaLancar {
+  linhas: Pick<LinhaPagamento, "forma" | "valor">[];
+  /** Status do contrato do cartão (gerando/enviado/visualizado/assinado/recusado/cancelado/erro). */
+  statusContrato: string | null;
+  /** Há Pix gerado no QS para este Card (pendente, pago ou a conferir). */
+  temPixGerado: boolean;
+  /** Há link de pagamento no Card, ou o pedido de link ao Financeiro já foi feito. */
+  temLinkOuPedido: boolean;
+}
+export function faltasDoGeradoParaLancar(g: GeradoParaLancar): string[] {
+  const f: string[] = [];
+  if (!["enviado", "visualizado", "assinado"].includes(String(g.statusContrato ?? ""))) {
+    f.push("Contrato: envie o contrato ao cliente antes de lançar (não precisa estar assinado).");
+  }
+  const formas = new Set(g.linhas.filter((l) => l.forma && String(l.valor ?? "").trim()).map((l) => String(l.forma)));
+  if ([...formas].some((x) => FORMAS_PIX.has(x)) && !g.temPixGerado) {
+    f.push("Pagamento: gere o Pix no Card (botão GERAR PIX) antes de lançar — não precisa estar pago.");
+  }
+  if ([...formas].some((x) => FORMAS_LINK.has(x)) && !g.temLinkOuPedido) {
+    f.push("Pagamento: cole o link do cartão/recorrente no bloco Pagamento do Card, ou peça o link ao Financeiro, antes de lançar.");
+  }
+  return f;
+}
+
+// FINALIZAR ("Venda realizada"): contrato ASSINADO e 1º pagamento CONFIRMADO
+// (Pix do QS que caiu, parcela baixada no Financeiro ou pagamento marcado como pago).
+export interface SituacaoParaFinalizar {
+  consolidada: boolean;
+  statusContrato: string | null;
+  /** Contratos por pessoa (família): assinados / total. null = contrato único do cartão. */
+  contratosFamilia?: { assinados: number; total: number } | null;
+  pagoNoQs: number;
+  parcelasPagasNoFinanceiro: number;
+  marcadoPago: boolean;
+}
+export function faltasParaFinalizar(s: SituacaoParaFinalizar): string[] {
+  const f: string[] = [];
+  if (!s.consolidada) f.push("A venda ainda não foi lançada.");
+  const fam = s.contratosFamilia && s.contratosFamilia.total > 0 ? s.contratosFamilia : null;
+  if (fam ? fam.assinados < fam.total : s.statusContrato !== "assinado") {
+    f.push(fam ? `Contrato assinado: ${fam.assinados} de ${fam.total}.` : "Contrato: o cliente ainda não assinou.");
+  }
+  if (!(s.pagoNoQs > 0 || s.parcelasPagasNoFinanceiro > 0 || s.marcadoPago)) {
+    f.push("1º pagamento: ainda não caiu (Pix do QS, parcela baixada no Financeiro ou pagamento marcado como pago).");
+  }
+  return f;
+}

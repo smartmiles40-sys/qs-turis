@@ -32,6 +32,11 @@ import { supabase } from "@/lib/supabase";
 import { useQsAuth, coordena } from "@/contexts/QsAuthContext";
 import { notifyError, notifySuccess } from "@/lib/qs/notify";
 import { Aviso, Botao, Campo, Entrada, Etiqueta, Modal } from "@/rel/ui";
+import { faltasParaFinalizar } from "@/venda/vendaFinal";
+import { parcelasDoNegocio } from "@/clientes/visaoCruzada";
+import type { ParcelaReal } from "@/clientes/visaoCruzadaRegras";
+import { familiasDosNegocios } from "@/venda/familia";
+import { ehFamilia, resumoContratosFamilia, type FamiliaDaVenda as PastaDaFamilia } from "@/venda/familiaRegras";
 import { STATUS_PROPOSTA, TIPOS, TOM_PROPOSTA, type StatusProposta } from "@/propostas/lib";
 import FichaFechamento from "./FichaFechamento";
 import FichaFechamentoResumo from "./FichaFechamentoResumo";
@@ -172,11 +177,33 @@ export default function NegocioPainel({ id, onVoltar, links }: { id: string; onV
 
   // 13/12: pagamentos gerados no Card (Pix Conta Simples) — marcam sozinhos quando caem.
   const pixCard = usePixDoRef(n?.id ?? null);
+  // 14/12 (Everton): FINALIZAR a venda = contrato assinado + 1º pagamento confirmado, revisado no botão.
+  const [fin, setFin] = useState<{ parcelasPagas: number; familia: { assinados: number; total: number } | null } | null>(null);
+  const [revisando, setRevisando] = useState(false);
+  useEffect(() => {
+    if (!n?.id || !n.consolidada_em) { setFin(null); return; }
+    let vivo = true;
+    void Promise.all([
+      parcelasDoNegocio(n.id).catch(() => [] as ParcelaReal[]),
+      familiasDosNegocios([n.id]).catch(() => new Map()),
+    ]).then(([ps, fams]) => {
+      if (!vivo) return;
+      const fam = (fams as Map<string, PastaDaFamilia>).get(n.id);
+      const rc = fam && ehFamilia(fam) ? resumoContratosFamilia(fam) : null;
+      setFin({ parcelasPagas: (ps ?? []).filter((p) => p.status === "pago").length, familia: rc && rc.total > 0 ? { assinados: rc.assinados, total: rc.total } : null });
+    });
+    return () => { vivo = false; };
+  }, [n?.id, n?.consolidada_em, n?.status_contrato, n?.status_pagamento, versaoFamilia]);
   if (erro) return <div className="space-y-3"><Botao onClick={onVoltar}>← Voltar ao pipeline</Botao><Aviso tom="erro">{erro}</Aviso></div>;
   if (!n) return <p className="text-sm" style={{ color: "var(--ink3)" }}>Carregando…</p>;
   const nome = nomeDoLead(n.lead);
   const consolidada = !!n.consolidada_em;
   const encerrado = n.etapa === "perdido" || n.etapa === "venda_cancelada";
+  const faltasFinalizar = faltasParaFinalizar({
+    consolidada, statusContrato: n.status_contrato, contratosFamilia: fin?.familia ?? null,
+    pagoNoQs: pixCard.pago, parcelasPagasNoFinanceiro: fin?.parcelasPagas ?? 0, marcadoPago: n.status_pagamento === "pago",
+  });
+  const aFinalizar = consolidada && n.etapa === "aguardando_emissao";
   const preVenda = emPreVenda(n);
   const totalItens = somaDosItens(itensVenda);
   const selo = seloDaVenda(n);
@@ -235,6 +262,11 @@ export default function NegocioPainel({ id, onVoltar, links }: { id: string; onV
     }
     if (et === "venda_cancelada" && !consolidada) {
       setAviso({ tom: "erro", t: 'Este cartão não tem venda reservada ou consolidada pra cancelar. Se o cliente desistiu antes de fechar, use "Perdido".' });
+      return;
+    }
+    if (et === "venda_realizada" && consolidada) {
+      if (faltasFinalizar.length) { setAviso({ tom: "aviso", t: `Pra finalizar falta: ${faltasFinalizar.join(" ")}` }); return; }
+      setRevisando(true);
       return;
     }
     if (et === "venda_realizada" && !consolidada) {
@@ -336,6 +368,45 @@ export default function NegocioPainel({ id, onVoltar, links }: { id: string; onV
       {aba === "fechamento" && (
       <div className="grid grid-cols-1 lg:grid-cols-[1fr_380px] gap-5 items-start">
         <div className="space-y-5 min-w-0">
+          {aFinalizar && (
+            <section className="rel-card p-4" id="bloco-finalizar">
+              <div className="flex flex-wrap items-center gap-2 mb-2">
+                <h2 className="text-[14px] font-bold flex-1" style={{ color: "var(--ink)" }}>Finalizar a venda</h2>
+                <Etiqueta tom={faltasFinalizar.length ? "aviso" : "rel"}>{faltasFinalizar.length ? "Falta completar" : "Pronta pra finalizar"}</Etiqueta>
+              </div>
+              <p className="text-[13px] mb-2" style={{ color: "var(--ink2)" }}>
+                A venda já foi lançada (conta no Dashboard e no Bitrix). Vai pra <b>Venda realizada</b> quando o cliente assinar o contrato e o 1º pagamento cair.
+              </p>
+              <ul className="text-[13px] space-y-1 mb-3">
+                {([
+                  ["Contrato assinado", !faltasFinalizar.some((f) => f.startsWith("Contrato"))],
+                  ["1º pagamento confirmado", !faltasFinalizar.some((f) => f.startsWith("1º pagamento"))],
+                ] as const).map(([t, ok]) => (
+                  <li key={t} style={{ color: ok ? "var(--ink)" : "var(--ink3)" }}>{ok ? "✓" : "○"} {t}</li>
+                ))}
+              </ul>
+              {faltasFinalizar.length > 0 && <p className="text-[12px] mb-2" style={{ color: "var(--ink3)" }}>{faltasFinalizar.join(" ")}</p>}
+              <Botao variante="primario" disabled={ocupado || faltasFinalizar.length > 0} onClick={() => setRevisando(true)}>Revisar e finalizar venda</Botao>
+            </section>
+          )}
+          <Modal aberto={revisando} titulo="Revisar e finalizar a venda" onFechar={() => setRevisando(false)}
+            rodape={<>
+              <Botao variante="fantasma" onClick={() => setRevisando(false)}>Voltar</Botao>
+              <Botao variante="primario" disabled={ocupado || faltasFinalizar.length > 0}
+                onClick={() => { setRevisando(false); void rodar(() => moverEEspelhar("venda_realizada"), "Venda finalizada: foi pra Venda realizada."); }}>
+                Finalizar venda
+              </Botao>
+            </>}>
+            <dl className="text-[13px] grid grid-cols-[150px_1fr] gap-y-1.5">
+              <dt style={{ color: "var(--ink3)" }}>Cliente</dt><dd style={{ color: "var(--ink)" }}>{nome}</dd>
+              <dt style={{ color: "var(--ink3)" }}>Valor da venda</dt><dd style={{ color: "var(--ink)" }}>{brl(totalDoCard)}</dd>
+              <dt style={{ color: "var(--ink3)" }}>Contrato</dt><dd style={{ color: "var(--ink)" }}>{fin?.familia ? `${fin.familia.assinados} de ${fin.familia.total} assinados` : n.status_contrato === "assinado" ? "Assinado" : (n.status_contrato ?? "Não enviado")}</dd>
+              <dt style={{ color: "var(--ink3)" }}>Pix do QS que caiu</dt><dd style={{ color: "var(--ink)" }}>{brl(pixCard.pago)}</dd>
+              <dt style={{ color: "var(--ink3)" }}>Parcelas pagas</dt><dd style={{ color: "var(--ink)" }}>{fin?.parcelasPagas ?? 0} no Financeiro{n.status_pagamento === "pago" ? " · marcado como pago" : ""}</dd>
+              <dt style={{ color: "var(--ink3)" }}>Closer</dt><dd style={{ color: "var(--ink)" }}>{n.closer?.name ?? "—"}</dd>
+            </dl>
+            {faltasFinalizar.length > 0 && <div className="mt-3"><Aviso tom="aviso">{faltasFinalizar.join(" ")}</Aviso></div>}
+          </Modal>
           {!encerrado && <PassoAPasso passos={passos} pagamentos={{ contexto: { ref: n.id, setor: "closer", cliente: nome, pessoas: [nome] }, total: totalDoCard, pix: pixCard }} />}
 
           {/* Contrato à parte da venda (29/10): sempre no cartão, antes ou depois de consolidar; sem ZapSign, modo manual. */}
