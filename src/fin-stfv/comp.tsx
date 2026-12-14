@@ -10,14 +10,33 @@ export { Botao, Campo, Entrada, Modal, Aviso, Vazio, Etiqueta } from "@/rel/ui";
 export const STFV_CSS = `${REL_CSS}
 :root { --rel: #0F766E; --rel-hover: #115E59; --rel-ink: #0F766E; --rel-soft: #E6F4F2; }
 html.dark { --rel-ink: #5EEAD4; --rel-soft: rgba(45, 212, 191, .14); }
-.stfv-tab { width: 100%; border-collapse: collapse; font-size: 13.5px; }
-.stfv-tab th { text-align: left; font-size: 11.5px; font-weight: 600; color: var(--ink3); padding: 10px 12px; border-bottom: 1px solid var(--line); white-space: nowrap; user-select: none; }
-.stfv-tab td { padding: 10px 12px; border-bottom: 1px solid var(--line); color: var(--ink); vertical-align: top; }
+.stfv-tab { width: 100%; border-collapse: collapse; font-size: 13.5px; --zebra: #F2F8F4; --zebra-hover: #E2F0E7; --cab: #E8F3EC; --tot: #D9EDE1; --grade: #D5E3DA; }
+html.dark .stfv-tab { --zebra: rgba(255,255,255,.035); --zebra-hover: rgba(45,212,191,.10); --cab: rgba(45,212,191,.10); --tot: rgba(45,212,191,.16); --grade: rgba(255,255,255,.10); }
+.stfv-tab th { text-align: left; font-size: 11.5px; font-weight: 700; color: var(--ink2); padding: 10px 12px; background: var(--cab); border-bottom: 2px solid var(--grade); white-space: nowrap; user-select: none; }
+.stfv-tab td { padding: 10px 12px; border-bottom: 1px solid var(--grade); color: var(--ink); vertical-align: top; background: var(--card); }
+/* 13/12: linhas alternadas branco / verde-claro para separar um lançamento do outro */
+.stfv-tab tbody tr:nth-child(even) td { background: var(--zebra); }
 .stfv-tab tr:last-child td { border-bottom: none; }
-.stfv-tab tbody tr:hover td { background: var(--card2); }
+.stfv-tab tbody tr:hover td { background: var(--zebra-hover); }
 .stfv-tab .num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .stfv-tab tr.atrasado td:first-child { box-shadow: inset 3px 0 0 var(--red, #DC2626); }
 .stfv-tab th.ord { cursor: pointer; }
+/* Grade (fluxo de caixa, DRE): linhas de coluna e de linha marcadas, como planilha */
+.stfv-grade th, .stfv-grade td { border-right: 1px solid var(--grade); }
+.stfv-grade th:last-child, .stfv-grade td:last-child { border-right: none; }
+.stfv-grade thead th { border-bottom: 1px solid var(--grade); text-align: center; }
+.stfv-grade thead th:first-child { text-align: left; }
+.stfv-grade tbody tr:nth-child(even) td { background: var(--card); }
+.stfv-grade tbody tr.tot td { background: var(--tot); font-weight: 700; border-top: 1px solid var(--grade); }
+.stfv-grade tbody tr.grp td { background: var(--zebra); font-weight: 600; }
+.stfv-grade tbody tr.det td { background: var(--card); font-size: 12.5px; color: var(--ink2); }
+.stfv-grade tbody tr.det td.num { color: inherit; }
+.stfv-grade tbody tr.fim td { background: var(--tot); font-weight: 800; border-top: 2px solid var(--rel); }
+.stfv-grade tbody tr:hover td { background: var(--zebra-hover); }
+.stfv-grade td:first-child, .stfv-grade th:first-child { position: sticky; left: 0; z-index: 1; }
+/* 13/12: no Financeiro o fundo fica limpo (sem flocos/neve do Clima de Natal) para ler os números */
+html.natal .qs-main { background-image: none !important; }
+.qs-neve { display: none !important; }
 .stfv-tag { display: inline-flex; align-items: center; gap: 4px; font-size: 11px; padding: 1px 7px; border-radius: 999px; background: var(--card2); color: var(--ink2); border: 1px solid var(--line); max-width: 260px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .stfv-sit { display: inline-flex; align-items: center; gap: 4px; font-size: 11.5px; font-weight: 600; padding: 2px 8px; border-radius: 999px; white-space: nowrap; }
 .stfv-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 10px; margin-bottom: 14px; }

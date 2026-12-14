@@ -113,7 +113,7 @@ export function DrePage({ variante }: { variante: "gerencial" | "avah" | "centro
       </div>
       {!d || !tot ? <p style={{ color: "var(--ink3)" }}>Calculando…</p> : (
         <div className="rel-card" style={{ overflowX: "auto" }}>
-          <table className="stfv-tab" style={{ minWidth: 640 }}>
+          <table className="stfv-tab stfv-grade" style={{ minWidth: 640 }}>
             <thead><tr><th>Categoria</th>{varias && colunas.map((c) => <Fragment key={c}><th className="num">{rotCol(c)}</th>{ah && <th className="num">AH %</th>}</Fragment>)}<th className="num">{varias ? "Total" : rotCol(colunas[0] ?? hoje().slice(0, 7))}</th><th className="num">AV %</th></tr></thead>
             <tbody>
               {LINHAS_DRE.map((l) => {
@@ -121,18 +121,18 @@ export function DrePage({ variante }: { variante: "gerencial" | "avah" | "centro
                 const on = aberto.has(l.id);
                 return (
                   <Fragment key={l.id}>
-                    <tr style={{ cursor: cats.length ? "pointer" : undefined }} onClick={() => setAberto((s) => { const n = new Set(s); if (n.has(l.id)) n.delete(l.id); else n.add(l.id); return n; })}>
+                    <tr className="grp" style={{ cursor: cats.length ? "pointer" : undefined }} onClick={() => setAberto((s) => { const n = new Set(s); if (n.has(l.id)) n.delete(l.id); else n.add(l.id); return n; })}>
                       <td style={{ fontWeight: 600 }}>{cats.length ? (on ? "▾ " : "▸ ") : ""}{l.id} {l.nome}</td>
                       {varias && celulasLinha(tot[l.id], false)}
                       <td className="num" style={{ fontWeight: 600, color: cor(soma(tot[l.id])) }}>{brl(soma(tot[l.id]))}</td><td className="num">{pct(soma(tot[l.id]), base)}</td>
                     </tr>
                     {on && cats.map(([k, arr]) => (
-                      <tr key={k}><td style={{ paddingLeft: 32, color: "var(--ink2)" }}>{k === "_sem" ? "Sem categoria" : idx.cat[k]?.nome}</td>
+                      <tr key={k} className="det"><td style={{ paddingLeft: 32 }}>{k === "_sem" ? "Sem categoria" : idx.cat[k]?.nome}</td>
                         {varias && celulasLinha(arr, false)}
                         <td className="num" style={{ color: cor(soma(arr)) }}>{brl(soma(arr))}</td><td className="num">{pct(soma(arr), base)}</td></tr>
                     ))}
                     {l.total && (
-                      <tr style={{ background: "var(--rel-soft)" }}>
+                      <tr className="tot">
                         <td style={{ fontWeight: 700 }}>{l.total.id} {l.total.nome}</td>
                         {varias && celulasLinha(tot[l.total.id], true)}
                         <td className="num" style={{ fontWeight: 700, color: cor(soma(tot[l.total.id])) }}>{brl(soma(tot[l.total.id]))}</td><td className="num" style={{ fontWeight: 700 }}>{pct(soma(tot[l.total.id]), base)}</td>

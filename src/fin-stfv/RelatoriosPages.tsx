@@ -75,18 +75,18 @@ function FluxoDiario({ periodo, contas }: { periodo: Periodo; contas: string[] }
         </div>
       </div>
       <div className="rel-card" style={{ overflowX: "auto" }}>
-        <table className="stfv-tab" style={{ minWidth: 720 }}>
+        <table className="stfv-tab stfv-grade" style={{ minWidth: 720 }}>
           <thead><tr><th>Data</th><th className="num">Recebimentos</th><th className="num">Pagamentos</th><th className="num">Transferências (entrada)</th><th className="num">Transferências (saída)</th><th className="num">Saldo Final</th></tr></thead>
           <tbody>
-            <tr><td style={{ color: "var(--ink3)" }}>Saldo inicial</td><td /><td /><td /><td /><td className="num" style={{ color: cor(dados.inicial) }}>{brl(dados.inicial)}</td></tr>
+            <tr className="tot"><td>Saldo inicial</td><td /><td /><td /><td /><td className="num" style={{ color: cor(dados.inicial) }}>{brl(dados.inicial)}</td></tr>
             {dados.dias.map((d) => (
-              <tr key={d.data} style={d.data === h ? { fontWeight: 700 } : undefined}>
+              <tr key={d.data} className={d.data === h ? "grp" : undefined} style={d.data === h ? { fontWeight: 700 } : undefined}>
                 <td>{dataBR(d.data)}{d.data === h ? " (hoje)" : ""}</td>
                 <td className="num">{brl(d.rec)}</td><td className="num">{brl(d.pag)}</td><td className="num">{brl(d.te)}</td><td className="num">{brl(d.ts)}</td>
                 <td className="num" style={{ color: cor(d.saldo) }}>{brl(d.saldo)}</td>
               </tr>
             ))}
-            <tr style={{ fontWeight: 700 }}><td>Total</td><td className="num">{brl(t.rec)}</td><td className="num">{brl(t.pag)}</td><td className="num">{brl(t.te)}</td><td className="num">{brl(t.ts)}</td><td className="num">{brl(dados.dias.at(-1)?.saldo ?? dados.inicial)}</td></tr>
+            <tr className="fim"><td>Total</td><td className="num">{brl(t.rec)}</td><td className="num">{brl(t.pag)}</td><td className="num">{brl(t.te)}</td><td className="num">{brl(t.ts)}</td><td className="num">{brl(dados.dias.at(-1)?.saldo ?? dados.inicial)}</td></tr>
           </tbody>
         </table>
       </div>
@@ -128,10 +128,10 @@ function FluxoMensalTab({ ano, contas }: { ano: number; contas: string[] }) {
     const id = `${chave}:${grupo}`;
     return (
       <Fragment key={id}>
-        <tr style={{ cursor: "pointer" }} onClick={() => setAberto((s) => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n; })}>
+        <tr className="grp" style={{ cursor: "pointer" }} onClick={() => setAberto((s) => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n; })}>
           <td style={{ paddingLeft: 24 }}>{aberto.has(id) ? "▾" : "▸"} {grupo}</td>{celulas((i, c) => sinal * somaCats(o, ks, i, c))}
         </tr>
-        {aberto.has(id) && ks.map((k) => <tr key={k}><td style={{ paddingLeft: 48, color: "var(--ink2)" }}>{k === "_sem" ? "Sem categoria" : idx.cat[k]?.nome}</td>{celulas((i, c) => sinal * o[k][i][c])}</tr>)}
+        {aberto.has(id) && ks.map((k) => <tr key={k} className="det"><td style={{ paddingLeft: 48, color: "var(--ink2)" }}>{k === "_sem" ? "Sem categoria" : idx.cat[k]?.nome}</td>{celulas((i, c) => sinal * o[k][i][c])}</tr>)}
       </Fragment>
     );
   });
@@ -164,23 +164,23 @@ function FluxoMensalTab({ ano, contas }: { ano: number; contas: string[] }) {
         <Botao onClick={exportar}>Exportar</Botao>
       </div>
       <div className="rel-card" style={{ overflowX: "auto" }}>
-        <table className="stfv-tab" style={{ minWidth: 1200 }}>
+        <table className="stfv-tab stfv-grade" style={{ minWidth: 1200 }}>
           <thead>
-            <tr><th rowSpan={cols.length > 1 ? 2 : 1} style={{ position: "sticky", left: 0, background: "var(--card)" }}>Fluxo de caixa {ano}</th>
+            <tr><th rowSpan={cols.length > 1 ? 2 : 1}>Fluxo de caixa {ano}</th>
               {f.meses.map((m) => <th key={m} colSpan={cols.length} className="num">{rotMes(m)}</th>)}<th colSpan={cols.length} className="num">Total</th></tr>
             {cols.length > 1 && <tr>{[...f.meses, "t"].map((m) => cols.map((c) => <th key={`${m}${c}`} className="num">{c === "prev" ? "Previsto" : "Realizado"}</th>))}</tr>}
           </thead>
           <tbody>
-            <tr><td><b>Saldo do Mês Anterior</b></td>{f.meses.map((_, i) => cols.map((c) => <td key={`${i}${c}`} className="num" style={{ color: cor(f.saldoAnterior[i][c]) }}>{brl(f.saldoAnterior[i][c])}</td>))}{cols.map((c) => <td key={c} />)}</tr>
-            <tr><td><b>Total de Recebimentos</b></td>{celulas((i, c) => totalLinha(f.rec, i, c), true)}</tr>
+            <tr className="tot"><td>Saldo do Mês Anterior</td>{f.meses.map((_, i) => cols.map((c) => <td key={`${i}${c}`} className="num" style={{ color: cor(f.saldoAnterior[i][c]) }}>{brl(f.saldoAnterior[i][c])}</td>))}{cols.map((c) => <td key={c} />)}</tr>
+            <tr className="tot"><td>Total de Recebimentos</td>{celulas((i, c) => totalLinha(f.rec, i, c), true)}</tr>
             {blocoCats(f.rec, 1, "rec")}
-            <tr><td><b>Total de Pagamentos</b></td>{celulas((i, c) => -totalLinha(f.pag, i, c), true)}</tr>
+            <tr className="tot"><td>Total de Pagamentos</td>{celulas((i, c) => -totalLinha(f.pag, i, c), true)}</tr>
             {blocoCats(f.pag, -1, "pag")}
-            <tr><td><b>Geração de Caixa do Período</b></td>{celulas(geracao, true)}</tr>
-            <tr><td><b>Total de Transferências</b></td>{celulas((i, c) => f.te[i][c] - f.ts[i][c], true)}</tr>
-            <tr><td style={{ paddingLeft: 24 }}>Transferência de Entrada</td>{celulas((i, c) => f.te[i][c])}</tr>
-            <tr><td style={{ paddingLeft: 24 }}>Transferência de Saída</td>{celulas((i, c) => -f.ts[i][c])}</tr>
-            <tr><td><b>Saldo Final de Caixa</b></td>{f.meses.map((_, i) => cols.map((c) => <td key={`${i}${c}`} className="num" style={{ fontWeight: 700, color: cor(saldoFinal(i, c)) }}>{brl(saldoFinal(i, c))}</td>))}{cols.map((c) => <td key={c} />)}</tr>
+            <tr className="tot"><td>Geração de Caixa do Período</td>{celulas(geracao, true)}</tr>
+            <tr className="tot"><td>Total de Transferências</td>{celulas((i, c) => f.te[i][c] - f.ts[i][c], true)}</tr>
+            <tr className="det"><td style={{ paddingLeft: 24 }}>Transferência de Entrada</td>{celulas((i, c) => f.te[i][c])}</tr>
+            <tr className="det"><td style={{ paddingLeft: 24 }}>Transferência de Saída</td>{celulas((i, c) => -f.ts[i][c])}</tr>
+            <tr className="fim"><td>Saldo Final de Caixa</td>{f.meses.map((_, i) => cols.map((c) => <td key={`${i}${c}`} className="num" style={{ fontWeight: 700, color: cor(saldoFinal(i, c)) }}>{brl(saldoFinal(i, c))}</td>))}{cols.map((c) => <td key={c} />)}</tr>
           </tbody>
         </table>
       </div>
