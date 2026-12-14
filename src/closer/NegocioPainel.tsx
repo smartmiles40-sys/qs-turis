@@ -36,7 +36,7 @@ import { faltasParaFinalizar } from "@/venda/vendaFinal";
 import { parcelasDoNegocio } from "@/clientes/visaoCruzada";
 import type { ParcelaReal } from "@/clientes/visaoCruzadaRegras";
 import { familiasDosNegocios } from "@/venda/familia";
-import { ehFamilia, resumoContratosFamilia, type FamiliaDaVenda } from "@/venda/familiaRegras";
+import { ehFamilia, resumoContratosFamilia, type FamiliaDaVenda as PastaDaFamilia } from "@/venda/familiaRegras";
 import { STATUS_PROPOSTA, TIPOS, TOM_PROPOSTA, type StatusProposta } from "@/propostas/lib";
 import FichaFechamento from "./FichaFechamento";
 import FichaFechamentoResumo from "./FichaFechamentoResumo";
@@ -188,7 +188,7 @@ export default function NegocioPainel({ id, onVoltar, links }: { id: string; onV
       familiasDosNegocios([n.id]).catch(() => new Map()),
     ]).then(([ps, fams]) => {
       if (!vivo) return;
-      const fam = (fams as Map<string, FamiliaDaVenda>).get(n.id);
+      const fam = (fams as Map<string, PastaDaFamilia>).get(n.id);
       const rc = fam && ehFamilia(fam) ? resumoContratosFamilia(fam) : null;
       setFin({ parcelasPagas: (ps ?? []).filter((p) => p.status === "pago").length, familia: rc && rc.total > 0 ? { assinados: rc.assinados, total: rc.total } : null });
     });
@@ -372,7 +372,7 @@ export default function NegocioPainel({ id, onVoltar, links }: { id: string; onV
             <section className="rel-card p-4" id="bloco-finalizar">
               <div className="flex flex-wrap items-center gap-2 mb-2">
                 <h2 className="text-[14px] font-bold flex-1" style={{ color: "var(--ink)" }}>Finalizar a venda</h2>
-                <Etiqueta tom={faltasFinalizar.length ? "aviso" : "ok"}>{faltasFinalizar.length ? "Falta completar" : "Pronta pra finalizar"}</Etiqueta>
+                <Etiqueta tom={faltasFinalizar.length ? "aviso" : "rel"}>{faltasFinalizar.length ? "Falta completar" : "Pronta pra finalizar"}</Etiqueta>
               </div>
               <p className="text-[13px] mb-2" style={{ color: "var(--ink2)" }}>
                 A venda já foi lançada (conta no Dashboard e no Bitrix). Vai pra <b>Venda realizada</b> quando o cliente assinar o contrato e o 1º pagamento cair.
