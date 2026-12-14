@@ -216,7 +216,11 @@
 .qs-shell:has(.kb-pipeline) { height: calc(100dvh/var(--qs-zoom,1)); overflow: hidden; }
 .qs-main:has(.kb-pipeline) { min-height: 0; overflow: hidden; }
 .qs-area-conteudo:has(.kb-pipeline) { padding: 0 !important; flex: 1; min-height: 0; display: flex; flex-direction: column; }
-.kb-app.kb-pipeline { flex: 1; min-height: 0; height: auto; }
+/* Altura própria (14/12): no QS real a cadeia de alturas da casca não chegava até aqui e o
+   quadro ficava com ~20 px (só a pontinha das faixas). A tela inteira menos a barra do celular. */
+.kb-app.kb-pipeline { flex: none; min-height: 0; height: calc(100dvh/var(--qs-zoom,1)); }
+@media (max-width: 1023px) { .kb-app.kb-pipeline { height: calc(100dvh/var(--qs-zoom,1) - 52px); } }
+.kb-pipeline .kb-quadro { min-height: 280px; }
 .kb-pipeline__resumo { font-size: 13px; color: var(--muted); font-variant-numeric: tabular-nums; }
 .kb-pipeline__resumo b { color: var(--text); }
 .kb-pipeline__avisos { padding: 10px 16px 0; display: flex; flex-direction: column; gap: 8px; }

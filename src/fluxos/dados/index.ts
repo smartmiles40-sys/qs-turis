@@ -25,6 +25,7 @@ export const VISAO_GERAL: { setor: string; titulo: string; texto: string }[] = [
 ];
 
 export const MUDANCAS: Mudanca[] = [
+  { data: "14/12/2026", setor: "comercial", texto: "Pipeline do Closer: corrigido o quadro que aparecia vazio (só a pontinha das colunas) depois do formato novo — agora ele ocupa a altura da tela e as colunas rolam por dentro." },
   { data: "14/12/2026", setor: "comercial", texto: "Pipeline do Closer no mesmo formato do Kanban de Negócios: topo com busca, Atualizar e Trazer do Bitrix; filtros numa linha; colunas com faixa colorida em seta, contador e soma em R$; cartão no formato do Bitrix (valor, quando entrou, closer, pax, dias na coluna, próxima ação, ligar/e-mail/conversa e tempo desde a última mudança). Regras e automações do Pipeline continuam as mesmas." },
   { data: "14/12/2026", setor: "comercial", texto: "Kanban abre dentro do QS: o menu lateral, o seletor de setor e o sino continuam à vista, e o item Kanban fica aceso; clicar em outro item do menu volta pra tela. Negócio apagado no Bitrix agora sai do Kanban do QS (conferência de hora em hora) — antes ficava e a coluna mostrava mais cartões que o Bitrix." },
   { data: "13/12/2026", setor: "financeiro", texto: "Financeiro - STFV: visual limpo — tabelas em cinza neutro (linha sim, linha não), cabeçalho discreto, valores positivos em preto e só negativos em vermelho, situação como ponto + texto (sem pílula), categoria e cliente como texto discreto embaixo do lançamento, cartões de total sem cor. Fluxo de caixa e DRE com grade e totais em negrito." },
