@@ -153,7 +153,7 @@ function LinhaConc({ l, abertos, onFeito, onErro }: { l: LinhaBanco; abertos: Pa
   const ladoBanco = (
     <div style={{ minWidth: 0 }}>
       <div style={{ fontSize: 12, color: "var(--ink3)" }}>{dataBR(l.data)} · {DIAS[d.getDay()]}</div>
-      <div style={{ fontSize: 17, fontWeight: 700, color: saida ? "var(--err-ink)" : "var(--green, #15803D)" }}>{saida ? "-" : "+"} R$ {brl(Math.abs(l.valor))}</div>
+      <div style={{ fontSize: 17, fontWeight: 700, color: saida ? "var(--err-ink)" : "var(--ink)" }}>{saida ? "-" : "+"} R$ {brl(Math.abs(l.valor))}</div>
       <div style={{ fontSize: 13, color: "var(--ink2)", wordBreak: "break-word" }}>{l.descricao || "—"}</div>
       {l.auto && (l.auto.startsWith("conferir:")
         ? <div style={{ fontSize: 12, color: "var(--warn-ink)", marginTop: 4 }}>⚠ {l.auto.slice(9).trim()}</div>

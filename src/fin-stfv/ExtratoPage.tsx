@@ -147,8 +147,8 @@ export default function ExtratoPage() {
                     </div>
                   </td>
                   <td style={{ fontSize: 12.5 }}>{l.conta_id ? idx.conta[l.conta_id]?.nome : "—"}</td>
-                  <td>{l.situacao === "transferencia" ? <span className="stfv-tag">Transferência</span> : <SituacaoChip s={l.situacao} tipo={l.tipo as TipoLanc} />}</td>
-                  <td className="num" style={{ color: l.valor < 0 ? "var(--err-ink)" : "var(--green, #15803D)", fontWeight: 600 }}>{brl(l.valor)}</td>
+                  <td>{l.situacao === "transferencia" ? <span className="stfv-sit" data-p style={{ color: "var(--ink2)", ["--dot" as string]: "var(--ink3)" }}>Transferência</span> : <SituacaoChip s={l.situacao} tipo={l.tipo as TipoLanc} />}</td>
+                  <td className="num" style={{ color: l.valor < 0 ? "var(--err-ink)" : undefined, fontWeight: 600 }}>{brl(l.valor)}</td>
                   <td onClick={(e) => e.stopPropagation()}>
                     {l.transferencia_id
                       ? <MenuAcoes itens={[{ rotulo: "Excluir transferência", perigo: true, onClick: async () => { if (!confirm("Excluir esta transferência?")) return; try { await excluirTransferencia(l.transferencia_id!); recarregar("Transferência excluída."); } catch (e) { avisar(msgErro(e), true); } } }]} />

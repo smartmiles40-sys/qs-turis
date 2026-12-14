@@ -106,7 +106,7 @@ export default function CompetenciaPage() {
                     </div>
                   </td>
                   <td>{condicao(l)}</td>
-                  <td className="num" style={{ color: l.tipo === "pagar" ? "var(--err-ink)" : "var(--green, #15803D)", fontWeight: 600 }}>{brl(l.tipo === "pagar" ? -l.valor : l.valor)}</td>
+                  <td className="num" style={{ color: l.tipo === "pagar" ? "var(--err-ink)" : undefined, fontWeight: 600 }}>{brl(l.tipo === "pagar" ? -l.valor : l.valor)}</td>
                 </tr>
               ))}
             </tbody>
