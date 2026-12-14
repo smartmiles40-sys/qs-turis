@@ -27,6 +27,8 @@ import NegocioPainel, { type LinksDoPainel } from "./NegocioPainel";
 import { Avatar, Btn } from "@/components/ui";
 import { corDoTextoSobre, tempoCurto } from "@/kanban/logica";
 import "@/kanban/kanban.css";
+import { MenuColuna } from "@/kanban/Estrutura";
+import { useColunasPers } from "@/kanban/colunasPersonalizadas";
 
 const icone = (d: ReactNode) => (
   <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>{d}</svg>
@@ -147,7 +149,10 @@ export default function PipelinePage({ abrirId, onAbrirId, links }: {
     const b = busca.trim().toLowerCase();
     return lista.filter((n) => !b || nomeDoLead(n.lead).toLowerCase().includes(b) || (n.lead?.phone ?? "").includes(b));
   }, [lista, busca]);
-  const colunas = useMemo(() => ETAPAS.filter((e) => !etapaFiltro || e.id === etapaFiltro), [etapaFiltro]);
+  // 14/12: nome/cor das colunas editáveis pelo "⋯" (gestão), iguais ao Kanban.
+  const { pers, salvar: salvarColuna } = useColunasPers("pipeline_closer_colunas");
+  const colunas = useMemo(() => ETAPAS.filter((e) => !etapaFiltro || e.id === etapaFiltro)
+    .map((e) => ({ ...e, rotulo: pers[e.id]?.nome || e.rotulo, cor: pers[e.id]?.cor || e.cor })), [etapaFiltro, pers]);
   const porEtapa = useMemo(() => {
     const m = new Map<Etapa, Negocio[]>();
     for (const n of filtrados) m.set(n.etapa, [...(m.get(n.etapa) ?? []), n]);
@@ -301,6 +306,11 @@ export default function PipelinePage({ abrirId, onAbrirId, links }: {
                     <span className="kb-faixa__nome" title={col.rotulo}>{col.rotulo}</span>
                     <span className="kb-faixa__n">{itens.length}</span>
                   </div>
+                  {gestao && (
+                    <MenuColuna simples primeira ultima motivoNaoApaga={null} onApagar={async () => {}}
+                      etapa={{ id: col.id, funil_id: "pipeline_closer", nome: col.rotulo, cor: col.cor, ordem: 0, semantica: "aberta", ativo: true }}
+                      onEditar={async (m) => { if (m.nome || m.cor) await salvarColuna(col.id, { ...(m.nome ? { nome: m.nome } : {}), ...(m.cor ? { cor: m.cor } : {}) }); }} />
+                  )}
                 </div>
                 <div className="kb-col__soma">{brl(total)}</div>
                 {ETAPAS_RAPIDO.includes(col.id) && (

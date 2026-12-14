@@ -25,6 +25,7 @@ export const VISAO_GERAL: { setor: string; titulo: string; texto: string }[] = [
 ];
 
 export const MUDANCAS: Mudanca[] = [
+  { data: "14/12/2026", setor: "comercial", texto: "Pipeline do closer e Pipeline de vendas do Relacionamento iguais ao Kanban de Negócios: faixa colorida em seta, \"⋯\" para renomear e mudar a cor da coluna (gestão; vale pra todos), soma da coluna, cartão com borda colorida, ícones e rodapé. No Rel, cada coluna aberta tem \"+ Nova oportunidade\"." },
   { data: "14/12/2026", setor: "operacional", texto: "Editar expedição ganhou os 3 preços por pessoa: Padrão (com aéreo), Reunião/call e Sem aéreo. Antes o de reunião e o sem aéreo só existiam na aba Financeiro, que está \"Em breve\"." },
   { data: "14/12/2026", setor: "comercial", texto: "Link de cartão: se o CPF digitado já é de outra ficha do cadastro, o QS mostra de quem é e pergunta se é a mesma pessoa do Card; confirmando, liga o Card àquela ficha (sem duplicar cadastro) e gera o link." },
   { data: "14/12/2026", setor: "comercial", texto: "Link de cartão volta pro passo 1 do Card (abaixo do GERAR PIX), agora com \"CPF do titular\": vem do cadastro do cliente e, se digitado ali, é gravado no cadastro (fonte única: contrato, link, Lançar venda e Financeiro). Trocar um CPF que já estava no cadastro pede confirmação. O link gerado entra sozinho no Lançar venda; quem não gerou antes ainda pode gerar lá. Igual na venda do Relacionamento." },
