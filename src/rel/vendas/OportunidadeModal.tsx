@@ -16,6 +16,8 @@ import type { TipoItem } from "@/propostas/lib";
 import { Aviso, Botao, Campo, Entrada, Etiqueta, Modal } from "../ui";
 import { podeGerirRelacionamento } from "../equipe/permissao";
 import PainelDaVenda from "@/venda/PainelDaVenda";
+import { supabase } from "@/lib/supabase";
+import { ROTULO_ESTADO, TOM_ESTADO } from "@/venda/apiExtra";
 import { PROPOSTAS_NO_QS, TEXTO_EM_BREVE } from "@/propostas/disponivel";
 import { SeloEmBreve } from "@/propostas/EmBreve";
 
@@ -93,6 +95,10 @@ export default function OportunidadeModal({ id, onFechar, onMudou, onAbrirClient
   // gravada a venda, o cartão segue pro Ganho pra registrar o valor no pipeline.
   const [vendendo, setVendendo] = useState(false);
   const fechouVenda = useRef(false); // 07/12: a venda reservou/consolidou no painel → pede "Ganho" ao fechar
+  // 14/12 (Everton: "tem que ser igual do comercial"): a venda do cartão fica LIGADA a ele — a última venda do
+  // Rel desse cliente criada depois do cartão (sem cancelada). Abre o mesmo painel: Pix, link de cartão, contrato, lançar.
+  const [venda, setVenda] = useState<{ id: string; estado: string | null; valor_total: number | null } | null>(null);
+  const [vendaAberta, setVendaAberta] = useState<string | null>(null);
   // rascunho dos campos editáveis (salvam ao sair do campo)
   const [titulo, setTitulo] = useState("");
   const [valor, setValor] = useState("");
@@ -110,6 +116,12 @@ export default function OportunidadeModal({ id, onFechar, onMudou, onAbrirClient
         listarPropostas({ clienteId: o.cliente_id }).then(setPropostas).catch(() => setPropostas([]));
       }
       setHist(await eventos(id));
+      if (o) {
+        const { data: vs } = await supabase.from("qs_vendas").select("id, estado, valor_total")
+          .eq("cliente_id", o.cliente_id).eq("origem", "rel").gte("criado_em", o.criado_em).neq("estado", "cancelada")
+          .order("criado_em", { ascending: false }).limit(1);
+        setVenda((vs?.[0] as typeof venda) ?? null);
+      }
     } catch (e) { setErro(e instanceof Error ? e.message : "Não abriu."); }
   }, [id]);
   useEffect(() => { setOp(null); setHist([]); setErro(null); void carregar(); }, [carregar]);
@@ -228,8 +240,25 @@ export default function OportunidadeModal({ id, onFechar, onMudou, onAbrirClient
               {!fechada && !PROPOSTAS_NO_QS && <p className="text-[12.5px]" style={{ color: "var(--ink2)" }}>{TEXTO_EM_BREVE}</p>}
             </section>
 
+            {/* 14/12: a venda do cartão — os mesmos passos do Comercial (Pix, link de cartão, contrato, lançar). */}
+            <section className="rel-card p-3 space-y-2">
+              <p className="text-xs font-bold uppercase tracking-wide" style={{ color: "var(--ink2)" }}>Venda</p>
+              {venda ? (
+                <div className="flex flex-wrap items-center gap-2">
+                  <Etiqueta tom={TOM_ESTADO[venda.estado ?? ""] ?? "neutro"}>{ROTULO_ESTADO[venda.estado ?? ""] ?? venda.estado ?? "—"}</Etiqueta>
+                  {venda.valor_total ? <b className="text-[13px]" style={{ color: "var(--ink)" }}>{reais(Number(venda.valor_total))}</b> : null}
+                  <span className="flex-1" />
+                  <Botao variante="primario" onClick={() => setVendaAberta(venda.id)}>Abrir venda · Pix, link, contrato, lançar</Botao>
+                </div>
+              ) : (
+                <div className="flex flex-wrap items-center gap-2">
+                  <p className="text-[12.5px] flex-1" style={{ color: "var(--ink3)" }}>Cliente fechou? Suba a venda: Pix ou link de cartão, contrato e lançar — igual ao Comercial. Vai pro Bitrix (Comercial 2).</p>
+                  {!fechada && <Botao variante="primario" onClick={() => setVendendo(true)}>Subir venda</Botao>}
+                </div>
+              )}
+            </section>
+
             <div className="flex flex-wrap gap-2">
-              {!fechada && <Botao variante="primario" onClick={() => setVendendo(true)}>Registrar venda</Botao>}
               {!fechada && <Botao variante="perigo" onClick={() => setFechando("perdido")}>Perdido</Botao>}
               {fechada && <Botao onClick={() => void mudar({ etapa: "negociacao" })}>Reabrir</Botao>}
               {supervisao && (
@@ -275,8 +304,20 @@ export default function OportunidadeModal({ id, onFechar, onMudou, onAbrirClient
             if (acao === "reservar" || acao === "consolidar") fechouVenda.current = true;
           }}
           onFechar={() => {
-            setVendendo(false);
+            setVendendo(false); void carregar();
             // Pede o "Ganho" quando o painel fecha (não no meio dos passos).
+            if (fechouVenda.current) { fechouVenda.current = false; setFechando("ganho"); } else onMudou();
+          }} />
+      )}
+      {op && vendaAberta && (
+        <PainelDaVenda vendaId={vendaAberta} origem="rel"
+          cliente={{ id: op.cliente_id, nome: op.cliente?.nome ?? "" }} viagemId={op.viagem_id ?? null}
+          onMudou={(r) => {
+            const acao = (r as { acao?: "salvar" | "reservar" | "consolidar" } | undefined)?.acao;
+            if ((acao === "reservar" || acao === "consolidar") && op.etapa !== "ganho") fechouVenda.current = true;
+          }}
+          onFechar={() => {
+            setVendaAberta(null); void carregar();
             if (fechouVenda.current) { fechouVenda.current = false; setFechando("ganho"); } else onMudou();
           }} />
       )}

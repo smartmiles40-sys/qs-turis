@@ -94,12 +94,13 @@
 // -----------------------------------------------------------------------------
 
 import { rest, segredoConfere } from './_supabaseAdmin.js';
-import { bx, bitrixConfigurado, comentarNoNegocio, atualizarNegocioComFunil, responsavelNoBitrix } from './_bitrixLead.js';
+import { bx, bitrixConfigurado, comentarNoNegocio, atualizarNegocioComFunil, responsavelNoBitrix, usuariosDoBitrix } from './_bitrixLead.js';
 import { getSupabaseUserId } from './_wa.js';
 import { NOME_ETAPA, emPreVenda, etapaParaColuna } from './_closerBitrixPlano.js';
 import { brl, espelharCartao } from './_closerEspelho.js';
 import { coordenaSetor } from './_coordena.js';
 import { espelharCancelamento, espelharVendaLigada } from './_closerCancelamento.js';
+import { espelharVendaRel } from './_relVendaBitrix.js';
 import {
   apagarNoZapsign, arquivarAssinado, criarNoZapsign, gerarPdf, gravarNoCadastro, guardarPdf, hashDoCorpo, lerConfig, lerNoZapsign,
   linkDoPdf, montarPrevia, nomesDoArquivo, normalizarCampos, oQueFalta, statusDoDocumento, testarZapsign, urlDoApp,
@@ -1063,7 +1064,8 @@ async function handler(req, res) {
     }
     if (acao === 'espelhar-venda-ligada') {
       if (!bitrixConfigurado()) return res.status(503).json({ error: 'Falta BITRIX_WEBHOOK_BASE na Vercel.' });
-      const r = await espelharVendaLigada(String(body.vendaId || ''), u, { rest, ehGestao, espelhar });
+      const r = await espelharVendaLigada(String(body.vendaId || ''), u, { rest, ehGestao, espelhar, podeMexerVenda,
+        espelharRel: (id) => espelharVendaRel(id, { rest, bx, usuariosDoBitrix }) });
       return res.status(r.status).json(r.body);
     }
     if (acao.startsWith('contrato-') || acao === 'zapsign-testar') {

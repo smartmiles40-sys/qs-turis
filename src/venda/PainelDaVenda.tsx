@@ -24,12 +24,13 @@ import { brl, dataHoraBr } from "@/closer/lib";
 import { nomeSugerido, type ResultadoPreVenda } from "@/closer/vendaItens";
 import { PassoAPasso } from "@/closer/PerfilPartes";
 import { usePixDoRef } from "./GerarPixVenda";
+import GerarLinkVenda, { useLinksDoRef } from "./GerarLinkVenda";
 import ContratoBloco from "@/closer/ContratoBloco";
 import FichaFechamentoResumo from "@/closer/FichaFechamentoResumo";
 import { cancelarVendaUnico, mensagemCancelamento } from "@/cancelamento/api";
 import SubirVenda, { type SubirVendaProps } from "./SubirVenda";
 import type { OrigemVenda } from "./api";
-import { ROTULO_ESTADO, ROTULO_ORIGEM, TOM_ESTADO, espelharCancelamentoNoBitrix, podeSubirVendaRelOps } from "./apiExtra";
+import { ROTULO_ESTADO, ROTULO_ORIGEM, TOM_ESTADO, espelharCancelamentoNoBitrix, espelharVendaLigadaNoBitrix, podeSubirVendaRelOps } from "./apiExtra";
 import { rotuloVinculo } from "./familiaRegras";
 import { areaDoCancelamento, passosDaVenda, vendaEncerrada } from "./passosDaVenda";
 import { carregarVendaDoPainel, type VendaDoPainel } from "./painelDaVendaApi";
@@ -118,6 +119,7 @@ export default function PainelDaVenda({ vendaId: vendaInicial, origem, onFechar,
   const irParaContrato = () => document.getElementById("bloco-contrato-venda")?.scrollIntoView({ behavior: "smooth", block: "start" });
 
   const pixVenda = usePixDoRef(v?.id ?? null);   // 13/12: Pix gerados nesta venda
+  const linksVenda = useLinksDoRef(v?.id ?? null); // 14/12: links de cartão (Pagar.me/Asaas) desta venda
   // Venda nova: só o Subir venda, até salvar.
   if (!vendaId) {
     return subindo ? (
@@ -143,7 +145,7 @@ export default function PainelDaVenda({ vendaId: vendaInicial, origem, onFechar,
   const encerrada = vendaEncerrada(v?.estado);
   const consolidada = v?.estado === "consolidada";
   const passos = v ? passosDaVenda(
-    { vendaEstado: v.estado, temEntrada: v.temEntrada, statusContrato: v.statusContrato, pagoNoQs: pixVenda.pago },
+    { vendaEstado: v.estado, temEntrada: v.temEntrada, statusContrato: v.statusContrato, pagoNoQs: pixVenda.pago + linksVenda.pago },
     { abrirEntrada: () => abrirVenda("entrada"), abrirConsolidar: () => abrirVenda("consolidar"), irParaContrato },
   ) : [];
   const podeCancelar = !!v && (v.estado === "reservada" || v.estado === "consolidada") && podeSubirVendaRelOps(currentUser);
@@ -157,6 +159,8 @@ export default function PainelDaVenda({ vendaId: vendaInicial, origem, onFechar,
       const r = await cancelarVendaUnico({ passageiros: [], vendas: [v.id], viagens: [], motivo, area: areaDoCancelamento(origem) });
       // Venda ligada a um cartão do closer: o Bitrix acompanha agora.
       if (v.negocio_id && r.id) await espelharCancelamentoNoBitrix(r.id).catch(() => null);
+      // 14/12: venda do Rel sem cartão → anota o cancelamento no negócio do Comercial 2.
+      else if (!v.negocio_id && v.origem === "rel") await espelharVendaLigadaNoBitrix(v.id).catch(() => null);
       setAviso({ tom: r.valor_pago > 0 ? "aviso" : "ok", t: mensagemCancelamento(r) });
       onMudou?.();
       await carregar();
@@ -182,13 +186,29 @@ export default function PainelDaVenda({ vendaId: vendaInicial, origem, onFechar,
                 {v.telefone ? ` · ${v.telefone}` : ""}{v.email ? ` · ${v.email}` : ""}
               </span>
             </div>
+            {/* 14/12: venda do Rel sem cartão vai pro Bitrix no funil Comercial 2 (Emissão / Venda Realizada). */}
+            {!v.negocio_id && v.origem === "rel" && (v.estado === "reservada" || v.estado === "consolidada") && (
+              <p className="text-[12px] flex flex-wrap items-center gap-2" style={{ color: "var(--ink3)" }}>
+                No Bitrix: funil Comercial 2 - Relacionamento, etapa {v.estado === "consolidada" ? "Venda Realizada" : "Emissão"}.
+                <button type="button" className="underline" disabled={ocupado} onClick={async () => {
+                  setOcupado(true);
+                  const b = await espelharVendaLigadaNoBitrix(v.id).catch(() => null);
+                  setOcupado(false);
+                  setAviso(b?.ok ? { tom: "ok", t: "Bitrix atualizado." } : { tom: "erro", t: `Bitrix não atualizou${b?.mensagem ? `: ${b.mensagem}` : ""}.` });
+                }}>Reenviar ao Bitrix</button>
+              </p>
+            )}
             {v.negocio_id && (
               <p className="text-[12px]" style={{ color: "var(--ink3)" }}>Ligada a um cartão do closer: o contrato é o mesmo do cartão (os dois veem igual).</p>
             )}
             {aviso && <Aviso tom={aviso.tom}>{aviso.t}</Aviso>}
 
             {/* ── Os mesmos 3 passos do closer ── */}
-            {!encerrada && <PassoAPasso passos={passos} pagamentos={{ contexto: { ref: v.id, setor: origem, cliente: v.titular, pessoas: [v.titular, ...v.pessoas.map((x) => x.nome ?? "")].filter(Boolean) }, total: Number(v.valor_total ?? 0) || totalItens, pix: pixVenda }} />}
+            {!encerrada && <PassoAPasso passos={passos} pagamentos={{ contexto: { ref: v.id, setor: origem, cliente: v.titular, pessoas: [v.titular, ...v.pessoas.map((x) => x.nome ?? "")].filter(Boolean) }, total: Number(v.valor_total ?? 0) || totalItens, pix: pixVenda }}
+              cartao={<div className="rounded-xl p-3 space-y-2" style={{ border: "1px solid var(--line)" }}>
+                <p className="text-[12px] font-semibold uppercase tracking-wider" style={{ color: "var(--ink3)" }}>Link de cartão · Pagar.me ou Asaas</p>
+                <GerarLinkVenda refCard={v.id} setor={origem} cliente={v.titular} valorSugerido={Number(v.valor_total ?? 0) || totalItens || undefined} links={linksVenda} />
+              </div>} />}
 
             {/* ── Passo 2: o mesmo bloco do contrato do cartão ── */}
             {(!encerrada || v.statusContrato) && (

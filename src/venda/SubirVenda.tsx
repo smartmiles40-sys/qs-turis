@@ -936,8 +936,12 @@ export default function SubirVenda({ origem, aberto, onFechar, onSalvo, negocio,
    * pro Bitrix. TODO(junção): quando o endpoint aceitar Rel/Ops, chamar espelharNoBitrix(cartaoLigado.id) aqui.
    */
   async function espelharLigado(id: string): Promise<string> {
-    if (ehCloser || !cartaoLigado) return "";
+    if (ehCloser) return "";
+    // 14/12: venda do Rel SEM cartão também vai pro Bitrix (funil Comercial 2 — api/_relVendaBitrix.js).
+    const relSemCartao = !cartaoLigado && origem === "rel";
+    if (!cartaoLigado && !relSemCartao) return "";
     const b = await espelharVendaLigadaNoBitrix(id).catch(() => null);
+    if (relSemCartao) return b?.ok ? "" : ` Bitrix não atualizou agora${b?.mensagem ? ` (${b.mensagem})` : ""}; use "Reenviar ao Bitrix" na venda.`;
     return b?.ok ? " O cartão do closer ligado foi atualizado no Bitrix." : ` Bitrix não atualizou agora${b?.mensagem ? ` (${b.mensagem})` : ""}; ele tenta de novo sozinho.`;
   }
 
