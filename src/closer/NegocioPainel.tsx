@@ -37,7 +37,7 @@ import { parcelasDoNegocio } from "@/clientes/visaoCruzada";
 import type { ParcelaReal } from "@/clientes/visaoCruzadaRegras";
 import { familiasDosNegocios } from "@/venda/familia";
 import { ehFamilia, resumoContratosFamilia, type FamiliaDaVenda as PastaDaFamilia } from "@/venda/familiaRegras";
-import { STATUS_PROPOSTA, TIPOS, TOM_PROPOSTA, type StatusProposta } from "@/propostas/lib";
+import { STATUS_PROPOSTA, TOM_PROPOSTA, type StatusProposta } from "@/propostas/lib";
 import FichaFechamento from "./FichaFechamento";
 import FichaFechamentoResumo from "./FichaFechamentoResumo";
 import ContratoBloco from "./ContratoBloco";
@@ -61,7 +61,7 @@ import RespostasDoFormulario from "@/components/sdr/leads/RespostasDoFormulario"
 import FichaSpin from "@/components/sdr/leads/FichaSpin";
 import FaixaClienteDaCasa from "@/clientes/FaixaClienteDaCasa";
 import { BotaoPedirOutroSetor } from "@/solicitacoes/PedirOutroSetor"; // ponte/pedidos: pedir a outro setor já amarrado ao lead
-import { desfazerPreVenda, listarItensDaVenda, nomeSugerido, somaDosItens, type ItemVenda } from "./vendaItens";
+import { desfazerPreVenda, listarItensDaVenda, type ItemVenda } from "./vendaItens";
 // 02/12 (Bruno): o cartão no formato "Perfil do cliente" (abas + passo a passo + jornada).
 import { Abas, DeOndeVeio, HistoricoCompleto, Jornada, PassoAPasso, ResumoRapido, UltimasAtualizacoes, carregarExtras, iniciais, passosDoFechamento, type AbaPerfil, type ExtrasPerfil } from "./PerfilPartes";
 import { dialViaWebphone, isWebphoneConfigured } from "@/lib/webphone";
@@ -209,7 +209,6 @@ export default function NegocioPainel({ id, onVoltar, links }: { id: string; onV
   });
   const aFinalizar = consolidada && n.etapa === "aguardando_emissao";
   const preVenda = emPreVenda(n);
-  const totalItens = somaDosItens(itensVenda);
   const selo = seloDaVenda(n);
   const gestao = coordena(currentUser, "comercial");
   const podeTrocar = gestao || (!!currentUser?.id && n.closer_id === currentUser.id);
@@ -418,6 +417,13 @@ export default function NegocioPainel({ id, onVoltar, links }: { id: string; onV
                 onGerado={(l) => { void pagamentoLink(n.id, l.url, `Link ${l.gateway === "pagarme" ? "Pagar.me" : "Asaas"} gerado no QS`).catch(() => null).finally(() => void carregar()); }} />
             </div>} />}
 
+          {/* 30/11: o pagamento (Solicitar pagamento / link) também em negociação, quando já há itens na venda. */}
+          {mostraPagamento && (
+            <div id="bloco-pagamento" className="scroll-mt-4">
+              <PagamentoBloco negocio={n} semPedidoAoFinanceiro onMudou={() => void carregar()} onAbrirSolicitacao={links.onAbrirSolicitacao} cliente={nome} valorSugerido={totalDoCard || undefined} />
+            </div>
+          )}
+
           {/* Contrato à parte da venda (29/10): sempre no cartão, antes ou depois de consolidar; sem ZapSign, modo manual. */}
           {(!encerrado || n.status_contrato) && (
             <div id="bloco-contrato" className="scroll-mt-4">
@@ -441,44 +447,10 @@ export default function NegocioPainel({ id, onVoltar, links }: { id: string; onV
             </Bloco>
           )}
 
-          {/* 04/12: o que não é o passo da vez fica recolhido (abre num clique). */}
-          <details className="rel-card p-0 group">
-            <summary className="cursor-pointer select-none px-4 py-3 text-[13.5px] font-semibold flex items-center gap-2" style={{ color: "var(--ink2)" }}>
-              <span aria-hidden className="transition-transform group-open:rotate-90">›</span>
-              Mais detalhes da venda <span className="font-normal" style={{ color: "var(--ink3)" }}>— quem vai, itens, link de pagamento, cadastro{podeCancelarVenda ? ", cancelar" : ""}</span>
-            </summary>
-            <div className="space-y-5 p-4 pt-1">
-          {/* ── 12/11: QUEM VAI = a base comum do cartão (0351 → dados de todos à vista) ── */}
-          {/* 30/11: regra única — entra/sai gente também depois de consolidada (aqui e no Subir venda), sempre reconsolidando. */}
-          <FamiliaDaVenda negocioId={n.id} leadId={n.lead_id} versao={versaoAnexos + versaoQuemVai} nomeTitular={nome} podeEditar={!encerrado}
-            onMudou={(r) => { setVersaoFamilia((v) => v + 1); void reconsolidarSePreciso(r); }}
-            onDadosMudaram={() => setVersaoFamilia((v) => v + 1)} />
-
-          {/* ── A venda (0207): itens por tipo ── */}
-          {!encerrado && (
-            <Bloco titulo={vendaRegistrada ? "A venda" : "O que vendeu"}
-              acao={<Botao variante={vendaRegistrada ? "secundario" : "primario"} disabled={ocupado} onClick={() => abrirVenda()}>
-                {vendaRegistrada ? "Editar itens" : itensVenda.length ? "Continuar registro" : "Registrar venda"}
-              </Botao>}>
-              {itensVenda.length ? (
-                <ul className="space-y-1 mb-3">
-                  {itensVenda.map((i) => (
-                    <li key={i.k} className="flex flex-wrap gap-2 text-[13px]" style={{ color: "var(--ink)" }}>
-                      <span className="flex-1 min-w-0 truncate"><span aria-hidden>{TIPOS[i.tipo]?.emoji ?? "•"}</span> {i.nome || nomeSugerido(i)}</span>
-                      {i.status && i.status !== "vendido" && <Etiqueta tom="rel">{i.status}</Etiqueta>}
-                      <span style={{ color: "var(--ink2)" }}>{brl(i.valor)}</span>
-                    </li>
-                  ))}
-                  <li className="flex gap-2 text-[13px] font-bold pt-1 border-t" style={{ color: "var(--ink)", borderColor: "var(--line)" }}>
-                    <span className="flex-1">Total</span><span>{brl(totalItens)}</span>
-                  </li>
-                </ul>
-              ) : (
-                <p className="text-[13px] mb-1" style={{ color: "var(--ink2)" }}>
-                  Registre o que o cliente comprou (aéreo, pacote, expedição, seguro…), quem vai e como paga. Dá pra salvar em
-                  negociação; registrar o 1º pagamento já reserva a vaga (e conta no Dashboard) e "Lançar venda" fecha tudo.
-                </p>
-              )}
+          {/* 14/12 (Everton): acabou o "Mais detalhes da venda" recolhido — itens e quem vai editam no Subir venda;
+              o resto fica à vista: cadastro junto do contrato, cancelar junto da venda. */}
+          {!encerrado && !consolidada && (preVenda || podeCancelarVenda) && (
+            <Bloco titulo="Venda em andamento" acao={<Botao variante="secundario" disabled={ocupado} onClick={() => abrirVenda()}>Editar venda</Botao>}>
               {preVenda ? (
                 <p className="text-[12.5px]" style={{ color: "var(--ink2)" }}>
                   Registrada em {dataHoraBr(n.pre_venda_em)} — já conta no Dashboard. Falta fechar o pagamento e o contrato.
@@ -495,7 +467,6 @@ export default function NegocioPainel({ id, onVoltar, links }: { id: string; onV
                   Em negociação: ainda não conta como venda. Lance o Pix de entrada (passo 1) — a vaga reserva sozinha — ou consolide direto.
                 </p>
               ) : null}
-              {/* 0367: cancelar a venda de verdade (vaga volta, sai da comissão, Financeiro/Rel/Bitrix avisados). */}
               {podeCancelarVenda && (
                 <div className="mt-3 pt-2 border-t flex flex-wrap items-center gap-2" style={{ borderColor: "var(--line)" }}>
                   <span className="text-[12px] flex-1 min-w-0" style={{ color: "var(--ink3)" }}>
@@ -506,20 +477,29 @@ export default function NegocioPainel({ id, onVoltar, links }: { id: string; onV
               )}
             </Bloco>
           )}
-
-          {/* 30/11: o pagamento (Solicitar pagamento / link) também em negociação, quando já há itens na venda. */}
-          {mostraPagamento && (
-            <div id="bloco-pagamento" className="scroll-mt-4">
-              <PagamentoBloco negocio={n} onMudou={() => void carregar()} onAbrirSolicitacao={links.onAbrirSolicitacao} cliente={nome} valorSugerido={totalDoCard || undefined} />
+          {consolidada && !encerrado && podeCancelarVenda && (
+            <div className="rel-card p-4">
+              {podeCancelarVenda && (
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="text-[12px] flex-1 min-w-0" style={{ color: "var(--ink3)" }}>
+                    O cliente desistiu? Cancelar libera a vaga e tira a venda da comissão.
+                  </span>
+                  <Botao variante="perigo" disabled={ocupado} onClick={() => setCancelando({ motivo: "" })}>Cancelar venda</Botao>
+                </div>
+              )}
             </div>
           )}
-          {/* 0213: cadastro único (nome, DN, CPF, passaporte, endereço) — vale pra contrato, Ops, Fin e Rel. */}
-          <Bloco titulo="Cadastro do cliente · titular">
-            <p className="text-[12.5px] mb-2" style={{ color: "var(--ink3)" }}>Preenche uma vez e vale para contrato, Operacional, Financeiro e Relacionamento.</p>
+          <Bloco titulo="Quem vai e cadastro">
+            <p className="text-[12.5px] mb-2" style={{ color: "var(--ink3)" }}>Os dados de quem viaja vão para o contrato, Operacional, Financeiro e Relacionamento. Preenche uma vez.</p>
             <CadastroDoLead leadId={n.lead_id} modo="cartao" />
-          </Bloco>
+            <div className="mt-4">
+          {/* ── 12/11: QUEM VAI = a base comum do cartão (0351 → dados de todos à vista) ── */}
+          {/* 30/11: regra única — entra/sai gente também depois de consolidada (aqui e no Subir venda), sempre reconsolidando. */}
+          <FamiliaDaVenda negocioId={n.id} leadId={n.lead_id} versao={versaoAnexos + versaoQuemVai} nomeTitular={nome} podeEditar={!encerrado}
+            onMudou={(r) => { setVersaoFamilia((v) => v + 1); void reconsolidarSePreciso(r); }}
+            onDadosMudaram={() => setVersaoFamilia((v) => v + 1)} />
             </div>
-          </details>
+          </Bloco>
         </div>
 
         {/* ── Direita ── */}

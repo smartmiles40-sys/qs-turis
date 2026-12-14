@@ -69,7 +69,8 @@ const PESO = { baixo: 1, medio: 2, alto: 3 };
 
 // ── Subir venda final (11/11/2026): família, pagamento em linhas, datas da expedição ──
 export const VINCULOS = { conjuge: 'cônjuge', filho: 'filho(a)', pai_mae: 'pai/mãe', irmao: 'irmão(ã)', amigo: 'amigo(a)', outro: 'outro' };
-export const FORMAS_PAGAMENTO = { pix: 'Pix', cartao: 'Cartão', boleto: 'Boleto', transferencia: 'Transferência', dinheiro: 'Dinheiro', link: 'Link de pagamento', outro: 'Outro' };
+// 14/12: + as formas do Subir venda novo (src/venda/vendaFinal.ts FormaNova) — antes "credito" saía como "desconhecida".
+export const FORMAS_PAGAMENTO = { pix: 'Pix', pix_entrada: 'Pix entrada', cartao: 'Cartão', credito: 'Crédito', credito_recorrente: 'Crédito recorrente', boleto: 'Boleto', transferencia: 'Transferência', dinheiro: 'Dinheiro', link: 'Link de pagamento', outro: 'Outro' };
 const PARTICULAS = new Set(['DE', 'DA', 'DO', 'DAS', 'DOS', 'E']);
 
 /** CPF com 11 dígitos e dígitos verificadores certos. */

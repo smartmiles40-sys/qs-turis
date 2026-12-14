@@ -46,8 +46,10 @@ const STATUS_SOL: Record<string, string> = {
 
 interface PedidoFin { id: string; numero: number; status: string; resolucao: string | null; prazo: string | null }
 
-export default function PagamentoBloco({ negocio, onMudou, onAbrirSolicitacao, links, cliente, valorSugerido }: {
+export default function PagamentoBloco({ negocio, onMudou, onAbrirSolicitacao, links, cliente, valorSugerido, semPedidoAoFinanceiro }: {
   negocio: Negocio; onMudou: () => void; onAbrirSolicitacao: (id: string) => void;
+  /** 14/12: no Card do closer o link sai do QS (Pagar.me/Asaas); some o "Pedir link ao Financeiro". */
+  semPedidoAoFinanceiro?: boolean;
   /** 14/12: links de cartão (Pagar.me/Asaas) gerados no Card. */
   links?: LinksDoRef; cliente?: string; valorSugerido?: number;
 }) {
@@ -192,7 +194,7 @@ export default function PagamentoBloco({ negocio, onMudou, onAbrirSolicitacao, l
 
       {!perdido && (
         <div className="flex flex-wrap gap-2 mt-3">
-          <Botao disabled={ocupado} onClick={() => { setLink(negocio.pagamento_link ?? ""); setJanela("link"); }}>Colar link enviado</Botao>
+          <Botao disabled={ocupado} onClick={() => { setLink(negocio.pagamento_link ?? ""); setJanela("link"); }}>{semPedidoAoFinanceiro ? "Colar link de fora (maquininha…)" : "Colar link enviado"}</Botao>
           {negocio.status_pagamento !== "pago" && (
             <Botao variante="primario" disabled={ocupado} onClick={() => {
               const p = abertas[0];
@@ -200,7 +202,7 @@ export default function PagamentoBloco({ negocio, onMudou, onAbrirSolicitacao, l
               setJanela("pago");
             }}>Marcar pago</Botao>
           )}
-          {!pedidoAberto && (
+          {!pedidoAberto && !semPedidoAoFinanceiro && (
             <Botao variante="fantasma" disabled={ocupado} onClick={() => {
               const { plano, origem } = planoParaOPedido();
               const pd = pedidoDeLinkDoPlano(plano, valorBase);
