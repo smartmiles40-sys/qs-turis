@@ -348,7 +348,7 @@ export default function ContasPage({ tipo }: { tipo: TipoLanc }) {
           <span>Em aberto (A vencer): <b>{brl(tot.avencer)}</b></span>
           <span>Em aberto (Vence hoje): <b>{brl(tot.hoje)}</b></span>
           <span>Em aberto (Vencido): <b style={{ color: "var(--err-ink)" }}>{brl(tot.vencidos)}</b></span>
-          <span>{ehPagar ? "Pagos" : "Recebidos"}: <b style={{ color: "var(--green, #15803D)" }}>{brl(tot.pagos)}</b></span>
+          <span>{ehPagar ? "Pagos" : "Recebidos"}: <b>{brl(tot.pagos)}</b></span>
         </div>
         <div className="stfv-rod" style={{ justifyContent: "space-between" }}>
           <span>{lista.length} lançamento(s)</span>

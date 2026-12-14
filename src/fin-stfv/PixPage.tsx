@@ -136,7 +136,7 @@ function Situacao({ p }: { p: PixCobranca }) {
   const d = (p.detalhe_banco ?? {}) as { campos_com_identificacao?: string[]; description?: string | null; notes?: string | null; sourceDestinationName?: string | null; transactionType?: { description?: string; subType?: string } };
   return (
     <div style={{ fontSize: 13, textAlign: "left", width: "100%", background: "var(--ok-bg, #E7F6EC)", borderRadius: 10, padding: 10 }}>
-      <b style={{ color: "var(--green, #15803D)" }}>✅ Pix recebido{p.recebido_em ? ` em ${new Date(p.recebido_em).toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" })}` : ""}</b>
+      <b style={{ color: "var(--green, #15803D)" }}>Pix recebido{p.recebido_em ? ` em ${new Date(p.recebido_em).toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" })}` : ""}</b>
       <div style={{ marginTop: 6 }}>
         {p.identificado_por === "identificacao" ? <>Reconhecido pela identificação <b>{p.txid}</b>.</>
           : p.identificado_por === "valor_nome" ? <>Reconhecido pelo <b>valor + nome</b> de quem pagou ({p.pagador_nome}).</>

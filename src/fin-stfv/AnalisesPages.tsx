@@ -236,7 +236,7 @@ export function AnalisePage({ id }: { id: string }) {
               {[...filtrados].sort((a, b) => a.data.localeCompare(b.data)).map((i, n) => (
                 <tr key={n}><td>{dataBR(i.data)}</td><td>{i.descricao}</td><td>{i.categoria ? idx.cat[i.categoria]?.nome : "—"}</td><td>{i.pessoa ? idx.pessoa[i.pessoa]?.nome : "—"}</td><td>{i.conta ? idx.conta[i.conta]?.nome : "—"}</td>
                   {cfg.regime === "vencimento" && <td>{i.situacao}</td>}
-                  <td className="num" style={{ color: i.tipo === "pagar" ? "var(--err-ink)" : "var(--green, #15803D)" }}>{brl(i.tipo === "pagar" ? -i.valor : i.valor)}</td>
+                  <td className="num" style={{ color: i.tipo === "pagar" ? "var(--err-ink)" : undefined }}>{brl(i.tipo === "pagar" ? -i.valor : i.valor)}</td>
                   {cfg.regime === "vencimento" && <td className="num">{brl(i.aberto)}</td>}</tr>
               ))}
             </tbody>

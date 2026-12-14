@@ -10,30 +10,50 @@ export { Botao, Campo, Entrada, Modal, Aviso, Vazio, Etiqueta } from "@/rel/ui";
 export const STFV_CSS = `${REL_CSS}
 :root { --rel: #0F766E; --rel-hover: #115E59; --rel-ink: #0F766E; --rel-soft: #E6F4F2; }
 html.dark { --rel-ink: #5EEAD4; --rel-soft: rgba(45, 212, 191, .14); }
-.stfv-tab { width: 100%; border-collapse: collapse; font-size: 13.5px; --zebra: #F2F8F4; --zebra-hover: #E2F0E7; --cab: #E8F3EC; --tot: #D9EDE1; --grade: #D5E3DA; }
-html.dark .stfv-tab { --zebra: rgba(255,255,255,.035); --zebra-hover: rgba(45,212,191,.10); --cab: rgba(45,212,191,.10); --tot: rgba(45,212,191,.16); --grade: rgba(255,255,255,.10); }
-.stfv-tab th { text-align: left; font-size: 11.5px; font-weight: 700; color: var(--ink2); padding: 10px 12px; background: var(--cab); border-bottom: 2px solid var(--grade); white-space: nowrap; user-select: none; }
-.stfv-tab td { padding: 10px 12px; border-bottom: 1px solid var(--grade); color: var(--ink); vertical-align: top; background: var(--card); }
-/* 13/12: linhas alternadas branco / verde-claro para separar um lançamento do outro */
+/* 13/12 (v2): visual limpo — estrutura em cinza neutro, cor só onde tem significado (negativo em vermelho). */
+.stfv-tab { width: 100%; border-collapse: collapse; font-size: 13.5px; --zebra: #F8F9FA; --hover: #F1F3F5; --tot: #F1F3F5; --grade: #E9ECEF; --grade-forte: #D5D9DE; }
+html.dark .stfv-tab { --zebra: rgba(255,255,255,.025); --hover: rgba(255,255,255,.05); --tot: rgba(255,255,255,.05); --grade: rgba(255,255,255,.07); --grade-forte: rgba(255,255,255,.16); }
+.stfv-tab th { text-align: left; font-size: 11px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--ink3); padding: 10px 12px; background: transparent; border-bottom: 1px solid var(--grade-forte); white-space: nowrap; user-select: none; }
+.stfv-tab td { padding: 11px 12px; border-bottom: 1px solid var(--grade); color: var(--ink); vertical-align: top; background: var(--card); }
 .stfv-tab tbody tr:nth-child(even) td { background: var(--zebra); }
 .stfv-tab tr:last-child td { border-bottom: none; }
-.stfv-tab tbody tr:hover td { background: var(--zebra-hover); }
+.stfv-tab tbody tr:hover td { background: var(--hover); }
 .stfv-tab .num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
-.stfv-tab tr.atrasado td:first-child { box-shadow: inset 3px 0 0 var(--red, #DC2626); }
+.stfv-tab tr.atrasado td:first-child { box-shadow: inset 2px 0 0 var(--err-ink); }
 .stfv-tab th.ord { cursor: pointer; }
-/* Grade (fluxo de caixa, DRE): linhas de coluna e de linha marcadas, como planilha */
+/* Grade (fluxo de caixa, DRE): linhas de coluna e de linha, como planilha */
 .stfv-grade th, .stfv-grade td { border-right: 1px solid var(--grade); }
 .stfv-grade th:last-child, .stfv-grade td:last-child { border-right: none; }
-.stfv-grade thead th { border-bottom: 1px solid var(--grade); text-align: center; }
+.stfv-grade thead th { text-align: right; }
 .stfv-grade thead th:first-child { text-align: left; }
 .stfv-grade tbody tr:nth-child(even) td { background: var(--card); }
-.stfv-grade tbody tr.tot td { background: var(--tot); font-weight: 700; border-top: 1px solid var(--grade); }
-.stfv-grade tbody tr.grp td { background: var(--zebra); font-weight: 600; }
-.stfv-grade tbody tr.det td { background: var(--card); font-size: 12.5px; color: var(--ink2); }
-.stfv-grade tbody tr.det td.num { color: inherit; }
-.stfv-grade tbody tr.fim td { background: var(--tot); font-weight: 800; border-top: 2px solid var(--rel); }
-.stfv-grade tbody tr:hover td { background: var(--zebra-hover); }
-.stfv-grade td:first-child, .stfv-grade th:first-child { position: sticky; left: 0; z-index: 1; }
+.stfv-grade tbody tr.tot td { background: var(--tot); font-weight: 650; border-top: 1px solid var(--grade-forte); }
+.stfv-grade tbody tr.grp td { font-weight: 550; }
+.stfv-grade tbody tr.det td { font-size: 12.5px; color: var(--ink2); }
+.stfv-grade tbody tr.det td.num { color: var(--ink2); }
+.stfv-grade tbody tr.fim td { background: var(--tot); font-weight: 700; border-top: 2px solid var(--rel); }
+.stfv-grade tbody tr:hover td { background: var(--hover); }
+.stfv-grade td:first-child, .stfv-grade th:first-child { position: sticky; left: 0; z-index: 1; background-color: var(--card); }
+/* etiquetas (categoria, cliente) viram texto discreto, separado por ponto */
+.stfv-tag { display: inline; font-size: 12px; padding: 0; border: 0; background: none; color: var(--ink3); max-width: none; white-space: nowrap; }
+.stfv-tag + .stfv-tag::before { content: "·"; margin: 0 6px; color: var(--ink3); }
+/* situação: ponto colorido + texto, sem "pílula" */
+.stfv-sit { display: inline-flex; align-items: center; gap: 6px; background: none !important; font-size: 12.5px; font-weight: 500; white-space: nowrap; }
+.stfv-sit[data-p]::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--dot, currentColor); flex: none; }
+.stfv-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 10px; margin-bottom: 14px; }
+.stfv-card { text-align: left; background: var(--card); border: 1px solid var(--grade-forte, #E5E7EB); border-radius: 10px; padding: 12px 14px; display: flex; flex-direction: column; gap: 6px; }
+.stfv-card[data-on="1"] { outline: 1.5px solid var(--ink); outline-offset: -1px; }
+.stfv-card span:first-child { font-size: 11px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--ink3); }
+.stfv-card b { font-size: 19px; font-weight: 650; font-variant-numeric: tabular-nums; letter-spacing: -.01em; }
+.stfv-barra { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 12px; }
+.stfv-grid { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); }
+.stfv-sec { font-size: 13px; font-weight: 700; color: var(--ink); margin: 16px 0 8px; }
+.stfv-pop { position: absolute; z-index: 40; background: var(--card); border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 8px 24px rgba(0,0,0,.08); padding: 6px; min-width: 220px; max-height: 320px; overflow: auto; }
+.stfv-pop button { display: block; width: 100%; text-align: left; padding: 7px 10px; border-radius: 7px; font-size: 13px; color: var(--ink); }
+.stfv-pop button:hover, .stfv-pop button[data-on="1"] { background: var(--card2); }
+.stfv-rod { display: flex; flex-wrap: wrap; gap: 18px; justify-content: flex-end; padding: 10px 14px; border-top: 1px solid var(--line); font-size: 12.5px; color: var(--ink2); }
+.stfv-rod b { color: var(--ink); font-variant-numeric: tabular-nums; }
+.stfv-chk { width: 16px; height: 16px; accent-color: var(--rel); cursor: pointer; }
 /* 13/12: no Financeiro o fundo fica limpo (sem flocos/neve do Clima de Natal) para ler os números */
 html.natal .qs-main { background-image: none !important; }
 .qs-neve { display: none !important; }
@@ -265,17 +285,15 @@ export function rotuloSituacao(s: Situacao, tipo: TipoLanc): string {
   return "Em Aberto";
 }
 export function SituacaoChip({ s, tipo }: { s: Situacao; tipo: TipoLanc }) {
-  const cor = s === "pago" ? { bg: "var(--ok-bg, #E7F6EC)", fg: "var(--green, #15803D)" }
-    : s === "atrasado" ? { bg: "var(--err-bg)", fg: "var(--err-ink)" }
-    : s === "parcial" ? { bg: "#E8F0FE", fg: "#1D4ED8" }
-    : s === "desconsiderado" ? { bg: "var(--card2)", fg: "var(--ink3)" }
-    : { bg: "var(--warn-bg)", fg: "var(--warn-ink)" };
-  return <span className="stfv-sit" style={{ background: cor.bg, color: cor.fg }}>{s === "pago" ? "✓ " : ""}{rotuloSituacao(s, tipo)}</span>;
+  // 13/12: ponto colorido + texto (sem pílula). Texto em cinza; vermelho só no atrasado.
+  const ponto = s === "pago" ? "#16A34A" : s === "atrasado" ? "var(--err-ink)" : s === "desconsiderado" ? "var(--ink3)" : s === "parcial" ? "#2563EB" : "#D97706";
+  const fg = s === "atrasado" ? "var(--err-ink)" : s === "desconsiderado" ? "var(--ink3)" : "var(--ink2)";
+  return <span className="stfv-sit" data-p style={{ color: fg, ["--dot" as string]: ponto }}>{rotuloSituacao(s, tipo)}</span>;
 }
 
 // ── Cartão de total clicável ─────────────────────────────────────────────────
 export function CartaoTotal({ rotulo, valor, cor, ativo, onClick }: { rotulo: string; valor: number; cor: "verm" | "azul" | "verde"; ativo?: boolean; onClick?: () => void }) {
-  const c = cor === "verm" ? "var(--err-ink)" : cor === "verde" ? "var(--green, #15803D)" : "var(--blue-ink, #1D4ED8)";
+  const c = cor === "verm" || valor < 0 ? "var(--err-ink)" : "var(--ink)"; // 13/12: positivo em cor normal, negativo em vermelho
   return (
     <button type="button" className="stfv-card" data-on={ativo ? "1" : undefined} onClick={onClick} disabled={!onClick} style={{ cursor: onClick ? "pointer" : "default" }}>
       <span>{rotulo}</span>
