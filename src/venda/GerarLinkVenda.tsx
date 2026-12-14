@@ -12,6 +12,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { supabase } from "@/lib/supabase";
 import { Aviso, Botao, Etiqueta } from "@/rel/ui";
+import { lerPessoa, pessoaDoLead, salvarPessoa } from "@/clientes/cadastro/api";
 
 const URL_LINK = "https://nymdzxjcucdjsxrmazzx.supabase.co/functions/v1/link-qs";
 
@@ -73,7 +74,15 @@ const NOME_GW = { pagarme: "Pagar.me", asaas: "Asaas" } as const;
 const brl = (v: number) => v.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
 const valorDe = (t: string) => { const n = Number(t.replace(/\./g, "").replace(",", ".")); return Number.isFinite(n) ? n : 0; };
 
-export default function GerarLinkVenda({ refCard, setor, cliente, descricao, valorSugerido, links, onGerado, onExcluido, soLista }: {
+const soDig = (x: string) => x.replace(/\D/g, "");
+function cpfOk(c: string) {
+  if (!/^\d{11}$/.test(c) || /^(\d)\1{10}$/.test(c)) return false;
+  const dv = (n: number) => { let s = 0; for (let i = 0; i < n; i++) s += Number(c[i]) * (n + 1 - i); const r = (s * 10) % 11; return r === 10 ? 0 : r; };
+  return dv(9) === Number(c[9]) && dv(10) === Number(c[10]);
+}
+const mascaraCpf = (c: string) => c.replace(/^(\d{3})(\d{3})(\d{3})(\d{2})$/, "$1.$2.$3-$4");
+
+export default function GerarLinkVenda({ refCard, setor, cliente, descricao, valorSugerido, links, onGerado, onExcluido, soLista, cadastro }: {
   refCard: string;
   setor: "closer" | "rel" | "ops";
   cliente: string;
@@ -86,7 +95,44 @@ export default function GerarLinkVenda({ refCard, setor, cliente, descricao, val
   onExcluido?: (l: LinkQs) => void;
   /** 14/12 (depois do incidente do Asaas): no Card só a LISTA; gerar é no Lançar venda, com o CPF do cliente. */
   soLista?: boolean;
+  /** 14/12: de onde vem o CPF — o CADASTRO do cliente (fonte única: link, contrato, Lançar venda, Financeiro).
+   *  O CPF digitado aqui é gravado nesse cadastro antes de gerar. */
+  cadastro?: { leadId?: string | null; clienteId?: string | null };
 }) {
+  const [cpf, setCpf] = useState("");
+  const [cpfSalvo, setCpfSalvo] = useState("");
+  const [fichaId, setFichaId] = useState<string | null>(cadastro?.clienteId ?? null);
+  const leadId = cadastro?.leadId ?? null;
+  useEffect(() => {
+    let vivo = true;
+    void (async () => {
+      try {
+        let id = cadastro?.clienteId ?? null;
+        if (!id && leadId) id = (await pessoaDoLead(leadId)).clienteId;
+        if (!vivo) return;
+        setFichaId(id);
+        if (id) { const p = await lerPessoa(id); const c = soDig(p?.cpf ?? ""); if (vivo) { setCpf(c); setCpfSalvo(c); } }
+      } catch { /* sem cadastro: digita aqui */ }
+    })();
+    return () => { vivo = false; };
+  }, [cadastro?.clienteId, leadId]);
+  /** Garante a ficha do cliente com este CPF (cria a partir do lead, se preciso). */
+  async function cpfNoCadastro(c: string): Promise<boolean> {
+    let id = fichaId;
+    if (!id && leadId) {
+      const r = await pessoaDoLead(leadId);
+      if (!r.clienteId && r.sugestao) { setErro(`Já existe uma ficha parecida (${r.sugestao.nome}). Confirme em "Quem vai e cadastro" se é a mesma pessoa e depois gere o link.`); return false; }
+      id = r.clienteId ?? (await pessoaDoLead(leadId, { criar: true })).clienteId;
+    }
+    if (!id) { setErro("Este Card ainda não tem cadastro do cliente. Abra \"Quem vai e cadastro\" e comece o cadastro."); return false; }
+    if (c !== cpfSalvo) {
+      if (cpfSalvo && !window.confirm(`O cadastro do cliente tem o CPF ${mascaraCpf(cpfSalvo)}. Trocar por ${mascaraCpf(c)}? Vale para contrato, link e Financeiro.`)) return false;
+      await salvarPessoa(id, { cpf: c });
+      setCpfSalvo(c);
+    }
+    setFichaId(id);
+    return true;
+  }
   const [gw, setGw] = useState<"pagarme" | "asaas">("pagarme");
   const [valor, setValor] = useState(valorSugerido ? valorSugerido.toFixed(2).replace(".", ",") : "");
   const [parcelas, setParcelas] = useState("12");
@@ -110,9 +156,13 @@ export default function GerarLinkVenda({ refCard, setor, cliente, descricao, val
 
   async function gerar() {
     setErro(null);
+    const c = soDig(cpf);
+    if (!cpfOk(c)) { setErro("Digite o CPF de quem compra (o titular). O link sai no nome e CPF dele."); return; }
     if (!(vNum >= 5)) { setErro("Informe o valor (mínimo R$ 5,00)."); return; }
     setGerando(true);
-    const r = await chamar({ acao: "gerar", gateway: gw, modo: recorrente ? "recorrente" : "parcelado", valor: vNum, parcelas: nParc, ref: refCard, setor, cliente, descricao });
+    try { if (!(await cpfNoCadastro(c))) { setGerando(false); return; } }
+    catch (e) { setGerando(false); setErro(`Não salvei o CPF no cadastro: ${(e as Error).message}`); return; }
+    const r = await chamar({ acao: "gerar", gateway: gw, modo: recorrente ? "recorrente" : "parcelado", valor: vNum, parcelas: nParc, ref: refCard, setor, cliente, cpf: c, descricao });
     setGerando(false);
     if (r.erro || !r.link) { setErro(r.erro ?? "Não gerou o link."); return; }
     links.setLista((l) => [r.link!, ...l]);
@@ -149,6 +199,10 @@ export default function GerarLinkVenda({ refCard, setor, cliente, descricao, val
         </p>
       ) : <>
       <div className="flex flex-wrap gap-2 items-end">
+        <label className="text-[12px] flex flex-col gap-1" style={{ color: "var(--ink3)" }}>CPF do titular
+          <input className="rel-input" style={{ maxWidth: 160 }} inputMode="numeric" placeholder="000.000.000-00" value={cpf.length === 11 ? mascaraCpf(cpf) : cpf}
+            onChange={(e) => setCpf(soDig(e.target.value).slice(0, 11))} />
+        </label>
         <label className="text-[12px] flex flex-col gap-1" style={{ color: "var(--ink3)" }}>Tipo
           <select className="rel-input" value={gw} onChange={(e) => trocarGateway(e.target.value as "pagarme" | "asaas")}>
             <option value="pagarme">Pagar.me · parcelado no cartão</option>
@@ -165,6 +219,10 @@ export default function GerarLinkVenda({ refCard, setor, cliente, descricao, val
         </label>
         <Botao variante="primario" disabled={gerando} onClick={() => void gerar()}>{gerando ? "Gerando…" : "Gerar link"}</Botao>
       </div>
+      <p className="text-[12px]" style={{ color: "var(--ink3)" }}>
+        {cpfSalvo ? <>CPF do cadastro do cliente. </> : <>O CPF fica salvo no <b style={{ color: "var(--ink)" }}>cadastro do cliente</b> (o mesmo do contrato e do Lançar venda). </>}
+        O link gerado aqui já entra sozinho no Lançar venda.
+      </p>
       {recorrente ? (
         <p className="text-[12px]" style={{ color: "var(--ink3)" }}>
           Cobra {vNum > 0 ? <b style={{ color: "var(--ink)" }}>{brl(vNum)}</b> : "o valor"} todo mês no cartão do cliente, <b style={{ color: "var(--ink)" }}>{nParc} vezes</b>{vNum > 0 ? <> (total {brl(vNum * nParc)})</> : null} e para sozinho na última (assinatura no CPF do cliente com o nº de meses).
