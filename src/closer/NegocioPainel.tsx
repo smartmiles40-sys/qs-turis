@@ -47,6 +47,7 @@ import InfoDaVenda from "./InfoDaVenda";
 // 28/10 (0214): a venda do closer usa a tela única de venda (src/venda/SubirVenda.tsx).
 import SubirVenda from "@/venda/SubirVenda";
 import { usePixDoRef } from "@/venda/GerarPixVenda";
+import { useLinksDoRef } from "@/venda/GerarLinkVenda";
 import { ListaPropostasAnexadas } from "@/venda/PropostasAnexadas";
 import FamiliaDaVenda from "@/venda/FamiliaDaVenda";
 import { consolidarVenda, temPixDeEntrada, vendaAtivaDoCartao } from "@/venda/api";
@@ -177,6 +178,8 @@ export default function NegocioPainel({ id, onVoltar, links }: { id: string; onV
 
   // 13/12: pagamentos gerados no Card (Pix Conta Simples) — marcam sozinhos quando caem.
   const pixCard = usePixDoRef(n?.id ?? null);
+  // 14/12: links de cartão (Pagar.me/Asaas) gerados no Card — pago conta como 1º pagamento.
+  const linksCard = useLinksDoRef(n?.id ?? null);
   // 14/12 (Everton): FINALIZAR a venda = contrato assinado + 1º pagamento confirmado, revisado no botão.
   const [fin, setFin] = useState<{ parcelasPagas: number; familia: { assinados: number; total: number } | null } | null>(null);
   const [revisando, setRevisando] = useState(false);
@@ -201,7 +204,7 @@ export default function NegocioPainel({ id, onVoltar, links }: { id: string; onV
   const encerrado = n.etapa === "perdido" || n.etapa === "venda_cancelada";
   const faltasFinalizar = faltasParaFinalizar({
     consolidada, statusContrato: n.status_contrato, contratosFamilia: fin?.familia ?? null,
-    pagoNoQs: pixCard.pago, parcelasPagasNoFinanceiro: fin?.parcelasPagas ?? 0, marcadoPago: n.status_pagamento === "pago",
+    pagoNoQs: pixCard.pago + linksCard.pago, parcelasPagasNoFinanceiro: fin?.parcelasPagas ?? 0, marcadoPago: n.status_pagamento === "pago",
   });
   const aFinalizar = consolidada && n.etapa === "aguardando_emissao";
   const preVenda = emPreVenda(n);
@@ -401,7 +404,7 @@ export default function NegocioPainel({ id, onVoltar, links }: { id: string; onV
               <dt style={{ color: "var(--ink3)" }}>Cliente</dt><dd style={{ color: "var(--ink)" }}>{nome}</dd>
               <dt style={{ color: "var(--ink3)" }}>Valor da venda</dt><dd style={{ color: "var(--ink)" }}>{brl(totalDoCard)}</dd>
               <dt style={{ color: "var(--ink3)" }}>Contrato</dt><dd style={{ color: "var(--ink)" }}>{fin?.familia ? `${fin.familia.assinados} de ${fin.familia.total} assinados` : n.status_contrato === "assinado" ? "Assinado" : (n.status_contrato ?? "Não enviado")}</dd>
-              <dt style={{ color: "var(--ink3)" }}>Pix do QS que caiu</dt><dd style={{ color: "var(--ink)" }}>{brl(pixCard.pago)}</dd>
+              <dt style={{ color: "var(--ink3)" }}>Pix e links pagos</dt><dd style={{ color: "var(--ink)" }}>{brl(pixCard.pago + linksCard.pago)}</dd>
               <dt style={{ color: "var(--ink3)" }}>Parcelas pagas</dt><dd style={{ color: "var(--ink)" }}>{fin?.parcelasPagas ?? 0} no Financeiro{n.status_pagamento === "pago" ? " · marcado como pago" : ""}</dd>
               <dt style={{ color: "var(--ink3)" }}>Closer</dt><dd style={{ color: "var(--ink)" }}>{n.closer?.name ?? "—"}</dd>
             </dl>
@@ -501,7 +504,7 @@ export default function NegocioPainel({ id, onVoltar, links }: { id: string; onV
           {/* 30/11: o pagamento (Solicitar pagamento / link) também em negociação, quando já há itens na venda. */}
           {mostraPagamento && (
             <div id="bloco-pagamento" className="scroll-mt-4">
-              <PagamentoBloco negocio={n} onMudou={() => void carregar()} onAbrirSolicitacao={links.onAbrirSolicitacao} />
+              <PagamentoBloco negocio={n} onMudou={() => void carregar()} onAbrirSolicitacao={links.onAbrirSolicitacao} links={linksCard} cliente={nome} valorSugerido={totalDoCard || undefined} />
             </div>
           )}
           {/* 0213: cadastro único (nome, DN, CPF, passaporte, endereço) — vale pra contrato, Ops, Fin e Rel. */}

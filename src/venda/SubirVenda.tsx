@@ -91,6 +91,7 @@ import ExtratoAnalise from "./ExtratoAnalise";
 import PagamentoLinhas from "./PagamentoLinhas";
 import GerarPixVenda, { juntarPixNasLinhas, pixDoRef, type ContextoPix } from "./GerarPixVenda";
 import { supabase } from "@/lib/supabase";
+import { linksDoRef } from "./GerarLinkVenda";
 import BlocosDaVenda from "./BlocosDaVenda";
 import { STATUS_ANALISE, abrirPedidoSem0230, analisarRascunho, analisarVendaGravada, type Analise } from "./analise";
 import { anexarPropostas, desfazerAnexos, listarPropostasDaVenda, vincularPropostas, type PropostaAnexada } from "./propostaAnexo";
@@ -896,9 +897,10 @@ export default function SubirVenda({ origem, aberto, onFechar, onSalvo, negocio,
   /** 14/12 (Everton): closer só lança com tudo GERADO (contrato enviado, Pix/link gerado). Lê o Card na hora. */
   async function faltasDoGeradoAgora(): Promise<string[]> {
     if (!ehCloser || !negocio?.id) return [];
-    const [{ data: c }, pix] = await Promise.all([
+    const [{ data: c }, pix, lks] = await Promise.all([
       supabase.from("qs_closer_negocios").select("status_contrato, pagamento_link, pagamento_solicitacao_id").eq("id", negocio.id).maybeSingle(),
       pixDoRef(negocio.id).catch(() => null),
+      linksDoRef(negocio.id).catch(() => [] as { status: string }[]),
     ]);
     const card = (c ?? negocio) as { status_contrato: string | null; pagamento_link: string | null; pagamento_solicitacao_id: string | null };
     return faltasDoGeradoParaLancar({
@@ -906,7 +908,7 @@ export default function SubirVenda({ origem, aberto, onFechar, onSalvo, negocio,
       statusContrato: card.status_contrato,
       // sem resposta do Pix (fora do ar) não trava a venda
       temPixGerado: pix === null || pix.some((p) => p.status !== "cancelado" && p.status !== "expirado"),
-      temLinkOuPedido: !!card.pagamento_link || !!card.pagamento_solicitacao_id,
+      temLinkOuPedido: !!card.pagamento_link || !!card.pagamento_solicitacao_id || lks.some((l) => l.status !== "cancelado" && l.status !== "expirado"),
     });
   }
 
