@@ -18,6 +18,7 @@
 // -----------------------------------------------------------------------------
 import { Component, Suspense, useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { useQsAuth } from "@/contexts/QsAuthContext";
+import { ehHashDoKanban } from "@/kanban/entrada";
 import CascaDeArea, { ICONES_AREA, hashDaArea, lerHashDaArea, limparHashDaArea, type GrupoDoMenu } from "@/area/CascaDeArea";
 import { REL_CSS } from "@/rel/ui";
 import { lazyPagina } from "@/lib/qs/lazyPagina";
@@ -105,7 +106,8 @@ export default function CloserApp() {
   }, []);
   // Endereço sempre dentro da área (o App olha o #closer pra saber que a gestão está aqui).
   useEffect(() => {
-    if (!window.location.hash.startsWith(`#${PREFIXO}`)) history.replaceState(null, "", window.location.pathname + window.location.search + hashDaArea(PREFIXO, rota));
+    // Com o Kanban aberto dentro da casca (14/12) o endereço é dele: não reescreve.
+    if (!window.location.hash.startsWith(`#${PREFIXO}`) && !ehHashDoKanban()) history.replaceState(null, "", window.location.pathname + window.location.search + hashDaArea(PREFIXO, rota));
   }, [rota]);
 
   // Endereço antigo da agenda (#closer/reunioes/…, #closer/painel, #closer/agenda

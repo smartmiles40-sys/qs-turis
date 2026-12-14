@@ -231,6 +231,10 @@ html.dark .qs-side .qs-pop {
    WhatsApp ocupa a altura toda à direita), como era antes da sidebar. */
 .qs-shell:has(.qs-main--comercial) { height: calc(100dvh/var(--qs-zoom,1)); overflow: hidden; }
 .qs-main--comercial { min-height: 0; overflow: hidden; }
+/* Kanban dentro da casca (14/12): mesma ideia, o quadro rola por dentro. */
+.qs-shell:has(.qs-main--kanban) { height: calc(100dvh/var(--qs-zoom,1)); overflow: hidden; }
+.qs-main--kanban { min-height: 0; overflow: hidden; }
+.qs-main--kanban > .kb-app { flex: 1; min-height: 0; height: auto; }
 
 /* O sino do Comercial (NotificationsPanel) abria pra baixo e à direita do
    botão do topo; no rodapé da sidebar ele sobe e abre pra direita. */

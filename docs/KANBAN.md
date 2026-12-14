@@ -112,7 +112,8 @@ GET:
   **Tudo pronto em ~1 hora** depois de ligar. O quadro já fica utilizável depois da 1ª rodada (abertos).
 - Incremental (depois de `pronta`): negócios com `DATE_MODIFY >= último ponto − 2 min`, comentários desses negócios (até 150 por rodada) e histórico novo (> último ID).
 - Erro no meio: o que andou fica salvo, `ultimo_erro` vai pro status e a próxima rodada continua do mesmo ponto.
-- **Limitações anotadas:** negócio apagado no Bitrix continua como cartão; comentário novo num negócio que não mudou `DATE_MODIFY` só chega pelo `puxar-historico`; mudança de responsável feita no Bitrix atualiza o cartão mas não vira evento na linha do tempo (o `crm.stagehistory` não guarda quem moveu — mudança de coluna vinda do Bitrix aparece sem nome).
+- Faxina (1x/h, estado `faxina`): cartão aberto cujo negócio foi apagado no Bitrix é apagado do QS (só o que o Bitrix confirmou que não existe; se "sumir" mais de 5% de uma vez, não apaga e avisa).
+- **Limitações anotadas:** comentário novo num negócio que não mudou `DATE_MODIFY` só chega pelo `puxar-historico`; mudança de responsável feita no Bitrix atualiza o cartão mas não vira evento na linha do tempo (o `crm.stagehistory` não guarda quem moveu — mudança de coluna vinda do Bitrix aparece sem nome).
 
 ### Linha do tempo (0499)
 `kb_linha_do_tempo(p_cartao, p_limite)` junta `kb_eventos` + o que o QS grava do lead ligado.
