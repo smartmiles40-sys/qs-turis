@@ -1,7 +1,7 @@
 // src/natal/Neve.tsx — neve caindo de leve (só no Clima de Natal).
 // Poucos flocos, pequenos e translúcidos; não pega clique (pointer-events: none)
 // e some pra quem pede menos movimento no sistema (natal.css).
-import { useNatal } from "./natal";
+import { ENFEITES, useNatal } from "./natal";
 
 // Posições fixas (sem Math.random a cada render): x %, duração s, atraso s, tamanho px.
 const FLOCOS: Array<[number, number, number, number]> = [
@@ -13,7 +13,7 @@ const FLOCOS: Array<[number, number, number, number]> = [
 
 export function Neve() {
   const { ligado } = useNatal();
-  if (!ligado) return null;
+  if (!ENFEITES || !ligado) return null;
   return (
     <div className="qs-neve" aria-hidden>
       {FLOCOS.map(([x, d, atraso, t], i) => (
