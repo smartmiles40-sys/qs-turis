@@ -17,13 +17,23 @@
 // 0351: cartão com família vira PASTA — "Família · N pessoas" e, aberto, quem vai.
 // 0352: com contrato por pessoa, a pasta mostra "contratos 2/4 assinados".
 // -----------------------------------------------------------------------------
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import { supabase } from "@/lib/supabase";
 import { useQsAuth, coordena } from "@/contexts/QsAuthContext";
 import { Aviso, Botao, Etiqueta, Modal, Vazio } from "@/rel/ui";
 import { TIPOS_DE_VENDA, valorNumerico } from "@/components/sdr/agenda/DesfechoVenda";
 import { ETAPAS, ETAPAS_COM_FORECAST, ETAPAS_COM_MOTIVO, forecastCompleto, salvarNegocio, ETAPAS_FINAIS, NOME_ETAPA, paxDaPrevia, bancoSemPipelineV2, brl, dataBr, emPreVenda, espelharNoBitrix, listarNegocios, moverNegocio, nomeDoLead, seloDaVenda, trazerDoBitrix, useConfigDaArea, type Etapa, type Negocio } from "./lib";
 import NegocioPainel, { type LinksDoPainel } from "./NegocioPainel";
+import { Avatar, Btn } from "@/components/ui";
+import { corDoTextoSobre, tempoCurto } from "@/kanban/logica";
+import "@/kanban/kanban.css";
+
+const icone = (d: ReactNode) => (
+  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>{d}</svg>
+);
+const IC_TEL = icone(<path d="M22 16.9v3a2 2 0 0 1-2.2 2 19.8 19.8 0 0 1-8.6-3.1 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.1 4.2 2 2 0 0 1 4.1 2h3a2 2 0 0 1 2 1.7c.1 1 .4 1.9.7 2.8a2 2 0 0 1-.5 2.1L8 9.9a16 16 0 0 0 6 6l1.3-1.3a2 2 0 0 1 2.1-.4c.9.3 1.8.6 2.8.7a2 2 0 0 1 1.7 2z" />);
+const IC_MAIL = icone(<><rect x="2" y="4" width="20" height="16" rx="2" /><path d="m22 7-10 6L2 7" /></>);
+const IC_CHAT = icone(<path d="M21 12a8 8 0 0 1-11.6 7.1L4 21l1.9-5.4A8 8 0 1 1 21 12z" />);
 import { familiasDosNegocios } from "@/venda/familia";
 import { ativas, ehFamilia, linhaCurta, resumoContratosFamilia, resumoFamilia, type FamiliaDaVenda } from "@/venda/familiaRegras";
 
@@ -51,6 +61,7 @@ export default function PipelinePage({ abrirId, onAbrirId, links }: {
   const [closers, setClosers] = useState<{ id: string; name: string }[]>([]);
   const [busca, setBusca] = useState("");
   const [arrastando, setArrastando] = useState<string | null>(null);
+  const [alvo, setAlvo] = useState<Etapa | null>(null);
   const [perdendo, setPerdendo] = useState<{ id: string; etapa: Etapa; motivo: string } | null>(null);
   // 0450: mover pra Em cotação/Em negociação sem forecast → pede tipo + valor antes.
   const [completando, setCompletando] = useState<{ id: string; etapa: Etapa; tipo: string; valor: string; ocupado?: boolean; erro?: string } | null>(null);
@@ -203,126 +214,161 @@ export default function PipelinePage({ abrirId, onAbrirId, links }: {
     return <NegocioPainel id={abrirId} onVoltar={() => { onAbrirId(null); void carregar(); }} links={links} />;
   }
 
-  return (
-    <div className="space-y-4">
-      <div className="flex flex-wrap items-center gap-3">
-        <h1 className="text-[22px] font-bold flex-1" style={{ color: "var(--ink)" }}>Pipeline</h1>
-        <span className="text-[13px]" style={{ color: "var(--ink2)" }}>
-          Em aberto: <b>{abertos.length}</b> · {brl(abertos.reduce((s, n) => s + valorDe(n), 0))}
-          {"  "}· Vendas: <b>{vendas.length}</b> · {brl(vendas.reduce((s, n) => s + valorDe(n), 0))}
-        </span>
-        {config?.bitrix !== false && <Botao onClick={() => setTrazendo({ dealId: "", closerId: closerFiltro, ocupado: false, erro: null })}>Trazer do Bitrix</Botao>}
-      </div>
+  const agora = new Date();
+  const hashDoLead = (leadId: string) => `/#closer/lead/${leadId}`;
 
-      {/* Celular (04/11): busca na largura toda e os filtros lado a lado (eram 3 linhas). */}
-      <div className="flex flex-wrap gap-2">
-        <input className="rel-input max-md:!max-w-none max-md:basis-full" style={{ maxWidth: 240 }} placeholder="Buscar cliente ou telefone" value={busca} onChange={(e) => setBusca(e.target.value)} aria-label="Buscar cliente" />
-        <select className="rel-input max-md:!max-w-none max-md:flex-1 max-md:min-w-0" style={{ maxWidth: 180 }} value={periodo} onChange={(e) => setPeriodo(e.target.value)} aria-label="Período">
-          {PERIODOS.map((p) => <option key={p.id} value={p.id}>{p.rotulo}</option>)}
-        </select>
-        <select className="rel-input max-md:!max-w-none max-md:flex-1 max-md:min-w-0" style={{ maxWidth: 200 }} value={etapaFiltro} onChange={(e) => setEtapaFiltro(e.target.value as Etapa | "")} aria-label="Etapa">
-          <option value="">Todas as etapas</option>
-          {ETAPAS.map((e) => <option key={e.id} value={e.id}>{e.rotulo}</option>)}
-        </select>
+  return (
+    // 14/12/2026 (Everton): mesmo formato do Kanban de Negócios — topo, filtros,
+    // colunas com faixa colorida + contador + soma e cartão no formato do Bitrix.
+    // Usa as classes kb-* (src/kanban/kanban.css); o comportamento é o de sempre.
+    <div className="kb-app kb-pipeline">
+      <header className="kb-topo">
+        <h1>Pipeline</h1>
+        <label className="qs-search kb-busca" style={{ height: 34 }}>
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden><circle cx="11" cy="11" r="7" /><path d="m20 20-3.5-3.5" /></svg>
+          <input placeholder="Buscar: cliente ou telefone" value={busca} onChange={(e) => setBusca(e.target.value)} aria-label="Buscar cliente" />
+        </label>
+        <span className="kb-topo__esp" />
+        <span className="kb-pipeline__resumo">
+          Em aberto <b>{abertos.length}</b> · {brl(abertos.reduce((s, n) => s + valorDe(n), 0))}
+          <span aria-hidden> &nbsp;|&nbsp; </span>
+          Vendas <b>{vendas.length}</b> · {brl(vendas.reduce((s, n) => s + valorDe(n), 0))}
+        </span>
+        <Btn onClick={() => void carregar()} title="Recarregar o quadro">Atualizar</Btn>
+        {config?.bitrix !== false && <Btn variant="primary" onClick={() => setTrazendo({ dealId: "", closerId: closerFiltro, ocupado: false, erro: null })}>Trazer do Bitrix</Btn>}
+      </header>
+
+      <div className="kb-filtros">
         {gestao && (
-          <select className="rel-input max-md:!max-w-none max-md:flex-1 max-md:min-w-0" style={{ maxWidth: 200 }} value={closerFiltro} onChange={(e) => setCloserFiltro(e.target.value)} aria-label="Closer">
+          <select className="kb-sel" value={closerFiltro} onChange={(e) => setCloserFiltro(e.target.value)} aria-label="Closer">
             <option value="">Todos os closers</option>
             {closers.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
           </select>
         )}
+        <select className="kb-sel" value={etapaFiltro} onChange={(e) => setEtapaFiltro(e.target.value as Etapa | "")} aria-label="Etapa">
+          <option value="">Todas as etapas</option>
+          {ETAPAS.map((e) => <option key={e.id} value={e.id}>{e.rotulo}</option>)}
+        </select>
+        <select className="kb-sel" value={periodo} onChange={(e) => setPeriodo(e.target.value)} aria-label="Período">
+          {PERIODOS.map((p) => <option key={p.id} value={p.id}>Entrou: {p.rotulo.toLowerCase()}</option>)}
+        </select>
       </div>
 
-      {aviso && <Aviso>{aviso} <button className="underline ml-1" onClick={() => setAviso(null)}>ok</button></Aviso>}
-      {erro && <Aviso tom="erro">{erro}</Aviso>}
-      {!carregando && bancoSemPipelineV2 && (
-        <Aviso>Prévia: o banco ainda está na versão antiga do pipeline (falta aplicar a 0205 junto com o deploy). Os cartões antigos aparecem na coluna nova equivalente; não mova nada por aqui.</Aviso>
+      {(aviso || erro || (!carregando && bancoSemPipelineV2)) && (
+        <div className="kb-pipeline__avisos">
+          {aviso && <Aviso>{aviso} <button className="underline ml-1" onClick={() => setAviso(null)}>ok</button></Aviso>}
+          {erro && <Aviso tom="erro">{erro}</Aviso>}
+          {!carregando && bancoSemPipelineV2 && (
+            <Aviso>Prévia: o banco ainda está na versão antiga do pipeline (falta aplicar a 0205 junto com o deploy). Os cartões antigos aparecem na coluna nova equivalente; não mova nada por aqui.</Aviso>
+          )}
+        </div>
       )}
 
       {carregando ? (
-        <p className="text-sm" style={{ color: "var(--ink3)" }}>Carregando…</p>
+        <p className="kb-col__vazia">Carregando…</p>
       ) : !filtrados.length ? (
-        <Vazio titulo="Nenhum cliente no pipeline" texto="Toda reunião agendada com você cria um cartão em “Aguardando reunião”. Cliente que já tinha card no Bitrix: use “Trazer do Bitrix”." />
+        <div className="kb-pipeline__avisos">
+          <Vazio titulo="Nenhum cliente no pipeline" texto="Toda reunião agendada com você cria um cartão em “Aguardando reunião”. Cliente que já tinha card no Bitrix: use “Trazer do Bitrix”." />
+        </div>
       ) : (
-        <div className="flex gap-3 overflow-x-auto pb-3 -mx-1 px-1" style={{ scrollSnapType: "x proximity" }}>
+        <div className="kb-quadro">
           {colunas.map((col) => {
             const itens = porEtapa.get(col.id) ?? [];
             const total = itens.reduce((s, n) => s + valorDe(n), 0);
             return (
-              <section key={col.id} aria-label={col.rotulo}
-                className="flex-shrink-0 w-[264px] rounded-xl flex flex-col max-h-[calc(calc(100dvh/var(--qs-zoom,1))-230px)]"
-                style={{ background: "var(--card2)", border: "1px solid var(--line)", scrollSnapAlign: "start" }}
-                onDragOver={(e) => { if (arrastando) e.preventDefault(); }}
-                onDrop={(e) => { e.preventDefault(); const id = e.dataTransfer.getData("text/plain"); setArrastando(null); if (id) void soltar(id, col.id); }}>
-                <header className="px-3 pt-3 pb-2">
-                  <div className="flex items-center gap-2">
-                    <span className="w-2.5 h-2.5 rounded-full" style={{ background: col.cor }} aria-hidden />
-                    <span className="text-[13px] font-bold flex-1" style={{ color: "var(--ink)" }}>{col.rotulo}</span>
-                    <span className="text-[12px] font-semibold" style={{ color: "var(--ink3)" }}>{itens.length}</span>
+              <section key={col.id} aria-label={`Coluna ${col.rotulo}`} className={`kb-col${alvo === col.id ? " kb-col--alvo" : ""}`}
+                onDragOver={(e) => { if (arrastando) { e.preventDefault(); e.dataTransfer.dropEffect = "move"; } }}
+                onDragEnter={(e) => { if (arrastando) { e.preventDefault(); setAlvo(col.id); } }}
+                onDrop={(e) => { e.preventDefault(); const id = e.dataTransfer.getData("text/plain"); setArrastando(null); setAlvo(null); if (id) void soltar(id, col.id); }}>
+                <div className="kb-col__cab">
+                  <div className="kb-faixa" style={{ background: col.cor, color: corDoTextoSobre(col.cor) }}>
+                    <span className="kb-faixa__nome" title={col.rotulo}>{col.rotulo}</span>
+                    <span className="kb-faixa__n">{itens.length}</span>
                   </div>
-                  <p className="text-[12px] mt-0.5" style={{ color: "var(--ink3)" }}>{brl(total)}</p>
-                </header>
-                <div className="px-2 pb-2 space-y-2 overflow-y-auto overflow-x-hidden flex-1 min-w-0">
+                </div>
+                <div className="kb-col__soma">{brl(total)}</div>
+                <div className="kb-col__lista">
+                  {!itens.length && <div className="kb-col__vazia">Nenhum cliente</div>}
                   {itens.map((n) => {
                     const atrasada = n.proxima_acao_em && new Date(n.proxima_acao_em).getTime() < Date.now();
                     const fam = familias.get(n.id);
                     const pasta = fam && ehFamilia(fam) ? fam : null;
                     const aberta = pastaAberta.has(n.id);
+                    const tel = n.lead?.phone?.replace(/[^\d+]/g, "");
+                    const pax = paxDaPrevia(n.previa);
+                    const selo = seloDaVenda(n);
+                    const parar = (e: { stopPropagation: () => void }) => e.stopPropagation();
                     return (
-                      <div key={n.id} className="rounded-lg min-w-0" style={pasta ? { boxShadow: "3px 3px 0 0 var(--line)" } : undefined}>
-                      <button draggable
-                        onDragStart={(e) => { e.dataTransfer.setData("text/plain", n.id); setArrastando(n.id); }}
-                        onDragEnd={() => setArrastando(null)}
+                      <div key={n.id} role="button" tabIndex={0} draggable
+                        className={`kb-cartao${arrastando === n.id ? " kb-cartao--arrastando" : ""}`}
+                        style={{ borderLeftColor: col.cor, ...(pasta ? { boxShadow: "3px 3px 0 0 var(--border)" } : {}) }}
                         onClick={() => onAbrirId(n.id)}
-                        className="w-full min-w-0 overflow-hidden text-left rounded-lg p-2.5 rel-linha"
-                        style={{ background: "var(--card)", border: "1px solid var(--line)", opacity: arrastando === n.id ? 0.5 : 1 }}>
-                        <p className="text-[13px] font-semibold truncate" style={{ color: "var(--ink)" }}>{nomeDoLead(n.lead)}</p>
-                        <p className="text-[12px] mt-0.5 truncate" style={{ color: "var(--ink2)" }}>
-                          {valorDe(n) ? brl(valorDe(n)) : "sem valor"}
-                          {paxDaPrevia(n.previa) > 0 ? <span style={{ color: "var(--ink3)" }}> · {paxDaPrevia(n.previa)} pax</span> : null}
-                          {gestao && n.closer?.name ? <span style={{ color: "var(--ink3)" }}> · {n.closer.name.split(" ")[0]}</span> : null}
-                        </p>
+                        onKeyDown={(e) => { if (e.key === "Enter") onAbrirId(n.id); }}
+                        onDragStart={(e) => { e.dataTransfer.setData("text/plain", n.id); e.dataTransfer.effectAllowed = "move"; setArrastando(n.id); }}
+                        onDragEnd={() => { setArrastando(null); setAlvo(null); }}
+                        aria-label={`${nomeDoLead(n.lead)}. Abrir o cartão`}>
+                        <span className="kb-cartao__t">
+                          {nomeDoLead(n.lead)}
+                          {n.lead?.bitrix_id && <span className="kb-cartao__id">#{n.lead.bitrix_id}</span>}
+                        </span>
+                        <span className="kb-cartao__valor">{valorDe(n) ? brl(valorDe(n)) : "R$ 0,00"}</span>
+                        <span className="kb-cartao__quando">Entrou em {dataBr(n.criado_em)}</span>
+                        {gestao && n.closer?.name && <span className="kb-cartao__campo"><span>Closer</span><span>{n.closer.name}</span></span>}
+                        {pax > 0 && <span className="kb-cartao__campo"><span>Pax</span><span>{pax}</span></span>}
+                        <span className="kb-cartao__campo"><span>Dias na coluna</span><span>{Math.max(0, Math.floor((agora.getTime() - new Date(n.etapa_em).getTime()) / 86400000))}</span></span>
                         {n.proxima_acao && (
-                          <p className="text-[12px] mt-1 truncate" style={{ color: atrasada ? "var(--err-ink)" : "var(--ink3)" }}>
-                            → {n.proxima_acao}{n.proxima_acao_em ? ` (${dataBr(n.proxima_acao_em)})` : ""}
-                          </p>
+                          <span className="kb-cartao__campo">
+                            <span>Próxima ação</span>
+                            <span style={atrasada ? { color: "var(--danger)" } : undefined}>{n.proxima_acao_em ? `${dataBr(n.proxima_acao_em)} · ` : ""}{n.proxima_acao}</span>
+                          </span>
                         )}
-                        {/* 02/12: as etiquetas quebram linha dentro do cartão (antes vazavam pra fora da coluna). */}
-                        <div className="flex flex-wrap gap-1 mt-1.5 min-w-0 [&>span]:whitespace-normal [&>span]:max-w-full [&>span]:break-words [&>span]:leading-snug">
-                          {(() => { const s = seloDaVenda(n); return s ? <Etiqueta tom={s.tom}>{s.t}</Etiqueta> : null; })()}
-                          {zumbis.has(n.id) && <Etiqueta tom="aviso">Reunião cancelada — reagende ou marque perdido</Etiqueta>}
-                          {ETAPAS_COM_FORECAST.includes(n.etapa) && !forecastCompleto(n) && <Etiqueta tom="aviso">Falta tipo/valor</Etiqueta>}
-                          {/* "Indo pro Bitrix" saiu (27/10): é automático, ninguém precisa ver. */}
-                          {n.bitrix_status === "erro" && <Etiqueta tom="erro">Bitrix não atualizou</Etiqueta>}
-                          {n.bitrix_status === "sem_card" && <Etiqueta>Sem card no Bitrix</Etiqueta>}
-                          {ETAPAS_COM_MOTIVO.includes(n.etapa) && n.motivo_perda && <Etiqueta>{n.motivo_perda.slice(0, 30)}</Etiqueta>}
-                        </div>
-                      </button>
-                      {pasta && (() => {
-                        const r = resumoFamilia(pasta);
-                        // 0352: um contrato por pessoa → "contratos 2/4 assinados".
-                        const rc = resumoContratosFamilia(pasta);
-                        return (
-                          <div className="px-2.5 pb-2 -mt-1 rounded-b-lg overflow-hidden" style={{ background: "var(--card)", border: "1px solid var(--line)", borderTop: "none" }}>
-                            <button type="button" aria-expanded={aberta} className="w-full text-left text-[12px] font-semibold pt-1.5 flex items-start gap-1.5 break-words min-w-0"
-                              style={{ color: "var(--rel-ink)" }}
-                              onClick={() => setPastaAberta((s) => { const c = new Set(s); if (c.has(n.id)) c.delete(n.id); else c.add(n.id); return c; })}>
-                              <span aria-hidden>{aberta ? "▾" : "▸"}</span> 👨‍👩‍👧 {r.texto}
-                              {r.menores > 0 && <span style={{ color: "var(--ink3)", fontWeight: 400 }}> · {r.menores} menor{r.menores > 1 ? "es" : ""}</span>}
-                              {r.incompletas > 0 && <span style={{ color: "var(--err-ink)", fontWeight: 400 }}> · {r.incompletas} sem dados</span>}
-                              {rc.texto && <span style={{ color: rc.assinados === rc.total ? "var(--rel-ink)" : "var(--ink3)", fontWeight: 400 }}> · {rc.texto}</span>}
-                            </button>
-                            {aberta && (
-                              <ul className="mt-1 space-y-0.5">
-                                {ativas(pasta.pessoas).map((p) => (
-                                  <li key={p.id} className="text-[12px] truncate" style={{ color: p.comprador ? "var(--ink)" : "var(--ink2)" }} title={linhaCurta(p)}>
-                                    {p.comprador ? "★ " : "• "}{linhaCurta(p)}
-                                  </li>
-                                ))}
-                              </ul>
-                            )}
+                        {ETAPAS_COM_MOTIVO.includes(n.etapa) && n.motivo_perda && <span className="kb-cartao__campo"><span>Motivo</span><span>{n.motivo_perda}</span></span>}
+                        {(selo || zumbis.has(n.id) || (ETAPAS_COM_FORECAST.includes(n.etapa) && !forecastCompleto(n)) || n.bitrix_status === "erro" || n.bitrix_status === "sem_card") && (
+                          <div className="flex flex-wrap gap-1 min-w-0 [&>span]:whitespace-normal [&>span]:max-w-full [&>span]:break-words [&>span]:leading-snug">
+                            {selo && <Etiqueta tom={selo.tom}>{selo.t}</Etiqueta>}
+                            {zumbis.has(n.id) && <Etiqueta tom="aviso">Reunião cancelada — reagende ou marque perdido</Etiqueta>}
+                            {ETAPAS_COM_FORECAST.includes(n.etapa) && !forecastCompleto(n) && <Etiqueta tom="aviso">Falta tipo/valor</Etiqueta>}
+                            {n.bitrix_status === "erro" && <Etiqueta tom="erro">Bitrix não atualizou</Etiqueta>}
+                            {n.bitrix_status === "sem_card" && <Etiqueta>Sem card no Bitrix</Etiqueta>}
                           </div>
-                        );
-                      })()}
+                        )}
+                        {pasta && (() => {
+                          const r = resumoFamilia(pasta);
+                          // 0352: um contrato por pessoa → "contratos 2/4 assinados".
+                          const rc = resumoContratosFamilia(pasta);
+                          return (
+                            <div className="kb-cartao__pasta" onClick={parar}>
+                              <button type="button" aria-expanded={aberta} className="w-full text-left text-[12px] font-semibold flex items-start gap-1.5 break-words min-w-0"
+                                style={{ color: "var(--primary)" }}
+                                onClick={() => setPastaAberta((s) => { const c = new Set(s); if (c.has(n.id)) c.delete(n.id); else c.add(n.id); return c; })}>
+                                <span aria-hidden>{aberta ? "▾" : "▸"}</span> {r.texto}
+                                {r.menores > 0 && <span style={{ color: "var(--muted)", fontWeight: 400 }}> · {r.menores} menor{r.menores > 1 ? "es" : ""}</span>}
+                                {r.incompletas > 0 && <span style={{ color: "var(--danger)", fontWeight: 400 }}> · {r.incompletas} sem dados</span>}
+                                {rc.texto && <span style={{ color: "var(--muted)", fontWeight: 400 }}> · {rc.texto}</span>}
+                              </button>
+                              {aberta && (
+                                <ul className="mt-1 space-y-0.5">
+                                  {ativas(pasta.pessoas).map((p) => (
+                                    <li key={p.id} className="text-[12px] truncate" style={{ color: p.comprador ? "var(--text)" : "var(--muted)" }} title={linhaCurta(p)}>
+                                      {p.comprador ? "★ " : "• "}{linhaCurta(p)}
+                                    </li>
+                                  ))}
+                                </ul>
+                              )}
+                            </div>
+                          );
+                        })()}
+                        <span className="kb-cartao__icones">
+                          <a className="kb-ic" href={tel ? `tel:${tel}` : undefined} aria-disabled={!tel} onClick={parar} title={n.lead?.phone ? `Ligar: ${n.lead.phone}` : "Sem telefone"}>{IC_TEL}</a>
+                          <a className="kb-ic" href={n.lead?.email ? `mailto:${n.lead.email}` : undefined} aria-disabled={!n.lead?.email} onClick={parar} title={n.lead?.email ?? "Sem e-mail"}>{IC_MAIL}</a>
+                          <a className="kb-ic" href={n.lead_id ? hashDoLead(n.lead_id) : undefined} target="_blank" rel="noopener noreferrer"
+                            aria-disabled={!n.lead_id} onClick={parar} title="Abrir a conversa no lead do QS">{IC_CHAT}</a>
+                        </span>
+                        <span className="kb-cartao__pe">
+                          <span className="kb-cartao__ativ">Abrir cartão</span>
+                          <span className="kb-cartao__tempo" title="Desde a última mudança">{tempoCurto(n.atualizado_em, agora)}</span>
+                          {n.closer?.name ? <span title={n.closer.name}><Avatar name={n.closer.name} size={22} /></span> : null}
+                        </span>
                       </div>
                     );
                   })}
