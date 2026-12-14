@@ -12,7 +12,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { supabase } from "@/lib/supabase";
 import { Aviso, Botao, Etiqueta } from "@/rel/ui";
-import { lerPessoa, pessoaDoLead, salvarPessoa } from "@/clientes/cadastro/api";
+import { buscarOuCriarPessoa, ligarLeadAPessoa, lerPessoa, pessoaDoLead, salvarPessoa } from "@/clientes/cadastro/api";
 
 const URL_LINK = "https://nymdzxjcucdjsxrmazzx.supabase.co/functions/v1/link-qs";
 
@@ -127,7 +127,17 @@ export default function GerarLinkVenda({ refCard, setor, cliente, descricao, val
     if (!id) { setErro("Este Card ainda não tem cadastro do cliente. Abra \"Quem vai e cadastro\" e comece o cadastro."); return false; }
     if (c !== cpfSalvo) {
       if (cpfSalvo && !window.confirm(`O cadastro do cliente tem o CPF ${mascaraCpf(cpfSalvo)}. Trocar por ${mascaraCpf(c)}? Vale para contrato, link e Financeiro.`)) return false;
-      await salvarPessoa(id, { cpf: c });
+      try {
+        await salvarPessoa(id, { cpf: c });
+      } catch (e) {
+        // 14/12: o CPF já é de OUTRA ficha → mostra de quem é e, se for a mesma pessoa, liga o Card a ela.
+        if (!/outra ficha/i.test((e as Error).message)) throw e;
+        const dona = await buscarOuCriarPessoa({ cpf: c }, { criar: false }).catch(() => null);
+        if (!dona || !leadId) { setErro(`Este CPF já está em outra ficha do cadastro${dona ? ` (${dona.nome})` : ""}. Confira o CPF ou peça ao Relacionamento pra juntar as fichas.`); return false; }
+        if (!window.confirm(`O CPF ${mascaraCpf(c)} já está no cadastro de "${dona.nome}".\n\nÉ a mesma pessoa deste Card?\n\nOK = ligar este Card à ficha de ${dona.nome} (contrato, link e Financeiro usam ela).\nCancelar = não é a mesma pessoa (confira o CPF).`)) return false;
+        await ligarLeadAPessoa(leadId, dona.id);
+        id = dona.id;
+      }
       setCpfSalvo(c);
     }
     setFichaId(id);
