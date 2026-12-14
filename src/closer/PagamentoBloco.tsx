@@ -28,6 +28,7 @@ import {
   type Modalidade, type ParcelaAberta,
 } from "./contrato";
 import { parcelasDoNegocio } from "@/clientes/visaoCruzada";
+import GerarLinkVenda, { type LinksDoRef } from "@/venda/GerarLinkVenda";
 import { resumoDasParcelas, seloDasParcelas, situacaoParcela, type ParcelaReal } from "@/clientes/visaoCruzadaRegras";
 
 const SITUACAO: Record<ReturnType<typeof situacaoParcela>, { t: string; cor: string }> = {
@@ -45,7 +46,11 @@ const STATUS_SOL: Record<string, string> = {
 
 interface PedidoFin { id: string; numero: number; status: string; resolucao: string | null; prazo: string | null }
 
-export default function PagamentoBloco({ negocio, onMudou, onAbrirSolicitacao }: { negocio: Negocio; onMudou: () => void; onAbrirSolicitacao: (id: string) => void }) {
+export default function PagamentoBloco({ negocio, onMudou, onAbrirSolicitacao, links, cliente, valorSugerido }: {
+  negocio: Negocio; onMudou: () => void; onAbrirSolicitacao: (id: string) => void;
+  /** 14/12: links de cartão (Pagar.me/Asaas) gerados no Card. */
+  links?: LinksDoRef; cliente?: string; valorSugerido?: number;
+}) {
   const [parcelas, setParcelas] = useState<ParcelaAberta[]>([]);
   // 0384: parcelas reais (com pago_em/pago_valor). null = RPC ausente → usa as de parcelasDoCartao.
   const [reais, setReais] = useState<ParcelaReal[] | null>(null);
@@ -119,6 +124,14 @@ export default function PagamentoBloco({ negocio, onMudou, onAbrirSolicitacao }:
       </div>
       {aviso && <div className="mb-2"><Aviso tom={aviso.tom}>{aviso.t}</Aviso></div>}
 
+      {/* 14/12 (Everton): as três opções — Pix (no passo a passo, botão GERAR PIX), Pagar.me e Asaas aqui. */}
+      {links && (
+        <div className="mb-3 pb-3 border-b" style={{ borderColor: "var(--line)" }}>
+          <p className="text-[13px] font-semibold mb-2" style={{ color: "var(--ink2)" }}>Gerar link de cartão</p>
+          <GerarLinkVenda refCard={negocio.id} setor="closer" cliente={cliente ?? ""} valorSugerido={valorSugerido} links={links}
+            onGerado={(l) => { void pagamentoLink(negocio.id, l.url, `Link ${l.gateway === "pagarme" ? "Pagar.me" : "Asaas"} gerado no QS`).catch(() => null).finally(onMudou); }} />
+        </div>
+      )}
       {negocio.pagamento_link ? (
         <div className="text-[13px] space-y-1">
           <p style={{ color: "var(--ink2)" }}>
