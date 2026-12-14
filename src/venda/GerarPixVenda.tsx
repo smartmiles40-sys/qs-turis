@@ -298,7 +298,7 @@ export function PagamentosDoCard({ contexto, total, pix }: { contexto: ContextoP
           style={{ background: "#16A34A", boxShadow: "0 2px 6px rgba(22,163,74,.35)" }}>
           {gerando ? "GERANDO…" : "GERAR PIX"}
         </button>
-        <span className="text-[12px] pb-2" style={{ color: "var(--ink3)" }}>Cartão (Pagar.me / Asaas) chega em breve.</span>
+        <span className="text-[12px] pb-2" style={{ color: "var(--ink3)" }}>Cartão? Gere o link da Pagar.me ou do Asaas logo abaixo.</span>
       </div>
       {erro && <p className="text-[12px]" style={{ color: "var(--err-ink)" }}>{erro}</p>}
     </div>
