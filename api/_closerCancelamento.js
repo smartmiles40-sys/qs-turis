@@ -57,9 +57,21 @@ export async function espelharCancelamento(cancelamentoId, u, deps) {
 export async function espelharVendaLigada(vendaId, u, deps) {
   const { rest, ehGestao } = deps;
   if (!UUID_RE.test(String(vendaId || ''))) return { status: 400, body: { error: 'Venda inválida.' } };
-  const v = (await rest(`qs_vendas?select=id,origem,negocio_id,criado_por,vendedor_id,estado&id=eq.${vendaId}&limit=1`))?.[0];
+  const v = (await rest(`qs_vendas?select=id,origem,negocio_id,criado_por,vendedor_id,rel_responsavel_id,estado&id=eq.${vendaId}&limit=1`))?.[0];
   if (!v) return { status: 404, body: { error: 'Venda não encontrada.' } };
-  if (!v.negocio_id) return { status: 200, body: { ok: true, cartoes: 0 } };
+  if (!v.negocio_id) {
+    // 14/12: venda do Rel sem cartão → funil Comercial 2 (api/_relVendaBitrix.js).
+    if (v.origem !== 'rel' || !deps.espelharRel) return { status: 200, body: { ok: true, cartoes: 0 } };
+    if (!(v.criado_por === u?.id || v.vendedor_id === u?.id || v.rel_responsavel_id === u?.id || ehGestao(u) || deps.podeMexerVenda?.(u))) {
+      return { status: 403, body: { error: 'Só o Relacionamento (ou a gestão) envia a venda ao Bitrix.' } };
+    }
+    try {
+      const x = await deps.espelharRel(v.id);
+      return { status: 200, body: { ok: !!x?.ok, cartoes: 0, rel: true, dealId: x?.dealId ?? null, mensagem: x?.mensagem ?? null } };
+    } catch (e) {
+      return { status: 200, body: { ok: false, cartoes: 0, rel: true, mensagem: e?.message || 'falhou' } };
+    }
+  }
   if (!['rel', 'ops'].includes(v.origem)) return { status: 403, body: { error: 'Venda do closer vai pelo botão do cartão.' } };
   if (!(v.criado_por === u?.id || v.vendedor_id === u?.id || ehGestao(u))) return { status: 403, body: { error: 'Só quem subiu a venda (ou a gestão) reenvia ao Bitrix.' } };
   try {
