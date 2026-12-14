@@ -25,6 +25,7 @@ export const VISAO_GERAL: { setor: string; titulo: string; texto: string }[] = [
 ];
 
 export const MUDANCAS: Mudanca[] = [
+  { data: "14/12/2026", setor: "operacional", texto: "Editar expedição ganhou os 3 preços por pessoa: Padrão (com aéreo), Reunião/call e Sem aéreo. Antes o de reunião e o sem aéreo só existiam na aba Financeiro, que está \"Em breve\"." },
   { data: "14/12/2026", setor: "comercial", texto: "Link de cartão: se o CPF digitado já é de outra ficha do cadastro, o QS mostra de quem é e pergunta se é a mesma pessoa do Card; confirmando, liga o Card àquela ficha (sem duplicar cadastro) e gera o link." },
   { data: "14/12/2026", setor: "comercial", texto: "Link de cartão volta pro passo 1 do Card (abaixo do GERAR PIX), agora com \"CPF do titular\": vem do cadastro do cliente e, se digitado ali, é gravado no cadastro (fonte única: contrato, link, Lançar venda e Financeiro). Trocar um CPF que já estava no cadastro pede confirmação. O link gerado entra sozinho no Lançar venda; quem não gerou antes ainda pode gerar lá. Igual na venda do Relacionamento." },
   { data: "14/12/2026", setor: "comercial", texto: "TRAVA nos links de cartão: só se gera no Lançar venda (linha de Crédito/Crédito recorrente), com o CPF de quem compra. Asaas recorrente agora é uma assinatura NO CPF do cliente com o nº de meses (para sozinha na última); o QS só consulta/exclui o que ele mesmo criou, pelo id. No Card fica só a lista dos links (copiar, abrir, excluir)." },
