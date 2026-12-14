@@ -210,3 +210,14 @@
 .kb-status dt { color: var(--muted); }
 .kb-status dd { margin: 0; word-break: break-word; }
 .kb-vazio { flex: 1; display: flex; align-items: center; justify-content: center; padding: 24px; }
+
+/* ── Pipeline do Closer no formato do Kanban (14/12/2026) ─────────────────
+   A página ocupa a área toda (sem o respiro da casca) e o quadro rola por dentro. */
+.qs-shell:has(.kb-pipeline) { height: calc(100dvh/var(--qs-zoom,1)); overflow: hidden; }
+.qs-main:has(.kb-pipeline) { min-height: 0; overflow: hidden; }
+.qs-area-conteudo:has(.kb-pipeline) { padding: 0 !important; flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.kb-app.kb-pipeline { flex: 1; min-height: 0; height: auto; }
+.kb-pipeline__resumo { font-size: 13px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.kb-pipeline__resumo b { color: var(--text); }
+.kb-pipeline__avisos { padding: 10px 16px 0; display: flex; flex-direction: column; gap: 8px; }
+.kb-cartao__pasta { border-top: 1px dashed var(--border); padding-top: 6px; cursor: default; }
