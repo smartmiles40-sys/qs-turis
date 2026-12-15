@@ -25,6 +25,7 @@ export const VISAO_GERAL: { setor: string; titulo: string; texto: string }[] = [
 ];
 
 export const MUDANCAS: Mudanca[] = [
+  { data: "15/12/2026", setor: "geral", texto: "Fundo das telas liso: saiu a textura de ondas e folhas que ficava atrás de todas as páginas do QS." },
   { data: "15/12/2026", setor: "closer", texto: "Card do acompanhante no Bitrix agora copia do card do titular: vendedor, SDR (quem fez o agendamento), responsável pela reunião, nome da expedição e data da venda. Só preenche o que está vazio. Cards que já existem são completados no próximo envio do cartão ao Bitrix. Com isso a venda de cada acompanhante passa a aparecer na comissão do SDR e do closer; a reunião continua contando uma vez só." },
   { data: "15/12/2026", setor: "closer", texto: "Contrato da família: \"Copiar os dados da viagem de\" puxa destino, inclusos, datas, forma de pagamento e roteiro do contrato de outra pessoa (rascunho ou já enviado). Nome, CPF, contato e valor continuam os de cada um, e dá pra desfazer." },
   { data: "15/12/2026", setor: "closer", texto: "Contrato ganhou \"Salvar rascunho\": dá pra sair e continuar depois, em qualquer computador, sem digitar tudo de novo. Um rascunho por pessoa, mesmo com campo faltando. Fechar sem salvar agora pergunta antes. Não envia nada nem muda a etapa do cartão; some quando o contrato é enviado (0526)." },
