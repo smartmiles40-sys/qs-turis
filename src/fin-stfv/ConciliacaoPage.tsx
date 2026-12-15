@@ -1,9 +1,9 @@
 // src/fin-stfv/ConciliacaoPage.tsx — Contas financeiras › Conciliação (mapa §5.3).
 import { useCallback, useEffect, useMemo, useState } from "react";
-import type { ParcelaV } from "./db";
+import { fin, type ParcelaV } from "./db";
 import { brl, dataBR, semAcento } from "./fmt";
 import { saldos } from "./api";
-import {
+import { periodoDoOfx, ultimoPeriodo,
   AUTO_ROTULO, abertosParaConciliar, arquivar, buscarAsaas, ultimaSyncAsaas, type SyncAsaas, conciliarComNovo, conciliarComParcela, conciliarComTransferencia, desfazerConciliacao, importarExtrato, janela,
   lerOfx, linhasDoBanco, pendenciasPorConta, sugerir, type LinhaBanco,
 } from "./conciliacao";
@@ -59,6 +59,14 @@ export default function ConciliacaoPage() {
     return () => { vivo = false; };
   }, [conta, aba, rodada, avisar]);
   const recarregar = useCallback((m?: string) => { setRodada((r) => r + 1); if (m) avisar(m); }, [avisar]);
+  // 14/12 (Milena): sempre à vista o último período importado desta conta.
+  const [ultPer, setUltPer] = useState<Awaited<ReturnType<typeof ultimoPeriodo>>>(null);
+  useEffect(() => {
+    if (!conta) return;
+    let vivo = true;
+    ultimoPeriodo(conta).then((u) => { if (vivo) setUltPer(u); }).catch(() => { if (vivo) setUltPer(null); });
+    return () => { vivo = false; };
+  }, [conta, rodada]);
 
   const visiveis = useMemo(() => (linhas ?? []).filter((l) => (tipo === "todos" || (tipo === "rec") === (l.valor > 0))
     && (!busca || semAcento(`${l.descricao ?? ""} ${brl(Math.abs(l.valor))}`).includes(semAcento(busca)))), [linhas, tipo, busca]);
@@ -78,8 +86,11 @@ export default function ConciliacaoPage() {
     try {
       const txs = await lerOfx(arq);
       if (!txs.length) throw new Error("Não encontrei lançamentos nesse arquivo. Confira se é um extrato .OFX.");
+      const per = await periodoDoOfx(arq).catch(() => null);
+      const datas = txs.map((t) => t.data).sort();
+      const de = per?.de ?? datas[0], ate = per?.ate ?? datas[datas.length - 1];
       const r = await importarExtrato(conta, txs);
-      recarregar(`${r.novas} lançamento(s) do banco importado(s)${r.repetidas ? `; ${r.repetidas} já estavam importados` : ""}.`);
+      recarregar(`Extrato de ${dataBR(de)} a ${dataBR(ate)}: ${r.novas} lançamento(s) importado(s)${r.repetidas ? `; ${r.repetidas} já estavam importados` : ""}.`);
     } catch (e) { avisar(msgErro(e), true); } finally { setImportando(false); }
   }
   async function conciliarExatas() {
@@ -97,8 +108,13 @@ export default function ConciliacaoPage() {
         </Sel>
         <label className="qs-btn" style={{ cursor: importando ? "wait" : "pointer" }}>
           {importando ? "Importando…" : "Importar extrato (.OFX)"}
-          <input type="file" accept=".ofx,.OFX" style={{ display: "none" }} disabled={importando} onChange={(e) => { void importar(e.target.files?.[0]); e.target.value = ""; }} />
+          <input type="file" accept=".ofx,.OFX,.xml,.XML" style={{ display: "none" }} disabled={importando} onChange={(e) => { void importar(e.target.files?.[0]); e.target.value = ""; }} />
         </label>
+        <span style={{ fontSize: 12.5, color: "var(--ink2)", background: "var(--card2)", border: "1px solid var(--line)", borderRadius: 8, padding: "4px 10px" }}>
+          {ultPer
+            ? <>Último período importado: <b>{dataBR(ultPer.de)} a {dataBR(ultPer.ate)}</b> · em {new Date(ultPer.em).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })}{ultPer.ateGeral > ultPer.ate ? <> · extrato no sistema até <b>{dataBR(ultPer.ateGeral)}</b></> : null}</>
+            : "Nenhum extrato importado nesta conta ainda."}
+        </span>
         {ehAsaas && (
           <>
             <Botao variante="primario" disabled={buscandoAsaas} onClick={puxarAsaas}>{buscandoAsaas ? "Buscando no Asaas…" : "Buscar do Asaas agora"}</Botao>
@@ -136,6 +152,15 @@ export default function ConciliacaoPage() {
 
 function LinhaConc({ l, abertos, onFeito, onErro }: { l: LinhaBanco; abertos: ParcelaV[]; onFeito: (m: string) => void; onErro: (m: string) => void }) {
   const idx = useIndices();
+  const cadL = useCad();
+  /** 14/12 (Milena): cadastrar cliente/fornecedor direto daqui. */
+  async function novaPessoa(nome: string, ehFornecedor: boolean): Promise<string | null> {
+    if (!window.confirm(`Cadastrar ${ehFornecedor ? "o fornecedor" : "o cliente"} “${nome}”?`)) return null;
+    const { data, error } = await fin.from("stfv_pessoas").insert({ nome, cliente: !ehFornecedor, fornecedor: ehFornecedor }).select("id").single();
+    if (error) { onErro(error.message); return null; }
+    await cadL.recarregar();
+    return (data as { id: string }).id;
+  }
   const sug = useMemo(() => sugerir(l, abertos), [l, abertos]);
   const [aba, setAba] = useState<"sug" | "novo" | "transf" | "buscar">(sug.length ? "sug" : "novo");
   const [desc, setDesc] = useState(l.descricao ?? "");
@@ -199,7 +224,8 @@ function LinhaConc({ l, abertos, onFeito, onErro }: { l: LinhaBanco; abertos: Pa
             <div className="stfv-grid">
               <Entrada placeholder="Descrição *" value={desc} onChange={(e) => setDesc(e.target.value)} />
               <CategoriaSelect tipo={saida ? "despesa" : "receita"} value={cat} onChange={setCat} />
-              <PessoaPicker papel={saida ? "fornecedor" : "cliente"} value={pessoa} onChange={setPessoa} />
+              <PessoaPicker papel={saida ? "fornecedor" : "cliente"} value={pessoa} onChange={setPessoa}
+                onNova={(nome) => { void novaPessoa(nome, saida).then((id) => { if (id) setPessoa(id); }); }} />
               <CentroSelect value={centro} onChange={setCentro} />
             </div>
             <div><Botao variante="primario" disabled={ocupado || !desc.trim() || !cat} onClick={() => rodar(() => conciliarComNovo(l, { descricao: desc.trim(), categoria_id: cat!, pessoa_id: pessoa, centro_custo_id: centro }), "Lançamento criado e conciliado.")}>Conciliar</Botao>

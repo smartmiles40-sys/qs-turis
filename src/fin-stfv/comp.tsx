@@ -1,7 +1,7 @@
 // src/fin-stfv/comp.tsx — peças de tela do Financeiro - STFV.
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode, type SelectHTMLAttributes } from "react";
 import { REL_CSS } from "@/rel/ui";
-import { carregarCadastros, type Cadastros, type Categoria, type Situacao, type TipoLanc } from "./db";
+import { carregarCadastros, fin, type Cadastros, type Categoria, type Situacao, type TipoLanc } from "./db";
 import { brl, moverPeriodo, periodoDe, rotuloPeriodo, semAcento, type Atalho, type Periodo } from "./fmt";
 
 export { Botao, Campo, Entrada, Modal, Aviso, Vazio, Etiqueta } from "@/rel/ui";
@@ -110,37 +110,105 @@ export function Sel(props: SelectHTMLAttributes<HTMLSelectElement>) {
   return <select {...props} className={`rel-input ${props.className ?? ""}`} />;
 }
 
-/** Categoria agrupada como no Conta Azul ("3.01 Receitas de Vendas…" › categorias). */
-export function CategoriaSelect({ tipo, value, onChange, disabled, incluirInativas }: {
-  tipo: "receita" | "despesa"; value: string | null; onChange: (id: string | null) => void; disabled?: boolean; incluirInativas?: boolean;
+// ── Lista pesquisável com "+ Criar" (14/12, Milena) ─────────────────────────
+// Digita pra filtrar (sem acento); Enter escolhe a 1ª; "+ Criar “X”" quando não acha.
+interface OpcaoBusca { id: string; rotulo: string; grupo?: string; sub?: string }
+function ComboBusca({ opcoes, value, onChange, disabled, placeholder, rotuloCriar, onCriar }: {
+  opcoes: OpcaoBusca[]; value: string | null; onChange: (id: string | null) => void; disabled?: boolean; placeholder: string;
+  rotuloCriar?: string; onCriar?: (texto: string) => Promise<string | null>;
 }) {
-  const { categorias } = useCad();
-  const grupos = categorias.filter((c) => c.tipo === tipo && c.eh_grupo);
-  const filhas = (g: string | null) => categorias.filter((c) => c.tipo === tipo && !c.eh_grupo && c.grupo_id === g && (incluirInativas || c.ativa || c.id === value));
+  const atual = opcoes.find((o) => o.id === value);
+  const [txt, setTxt] = useState(atual?.rotulo ?? "");
+  const [aberto, setAberto] = useState(false);
+  const [criando, setCriando] = useState(false);
+  const [erro, setErro] = useState<string | null>(null);
+  const raiz = useRef<HTMLDivElement>(null);
+  useEffect(() => { setTxt(atual?.rotulo ?? ""); }, [atual?.rotulo]);
+  useEffect(() => {
+    if (!aberto) return;
+    const fora = (e: MouseEvent) => { if (!raiz.current?.contains(e.target as Node)) { setAberto(false); setTxt(atual?.rotulo ?? ""); } };
+    document.addEventListener("mousedown", fora);
+    return () => document.removeEventListener("mousedown", fora);
+  }, [aberto, atual?.rotulo]);
+  const q = semAcento(txt.trim());
+  const filtrando = aberto && txt !== (atual?.rotulo ?? "");
+  const lista = opcoes.filter((o) => !filtrando || !q || semAcento(`${o.rotulo} ${o.grupo ?? ""} ${o.sub ?? ""}`).includes(q)).slice(0, 80);
+  const igual = opcoes.some((o) => semAcento(o.rotulo) === q);
+  let grupoAnt: string | undefined;
+  async function criar() {
+    if (!onCriar || !txt.trim()) return;
+    setCriando(true); setErro(null);
+    try { const id = await onCriar(txt.trim()); if (id) { onChange(id); setAberto(false); } }
+    catch (e) { setErro(e instanceof Error ? e.message : String(e)); }
+    finally { setCriando(false); }
+  }
   return (
-    <Sel value={value ?? ""} onChange={(e) => onChange(e.target.value || null)} disabled={disabled}>
-      <option value="">Selecione</option>
-      {grupos.map((g) => (
-        <optgroup key={g.id} label={`${g.codigo ?? ""} ${g.nome}`.trim()}>
-          {filhas(g.id).map((c) => <option key={c.id} value={c.id}>{c.nome}</option>)}
-        </optgroup>
-      ))}
-      {filhas(null).length > 0 && (
-        <optgroup label="Outras">
-          {filhas(null).map((c) => <option key={c.id} value={c.id}>{c.nome}</option>)}
-        </optgroup>
+    <div ref={raiz} style={{ position: "relative" }}>
+      <input className="rel-input" value={txt} placeholder={placeholder} disabled={disabled}
+        onFocus={(e) => { setAberto(true); e.currentTarget.select(); }}
+        onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); if (lista[0] && filtrando) { onChange(lista[0].id); setTxt(lista[0].rotulo); setAberto(false); } } if (e.key === "Escape") { setAberto(false); setTxt(atual?.rotulo ?? ""); } }}
+        onChange={(e) => { setTxt(e.target.value); setAberto(true); if (!e.target.value) onChange(null); }} />
+      {aberto && !disabled && (
+        <div className="stfv-pop" style={{ left: 0, right: 0, top: "calc(100% + 4px)", maxHeight: 300, overflowY: "auto" }}>
+          {lista.map((o) => {
+            const cab = o.grupo && o.grupo !== grupoAnt ? o.grupo : null;
+            grupoAnt = o.grupo;
+            return (
+              <div key={o.id}>
+                {cab && <div style={{ padding: "6px 10px 2px", fontSize: 11, fontWeight: 700, color: "var(--ink3)", textTransform: "uppercase" }}>{cab}</div>}
+                <button type="button" data-on={o.id === value ? "1" : undefined} onClick={() => { onChange(o.id); setTxt(o.rotulo); setAberto(false); }}>
+                  {o.rotulo}{o.sub ? <span style={{ color: "var(--ink3)", fontSize: 11 }}> · {o.sub}</span> : null}
+                </button>
+              </div>
+            );
+          })}
+          {!lista.length && <div style={{ padding: "7px 10px", fontSize: 12.5, color: "var(--ink3)" }}>Nada encontrado.</div>}
+          {onCriar && txt.trim() && filtrando && !igual && (
+            <button type="button" disabled={criando} style={{ color: "var(--rel-ink)", fontWeight: 600 }} onClick={() => void criar()}>
+              {criando ? "Criando…" : `+ Criar ${rotuloCriar ?? ""} “${txt.trim()}”`}
+            </button>
+          )}
+          {erro && <div style={{ padding: "6px 10px", fontSize: 12, color: "var(--err-ink)" }}>{erro}</div>}
+        </div>
       )}
-    </Sel>
+    </div>
   );
 }
-export function CentroSelect({ value, onChange, disabled }: { value: string | null; onChange: (id: string | null) => void; disabled?: boolean }) {
-  const { centros } = useCad();
-  return (
-    <Sel value={value ?? ""} onChange={(e) => onChange(e.target.value || null)} disabled={disabled}>
-      <option value="">Selecione</option>
-      {centros.filter((c) => c.ativo || c.id === value).map((c) => <option key={c.id} value={c.id}>{c.codigo ? `${c.codigo} ` : ""}{c.nome}</option>)}
-    </Sel>
-  );
+
+/** Categoria agrupada como no Conta Azul ("3.01 Receitas de Vendas…" › categorias). Busca digitando e "+ Criar". */
+export function CategoriaSelect({ tipo, value, onChange, disabled, incluirInativas, semCriar }: {
+  tipo: "receita" | "despesa"; value: string | null; onChange: (id: string | null) => void; disabled?: boolean; incluirInativas?: boolean; semCriar?: boolean;
+}) {
+  const { categorias, recarregar } = useCad();
+  const grupos = categorias.filter((c) => c.tipo === tipo && c.eh_grupo);
+  const filhas = (g: string | null) => categorias.filter((c) => c.tipo === tipo && !c.eh_grupo && c.grupo_id === g && (incluirInativas || c.ativa || c.id === value));
+  const opcoes: OpcaoBusca[] = [
+    ...grupos.flatMap((g) => filhas(g.id).map((c) => ({ id: c.id, rotulo: c.nome, grupo: `${g.codigo ?? ""} ${g.nome}`.trim() }))),
+    ...filhas(null).map((c) => ({ id: c.id, rotulo: c.nome, grupo: "Outras" })),
+  ];
+  async function criar(nome: string) {
+    // grupo: o da categoria escolhida antes (se houver), senão "Outras"; a linha do DRE vem do grupo.
+    const base = categorias.find((c) => c.id === value);
+    const grupo = base?.grupo_id ? categorias.find((c) => c.id === base.grupo_id) : null;
+    if (!window.confirm(`Criar a categoria de ${tipo} “${nome}”${grupo ? ` no grupo “${grupo.nome}”` : ""}? Dá pra ajustar o grupo depois em Cadastros › Categorias.`)) return null;
+    const { data, error } = await fin.from("stfv_categorias").insert({ tipo, nome, grupo_id: grupo?.id ?? null, dre_linha: grupo?.dre_linha ?? null, ordem: 50000 }).select("id").single();
+    if (error) throw new Error(error.message);
+    await recarregar();
+    return (data as { id: string }).id;
+  }
+  return <ComboBusca opcoes={opcoes} value={value} onChange={onChange} disabled={disabled} placeholder="Digite ou escolha a categoria" rotuloCriar="categoria" onCriar={semCriar ? undefined : criar} />;
+}
+export function CentroSelect({ value, onChange, disabled, semCriar }: { value: string | null; onChange: (id: string | null) => void; disabled?: boolean; semCriar?: boolean }) {
+  const { centros, recarregar } = useCad();
+  const opcoes: OpcaoBusca[] = centros.filter((c) => c.ativo || c.id === value).map((c) => ({ id: c.id, rotulo: c.nome, sub: c.codigo ?? undefined }));
+  async function criar(nome: string) {
+    if (!window.confirm(`Criar o centro de custo “${nome}”?`)) return null;
+    const { data, error } = await fin.from("stfv_centros_custo").insert({ nome }).select("id").single();
+    if (error) throw new Error(error.message);
+    await recarregar();
+    return (data as { id: string }).id;
+  }
+  return <ComboBusca opcoes={opcoes} value={value} onChange={onChange} disabled={disabled} placeholder="Digite ou escolha o centro de custo" rotuloCriar="centro de custo" onCriar={semCriar ? undefined : criar} />;
 }
 export function ContaSelect({ value, onChange, vazio = "Selecione", disabled }: { value: string | null; onChange: (id: string | null) => void; vazio?: string; disabled?: boolean }) {
   const { contas } = useCad();
