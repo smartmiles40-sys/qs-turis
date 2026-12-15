@@ -11,6 +11,8 @@ import { saldos } from "./api";
 import { LINHAS_DRE } from "./relatorios";
 import { pendenciasPorConta } from "./conciliacao";
 import ImportarModal from "./ImportarModal";
+import { CadastroPessoa, lerPessoa } from "@/clientes/cadastro";
+import { camposDaFicha, ehCpf, fichaDoCpf, garantirFicha, outroComMesmoDocumento, sincronizarClientesComFichas, soDigitosCpf } from "./fichaUnica";
 import { baixarCsv } from "./csv";
 import { Botao, Campo, Entrada, MenuAcoes, Modal, PeriodoFiltro, Sel, msgErro, useAviso, useCad } from "./comp";
 
@@ -333,10 +335,23 @@ export function PessoasPage({ papel }: { papel: "cliente" | "fornecedor" }) {
     && (!busca || semAcento(`${p.nome} ${p.nome_fantasia ?? ""} ${p.documento ?? ""} ${p.emails ?? ""}`).includes(semAcento(busca)))), [cad.pessoas, papel, aba, busca]);
   useEffect(() => { setPagina(0); }, [busca, aba]);
   const paginas = Math.max(1, Math.ceil(lista.length / POR));
+  // 15/12: cliente = ficha única do QS (ligada pelo CPF). Ao abrir a lista, traz o que mudou nas fichas.
+  const [sincronizando, setSincronizando] = useState(false);
+  async function sincronizar(silencioso: boolean) {
+    setSincronizando(true);
+    try {
+      const r = await sincronizarClientesComFichas();
+      if (r.atualizados) await cad.recarregar();
+      if (!silencioso) avisar(`${r.ligados} de ${r.comCpf} clientes com CPF estão ligados à ficha única; ${r.atualizados} atualizado(s) agora.`);
+    } catch (e) { if (!silencioso) avisar(msgErro(e), true); } finally { setSincronizando(false); }
+  }
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  useEffect(() => { if (papel === "cliente") void sincronizar(true); }, [papel]);
   return (
     <div>
       <div className="stfv-barra">
         <Botao variante="primario" onClick={() => setEditar("nova")}>Cadastrar {papel}</Botao>
+        {papel === "cliente" && <Botao disabled={sincronizando} onClick={() => void sincronizar(false)}>{sincronizando ? "Atualizando…" : "Atualizar com a ficha única"}</Botao>}
         <Botao onClick={() => setImportar(true)}>Importar</Botao>
         <Botao disabled={!lista.length} onClick={() => baixarCsv(`${papel === "cliente" ? "clientes" : "fornecedores"}.csv`, ["Nome", "Tipo", "CPF/CNPJ", "E-mail", "Telefone comercial", "Celular", "CEP", "Endereço", "Número", "Complemento", "Bairro", "Cidade", "Estado", "Situação"],
           lista.map((p) => [p.nome, p.tipo_pessoa === "J" ? "Jurídica" : p.tipo_pessoa === "E" ? "Estrangeira" : "Física", p.documento ?? "", p.emails ?? "", p.telefone_comercial ?? "", p.celular ?? "", p.cep ?? "", p.endereco ?? "", p.numero ?? "", p.complemento ?? "", p.bairro ?? "", p.cidade ?? "", p.estado ?? "", p.ativo ? "Ativo" : "Inativo"]))}>Exportar</Botao>
@@ -389,9 +404,28 @@ export function PessoaModal({ pessoa, papel, onFechar, onSalvo, nomeInicial, onC
   const [p, setP] = useState<Partial<Pessoa>>(pessoa ?? vazio);
   const [erro, setErro] = useState<string | null>(null);
   const set = <K extends keyof Pessoa>(k: K, v: Pessoa[K] | null) => setP((x) => ({ ...x, [k]: v }));
-  const txt = (k: keyof Pessoa) => ({ value: (p[k] as string | null) ?? "", onChange: (e: { target: { value: string } }) => set(k, (e.target.value || null) as never) });
+  const txt = (k: keyof Pessoa) => ({ value: (p[k] as string | null) ?? "", disabled: travado(k), title: travado(k) ? "Vem da ficha única: edite na ficha acima." : undefined,
+    onChange: (e: { target: { value: string } }) => set(k, (e.target.value || null) as never) });
   const pj = p.tipo_pessoa === "J";
   const [buscando, setBuscando] = useState(false);
+  // 15/12: cliente pessoa física com CPF = a FICHA ÚNICA do QS (a mesma do Rel/Ops/Comercial).
+  const ehClientePF = !!p.cliente && p.tipo_pessoa !== "J";
+  const cpf = ehClientePF && ehCpf(p.documento) ? soDigitosCpf(p.documento) : "";
+  const [fichaId, setFichaId] = useState<string | null>(null);
+  const [procurandoFicha, setProcurandoFicha] = useState(false);
+  useEffect(() => {
+    if (!cpf) { setFichaId(null); return; }
+    let vivo = true;
+    setProcurandoFicha(true);
+    fichaDoCpf(cpf).then(async (id) => {
+      if (!vivo) return;
+      setFichaId(id);
+      if (id) { const f = await lerPessoa(id); if (vivo && f) setP((x) => ({ ...x, ...camposDaFicha(f, x) })); }
+    }).catch(() => { if (vivo) setFichaId(null); }).finally(() => { if (vivo) setProcurandoFicha(false); });
+    return () => { vivo = false; };
+  }, [cpf]);
+  const DA_FICHA = new Set<keyof Pessoa>(["nome", "documento", "nascimento", "emails", "celular", "cep", "endereco", "numero", "complemento", "bairro", "cidade", "estado"]);
+  const travado = (k: keyof Pessoa) => !!fichaId && DA_FICHA.has(k);
   async function buscarCep() {
     const cep = (p.cep ?? "").replace(/\D/g, "");
     if (cep.length !== 8) return setErro("CEP precisa ter 8 números.");
@@ -422,7 +456,16 @@ export function PessoaModal({ pessoa, papel, onFechar, onSalvo, nomeInicial, onC
     if (!p.nome?.trim()) return setErro("Informe o nome.");
     if (!p.cliente && !p.fornecedor && !p.transportadora) return setErro("Selecione um ou mais perfis.");
     try {
-      const { id, ...dados } = p as Pessoa;
+      const dig = soDigitosCpf(p.documento);
+      const pp: Partial<Pessoa> = { ...p };
+      if (p.tipo_pessoa !== "E" && (dig.length === 11 || dig.length === 14)) {
+        const outro = await outroComMesmoDocumento(dig, pessoa?.id);
+        if (outro) return setErro(`Já existe um cadastro com este ${dig.length === 14 ? "CNPJ" : "CPF"}: ${outro.nome}. O CPF/CNPJ é único.`);
+        pp.documento = dig;
+      }
+      // Cliente com CPF sem ficha única ainda: cria a ficha (Rel/Ops/Comercial passam a ver o mesmo cadastro).
+      if (ehClientePF && ehCpf(pp.documento) && !fichaId) await garantirFicha(pp).catch(() => null);
+      const { id, ...dados } = pp as Pessoa;
       const d = { ...dados, nome: p.nome!.trim(), atualizado_em: new Date().toISOString() };
       if (pessoa) ok(await fin.from("stfv_pessoas").update(d).eq("id", pessoa.id));
       else { const novo = ok(await fin.from("stfv_pessoas").insert(d).select("id").single()) as { id: string }; onCriada?.(novo.id); }
@@ -436,6 +479,20 @@ export function PessoaModal({ pessoa, papel, onFechar, onSalvo, nomeInicial, onC
     <Modal aberto titulo={pessoa ? "Editar cadastro" : "Novo cadastro"} onFechar={onFechar} largura={900}
       rodape={<><Botao variante="fantasma" onClick={onFechar}>Cancelar</Botao><Botao variante="primario" onClick={salvar}>Salvar</Botao></>}>
       {erro && <p role="alert" style={{ color: "var(--err-ink)", fontSize: 13, marginBottom: 8 }}>{erro}</p>}
+      {ehClientePF && (
+        <div style={{ marginBottom: 14 }}>
+          {procurandoFicha ? <p style={{ fontSize: 13, color: "var(--ink3)" }}>Procurando a ficha única deste CPF…</p>
+            : fichaId ? (
+              <>
+                <p style={{ fontSize: 13, color: "var(--ink2)", margin: "0 0 8px" }}>
+                  <b>Ficha única do cliente</b>: a mesma do Relacionamento, do Operacional e do Comercial. O que mudar aqui muda em todos. Nome, CPF, e-mail, telefone, nascimento e endereço vêm dela.
+                </p>
+                <CadastroPessoa clienteId={fichaId} onMudou={(f) => setP((x) => ({ ...x, ...camposDaFicha(f, x) }))} />
+              </>
+            ) : cpf ? <p style={{ fontSize: 13, color: "var(--ink2)" }}>Este CPF ainda não tem ficha única no QS. Ao salvar, a ficha é criada com estes dados e passa a ser a mesma em todo o sistema.</p>
+            : <p style={{ fontSize: 13, color: "var(--ink2)" }}>Informe o <b>CPF</b> para ligar este cliente à ficha única (a mesma do Relacionamento, Operacional e Comercial).</p>}
+        </div>
+      )}
       <div className="stfv-sec" style={{ marginTop: 0 }}>Dados gerais</div>
       <div className="stfv-grid">
         <Campo rotulo="Tipo de pessoa *">
@@ -446,7 +503,7 @@ export function PessoaModal({ pessoa, papel, onFechar, onSalvo, nomeInicial, onC
         </Campo>
         {!pj && p.tipo_pessoa === "F" && <Campo rotulo="RG"><Entrada {...txt("rg")} /></Campo>}
         <Campo rotulo="Código do cadastro"><Entrada {...txt("codigo")} /></Campo>
-        <Campo rotulo={pj ? "Nome *" : "Nome *"}><Entrada value={p.nome ?? ""} onChange={(e) => set("nome", e.target.value)} /></Campo>
+        <Campo rotulo={pj ? "Nome *" : "Nome *"}><Entrada value={p.nome ?? ""} disabled={travado("nome")} onChange={(e) => set("nome", e.target.value)} /></Campo>
         {pj && <Campo rotulo="Nome fantasia"><Entrada {...txt("nome_fantasia")} /></Campo>}
       </div>
       <div style={{ display: "flex", gap: 18, marginTop: 10, fontSize: 13 }}>
