@@ -18,6 +18,7 @@
 // -----------------------------------------------------------------------------
 import { useCallback, useEffect, useState } from "react";
 import { Aviso, Botao, Etiqueta, Modal } from "@/rel/ui";
+import { garantirCartaoDaVenda } from "@/rel/lib/vendas";
 import { useQsAuth } from "@/contexts/QsAuthContext";
 import { TIPOS } from "@/propostas/lib";
 import { brl, dataHoraBr } from "@/closer/lib";
@@ -111,8 +112,10 @@ export default function PainelDaVenda({ vendaId: vendaInicial, origem, onFechar,
       const x = await carregarVendaDoPainel(vendaId);
       if (!x) { setErro("Venda não encontrada (ou sem permissão pra ver)."); return; }
       setV(x); setErro(null);
+      // 15/12: venda do Rel sempre aparece no pipeline (Card próprio ou o Card de onde nasceu) e o Card segue o estado.
+      if (x.origem === "rel") void garantirCartaoDaVenda(x, currentUser?.id ?? null).catch(() => undefined);
     } catch (e) { setErro((e as Error).message); }
-  }, [vendaId]);
+  }, [vendaId]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { void carregar(); }, [carregar]);
 
   const abrirVenda = (etapa?: Etapa) => setSubindo({ etapa });
