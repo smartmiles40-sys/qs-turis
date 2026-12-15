@@ -380,8 +380,12 @@ export function PessoasPage({ papel }: { papel: "cliente" | "fornecedor" }) {
   );
 }
 
-function PessoaModal({ pessoa, papel, onFechar, onSalvo }: { pessoa: Pessoa | null; papel: "cliente" | "fornecedor"; onFechar: () => void; onSalvo: (m: string) => void }) {
-  const vazio: Partial<Pessoa> = { tipo_pessoa: "F", nome: "", cliente: papel === "cliente", fornecedor: papel === "fornecedor", transportadora: false, pais: "Brasil", indicador_ie: "Não Contribuinte", contatos: [], ativo: true };
+/** 15/12 (Milena): exportado — o "+ Cadastrar" do campo Cliente/Fornecedor abre ESTE formulário (CPF/CNPJ, contato…) já com o nome digitado. */
+export function PessoaModal({ pessoa, papel, onFechar, onSalvo, nomeInicial, onCriada }: {
+  pessoa: Pessoa | null; papel: "cliente" | "fornecedor"; onFechar: () => void; onSalvo: (m: string) => void;
+  nomeInicial?: string; onCriada?: (id: string) => void;
+}) {
+  const vazio: Partial<Pessoa> = { tipo_pessoa: "F", nome: nomeInicial ?? "", cliente: papel === "cliente", fornecedor: papel === "fornecedor", transportadora: false, pais: "Brasil", indicador_ie: "Não Contribuinte", contatos: [], ativo: true };
   const [p, setP] = useState<Partial<Pessoa>>(pessoa ?? vazio);
   const [erro, setErro] = useState<string | null>(null);
   const set = <K extends keyof Pessoa>(k: K, v: Pessoa[K] | null) => setP((x) => ({ ...x, [k]: v }));
@@ -420,7 +424,8 @@ function PessoaModal({ pessoa, papel, onFechar, onSalvo }: { pessoa: Pessoa | nu
     try {
       const { id, ...dados } = p as Pessoa;
       const d = { ...dados, nome: p.nome!.trim(), atualizado_em: new Date().toISOString() };
-      if (pessoa) ok(await fin.from("stfv_pessoas").update(d).eq("id", pessoa.id)); else ok(await fin.from("stfv_pessoas").insert(d));
+      if (pessoa) ok(await fin.from("stfv_pessoas").update(d).eq("id", pessoa.id));
+      else { const novo = ok(await fin.from("stfv_pessoas").insert(d).select("id").single()) as { id: string }; onCriada?.(novo.id); }
       void id;
       onSalvo("Cadastro salvo."); onFechar();
     } catch (e) { setErro(msgErro(e)); }
