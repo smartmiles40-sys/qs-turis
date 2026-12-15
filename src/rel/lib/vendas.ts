@@ -11,7 +11,8 @@
 // pessoa escreve só as notas.
 // -----------------------------------------------------------------------------
 import { supabase } from "@/lib/supabase";
-import { ORDEM_TIPOS_VENDA, TIPOS, propostaVazia, salvarProposta, type TipoItem } from "@/propostas/lib";
+import { ORDEM_TIPOS_VENDA, TIPOS, propostaVazia, salvarProposta, type TipoItem } from "@/propostas/lib";
+
 import { lotes } from "@/lib/lotes";
 
 export type Etapa = "oportunidade" | "contato" | "proposta" | "negociacao" | "ganho" | "perdido";
@@ -60,6 +61,8 @@ export interface Oportunidade {
   proxima_acao_em: string | null;
   motivo_perda: string | null;
   proposta_id: string | null;
+  /** Trava de origem: 'volta:<viagem>', 'seguro:<viagem>', 'aniv:…' ou 'venda:<qs_vendas.id>' (15/12). */
+  origem_chave?: string | null;
   etapa_em: string;
   ganho_em: string | null;
   perdido_em: string | null;
@@ -265,4 +268,64 @@ export function situacaoAcao(iso: string | null): { texto: string; tom: "erro" |
   if (d.getTime() < Date.now()) return { texto: `atrasada · ${quando}`, tom: "erro" };
   if (d.toDateString() === new Date().toDateString()) return { texto: `hoje ${d.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })}`, tom: "aviso" };
   return { texto: quando, tom: "neutro" };
+}
+
+// ── 15/12 (Everton): toda venda do Relacionamento aparece no pipeline ─────────
+// Venda subida pela ficha, pela conversa ou pela viagem não nascia de um Card e
+// sumia do pipeline: ninguém achava onde estava pra editar, pegar o link de
+// pagamento e o do contrato. Agora ela ganha o PRÓPRIO Card (origem_chave
+// 'venda:<id>', a mesma trava única das origens automáticas) e o Card segue o
+// estado da venda: em negociação → Negociação; reservada/consolidada → Ganho;
+// cancelada → Perdido. Venda que já nasceu de um Card aberto não ganha outro.
+export const chaveDaVenda = (vendaId: string) => `venda:${vendaId}`;
+export const vendaDoCartao = (o: Pick<Oportunidade, "origem_chave">) =>
+  o.origem_chave?.startsWith("venda:") ? o.origem_chave.slice(6) : null;
+
+export function etapaDaVenda(estado: string | null): { etapa: Etapa; motivo_perda?: string } {
+  if (estado === "reservada" || estado === "consolidada") return { etapa: "ganho" };
+  if (estado === "cancelada") return { etapa: "perdido", motivo_perda: "Venda cancelada" };
+  return { etapa: "negociacao" };
+}
+
+export async function garantirCartaoDaVenda(v: {
+  id: string; origem: string; estado: string | null; cliente_id: string | null; viagem_id: string | null;
+  valor_total: number | null; criado_em: string; titular: string;
+}, donoId: string | null): Promise<void> {
+  if (v.origem !== "rel" || !v.cliente_id) return;
+  const alvo = etapaDaVenda(v.estado);
+  const { data: ja } = await supabase.from("rel_oportunidades").select("id, etapa, valor_ganho")
+    .eq("origem_chave", chaveDaVenda(v.id)).maybeSingle();
+  type CardV = { id: string; etapa: Etapa; valor_ganho: number | null };
+  let card = ja as CardV | null;
+  if (!card) {
+    // Já existia um Card deste cliente vivo quando a venda nasceu? Ele é o dono da venda (OportunidadeModal).
+    const { data: vivos } = await supabase.from("rel_oportunidades").select("id, etapa, origem_chave, etapa_em, criado_em")
+      .eq("cliente_id", v.cliente_id).lte("criado_em", v.criado_em).order("criado_em", { ascending: false });
+    const dono = ((vivos ?? []) as { id: string; etapa: Etapa; origem_chave: string | null; etapa_em: string }[])
+      .find((o) => !o.origem_chave?.startsWith("venda:") && (ETAPAS_ABERTAS.includes(o.etapa) || o.etapa_em >= v.criado_em));
+    if (dono) {
+      // Venda fechada → o Card dono vai pro Ganho com o valor (ele mostra a venda em "Abrir venda").
+      if (alvo.etapa === "ganho" && ETAPAS_ABERTAS.includes(dono.etapa))
+        await supabase.from("rel_oportunidades").update({ etapa: "ganho", valor_ganho: v.valor_total }).eq("id", dono.id);
+      return;
+    }
+    const { data, error } = await supabase.from("rel_oportunidades").insert({
+      cliente_id: v.cliente_id, viagem_id: v.viagem_id, titulo: `Venda · ${nomeCurto(v.titular) || "cliente"}`,
+      valor_estimado: v.valor_total, dono_id: donoId, origem: "manual", origem_chave: chaveDaVenda(v.id),
+      etapa: "negociacao", criado_em: v.criado_em,
+    }).select("id, etapa, valor_ganho").single();
+    if (error) {
+      if (/duplicate|unique/i.test(error.message)) return; // outra aba criou junto
+      throw new Error(error.message);
+    }
+    card = data as CardV;
+  }
+  if (!card) return;
+  const valorGanho = alvo.etapa === "ganho" ? v.valor_total : card.valor_ganho;
+  if (card.etapa === alvo.etapa && (alvo.etapa !== "ganho" || card.valor_ganho === valorGanho)) return;
+  await supabase.from("rel_oportunidades").update({
+    etapa: alvo.etapa, valor_estimado: v.valor_total,
+    ...(alvo.etapa === "ganho" ? { valor_ganho: v.valor_total } : {}),
+    ...(alvo.motivo_perda ? { motivo_perda: alvo.motivo_perda } : {}),
+  }).eq("id", card.id);
 }
