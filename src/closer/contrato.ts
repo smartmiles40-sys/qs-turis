@@ -159,10 +159,24 @@ export interface Previa {
   avisos?: string[];
   bloqueios?: string[];
   pessoa?: PessoaContrato;
+  /** 0526: false/ausente = banco (ou servidor) sem o rascunho → a tela não mostra o botão. */
+  rascunhoLigado?: boolean;
+  rascunho?: RascunhoContrato | null;
 }
+/** O que foi salvo e ainda não enviado. `conflitos` = editado à mão e que mudou na venda/cadastro depois. */
+export interface RascunhoContrato { campos: CamposContrato; conflitos: (keyof CamposContrato)[]; salvoEm: string; salvoPor: string | null }
 /** Sem `vendaPessoaId` = o contrato do cartão (como sempre). Com = o contrato DAQUELA pessoa (0352). */
 export const previaDoContrato = (dono: DonoContrato, vendaPessoaId?: string | null) =>
   api<Previa>("contrato-previa", { ...corpoDoDono(dono), ...(vendaPessoaId ? { vendaPessoaId } : {}) });
+
+/** Guarda o que está na tela, mesmo incompleto. Não envia nada nem mexe na etapa. */
+export const salvarRascunho = (dono: DonoContrato, campos: CamposContrato, previa: PreviaEnviada, vendaPessoaId?: string | null) =>
+  api<{ ok: boolean; salvoEm: string }>("contrato-rascunho-salvar", { ...corpoDoDono(dono), campos, previa: soPrevia(previa), ...(vendaPessoaId ? { vendaPessoaId } : {}) });
+export const descartarRascunho = (dono: DonoContrato, vendaPessoaId?: string | null) =>
+  api<{ ok: boolean }>("contrato-rascunho-descartar", { ...corpoDoDono(dono), ...(vendaPessoaId ? { vendaPessoaId } : {}) });
+/** Tem algo digitado que ainda não foi salvo? */
+export const mudouDesde = (base: CamposContrato | null, c: CamposContrato | null) =>
+  Boolean(base && c && (Object.keys(c) as (keyof CamposContrato)[]).some((k) => (c[k] ?? "") !== (base[k] ?? "")));
 
 // ── 0352: contrato POR PESSOA (família) ─────────────────────────────────────
 export interface ContratoDaPessoa {
@@ -183,6 +197,8 @@ export interface PessoaContrato {
   atual: ContratoDaPessoa | null;
   /** O vivo (gerando/enviado/visto/assinado) — com ele, a pessoa não recebe outro. */
   ativo: ContratoDaPessoa | null;
+  /** 0526: quando foi salvo o rascunho desta pessoa (nulo = não tem). */
+  rascunho_em?: string | null;
 }
 export interface FamiliaContrato {
   familia: boolean;

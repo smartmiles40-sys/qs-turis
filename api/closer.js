@@ -79,6 +79,11 @@
 //   POST { acao: 'contrato-enviar', negocioId, vendaPessoaIds: [...] } → um contrato por pessoa
 //        (o comprador sempre vai junto); idempotente (quem já tem contrato ativo é pulado);
 //        erro numa pessoa não derruba as outras → { ok, resultados[] }
+//   RASCUNHO (0526, 15/12): 'contrato-previa' devolve também rascunhoLigado e rascunho
+//        ({ campos, conflitos, salvoEm, salvoPor } ou null) — api/_contratoRascunho.js
+//   POST { acao: 'contrato-rascunho-salvar', negocioId, campos, previa, vendaPessoaId? } → guarda o que
+//        foi digitado (pode estar incompleto). NÃO envia, NÃO muda etapa, NÃO mexe no cadastro
+//   POST { acao: 'contrato-rascunho-descartar', negocioId, vendaPessoaId? } → apaga o rascunho
 //   POST { acao: 'contrato-para-cadastro', negocioId } (02/12) → depois de salvar a venda, os dados
 //        da pessoa de cada contrato vivo completam a ficha (rel_clientes) — só o vazio
 //   POST { acao: 'contrato-atualizar', contratoId }→ relê o documento no ZapSign
@@ -109,6 +114,7 @@ import {
 import {
   ativasDaVenda, decidirEnvio, linhaParaTela, planoDaFamilia, responsavelDaLinha, resumoDosContratos, statusDasLinhas, viajanteDaLinha,
 } from './_contratoFamilia.js';
+import { aplicarRascunho, apagarRascunho, lerRascunhos, rascunhoParaTela, salvarRascunho } from './_contratoRascunho.js';
 import { comSentry } from './_sentry.js';
 import { buscarPessoa } from './_buscaPessoa.js';
 import { carregarCatalogo } from './_bitrixSaida.js';
@@ -679,6 +685,8 @@ async function enviarUm({ u, n, cfg, c, linha = null, previa = null, substituir 
     if (ativo.zapsign_token && ativo.status !== 'assinado') await apagarNoZapsign(ativo.zapsign_token).catch(() => null);
     await registrarStatus(ativo.id, 'cancelado', { motivo: 'Substituído por um contrato novo.' }, u.id).catch(() => null);
   }
+  // 0526: enviado = o rascunho cumpriu o papel (falhar aqui não desfaz o envio).
+  await apagarRascunho(n, linha?.venda_pessoa_id || null).catch((e) => console.warn('[closer] rascunho não apagado', idDoDono(n), e?.message));
   const deQuem = linha ? ` — contrato de ${linha.nome || 'viajante'}${linha.menor ? ` (menor de idade; assina o responsável ${c.nome})` : ''}` : '';
   if (dealId) await comentarNoNegocio(dealId, `📄 Contrato de ${c.tipo === 'expedicao' ? 'expedição' : 'pacote'} enviado pelo QS (ZapSign) para ${c.email}${deQuem}.`).catch(() => null);
   const final = (await rest(`qs_contratos?select=id,link_assinatura&id=eq.${reg.id}&limit=1`))?.[0];
@@ -702,7 +710,7 @@ async function enviarParaFamilia(u, n, cfg, body) {
   for (const id of pedidos) {
     if (!plano.linhas.some((l) => l.venda_pessoa_id === id)) resultados.push({ vendaPessoaId: id, nome: null, resultado: 'erro', motivo: 'Esta pessoa não está (mais) na venda.' });
   }
-  const base = await montarPrevia(n);
+  const [base, rascunhos] = await Promise.all([montarPrevia(n), lerRascunhos(n)]);
   const inicio = Date.now();
   for (const l of plano.linhas) {
     if (!pedidos.has(l.venda_pessoa_id)) continue;
@@ -712,10 +720,15 @@ async function enviarParaFamilia(u, n, cfg, body) {
       const d = decidirEnvio(l.ativo);
       if (d !== 'enviar') { resultados.push({ ...r0, resultado: 'pulado', motivo: MOTIVO_PULO[d], contratoId: l.ativo?.id || null }); continue; }
       if (Date.now() - inicio > ORCAMENTO_FAMILIA_MS) { resultados.push({ ...r0, resultado: 'adiado', motivo: 'Faltou tempo — clique em enviar de novo para os que faltam.' }); continue; }
-      const c = normalizarCampos(previaDaLinha(base, l, plano).campos);
+      // 0526: quem tem rascunho salvo vai com ele — e, como no envio de um só, a correção volta pra ficha.
+      const p = previaDaLinha(base, l, plano);
+      const salvo = rascunhos.de(l.venda_pessoa_id);
+      const r1 = salvo ? aplicarRascunho(p.campos, salvo) : null;
+      if (r1?.conflitos.length) { resultados.push({ ...r0, resultado: 'erro', motivo: 'A venda ou o cadastro mudou depois do rascunho salvo. Abra o contrato desta pessoa, confira e salve (ou envie) por lá.' }); continue; }
+      const c = normalizarCampos(r1 ? r1.campos : p.campos);
       const { erros } = validarCampos(c);
       if (erros.length) { resultados.push({ ...r0, resultado: 'erro', motivo: `Falta preencher: ${erros.join(' ')}` }); continue; }
-      const r = await enviarUm({ u, n, cfg, c, linha: l, substituir: false, gravarCadastro: false });
+      const r = await enviarUm({ u, n, cfg, c, linha: l, substituir: false, previa: r1 ? { campos: p.campos, origem: p.origem } : null, gravarCadastro: Boolean(r1) });
       if (r.status === 200 && r.body.ok) resultados.push({ ...r0, resultado: 'enviado', contratoId: r.body.contratoId, link: r.body.link });
       else if (r.status === 409 && r.body.statusAtual) resultados.push({ ...r0, resultado: 'pulado', motivo: r.body.error });
       else resultados.push({ ...r0, resultado: 'erro', motivo: r.body.erro || r.body.error || 'Falhou.' });
@@ -880,16 +893,32 @@ async function acaoDeContrato(acao, req, u, body) {
     const dono = await carregarDono(u, body);
     if (dono.erro) return dono.erro;
     const { n } = dono;
-    const [previa, sit] = await Promise.all([montarPrevia(n), situacaoDaConfig()]);
+    const [previa, sit, rascunhos] = await Promise.all([montarPrevia(n), situacaoDaConfig(), lerRascunhos(n)]);
     const modo = { modo: sit.falta.length ? 'manual' : 'automatico', falta: sit.falta };
     // 0352: a prévia de UMA pessoa (valor dela; menor → dados do responsável + menor como viajante).
     const { plano, linha, erro } = await linhaDoCorpo(n, body);
     if (erro) return erro;
     if (linha) {
       const p = previaDaLinha(previa, linha, plano);
-      return { status: 200, body: { ...previa, campos: p.campos, origem: p.origem, avisos: p.avisos, bloqueios: linha.bloqueios, pessoa: linhaParaTela(linha), ...modo } };
+      return { status: 200, body: { ...previa, campos: p.campos, origem: p.origem, avisos: p.avisos, bloqueios: linha.bloqueios, pessoa: linhaParaTela(linha), ...modo, rascunhoLigado: rascunhos.ligado, rascunho: await rascunhoParaTela(rascunhos.de(linha.venda_pessoa_id), p.campos) } };
     }
-    return { status: 200, body: { ...previa, ...modo } };
+    return { status: 200, body: { ...previa, ...modo, rascunhoLigado: rascunhos.ligado, rascunho: await rascunhoParaTela(rascunhos.de(null), previa.campos) } };
+  }
+
+  // 0526: guarda / joga fora o que foi digitado. Não envia, não muda etapa, não mexe no cadastro.
+  if (acao === 'contrato-rascunho-salvar' || acao === 'contrato-rascunho-descartar') {
+    const dono = await carregarDono(u, body);
+    if (dono.erro) return dono.erro;
+    const { linha, erro } = await linhaDoCorpo(dono.n, body);
+    if (erro) return erro;
+    const vendaPessoaId = linha?.venda_pessoa_id || null;
+    if (acao === 'contrato-rascunho-descartar') {
+      await apagarRascunho(dono.n, vendaPessoaId);
+      return { status: 200, body: { ok: true } };
+    }
+    const previa = previaDoCorpo(body);
+    if (!body.campos || typeof body.campos !== 'object' || !previa) return { status: 400, body: { error: 'Rascunho sem os campos do contrato.' } };
+    return salvarRascunho({ n: dono.n, vendaPessoaId, campos: body.campos, sugestao: previa.campos, userId: u.id });
   }
 
   // 0352: quem recebe contrato na família (uma linha por pessoa) + o resumo.
@@ -897,13 +926,13 @@ async function acaoDeContrato(acao, req, u, body) {
     const dono = await carregarDono(u, body);
     if (dono.erro) return dono.erro;
     const { n } = dono;
-    const [plano, sit] = await Promise.all([planoDoCartao(n), situacaoDaConfig()]);
+    const [plano, sit, rascunhos] = await Promise.all([planoDoCartao(n), situacaoDaConfig(), lerRascunhos(n)]);
     if (!plano?.familia) return { status: 200, body: { familia: false } };
     return {
       status: 200,
       body: {
         familia: true, modo: sit.falta.length ? 'manual' : 'automatico',
-        pessoas: plano.linhas.map(linhaParaTela), resumo: resumoDosContratos(statusDasLinhas(plano.linhas)),
+        pessoas: plano.linhas.map((l) => ({ ...linhaParaTela(l), rascunho_em: rascunhos.de(l.venda_pessoa_id)?.salvo_em || null })), resumo: resumoDosContratos(statusDasLinhas(plano.linhas)),
       },
     };
   }

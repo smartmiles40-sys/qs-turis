@@ -261,7 +261,7 @@ function juntarNome(nome, sobrenome) {
 // em montarPrevia — pra dar pra testar a prioridade sem rede.
 export const CAMPOS = ['tipo', 'nome', 'cpf', 'rg', 'nascimento', 'endereco', 'email', 'telefone', 'viajante', 'expedicao', 'destino', 'tipo_pacote',
   'inclusos', 'nao_inclusos', 'ida', 'volta', 'passagem', 'seguro', 'valor_total', 'forma_pagamento', 'vendedor', 'data_venda', 'roteiro'];
-const LONGOS = { destino: 1500, inclusos: 4000, nao_inclusos: 1500, forma_pagamento: 1000, endereco: 500, viajante: 500, roteiro: 30000 };
+export const LONGOS = { destino: 1500, inclusos: 4000, nao_inclusos: 1500, forma_pagamento: 1000, endereco: 500, viajante: 500, roteiro: 30000 };
 // Rótulo do item da proposta quando ele não tem nome (cláusula 1.3 do pacote).
 const ROTULO_ITEM = {
   aereo: 'Aéreo', hospedagem: 'Hospedagem', transfer: 'Transfer', trem: 'Trens', passeio: 'Passeio', seguro: 'Seguro viagem',
