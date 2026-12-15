@@ -52,6 +52,27 @@ export async function importarExtrato(contaId: string, txs: TxOfx[]): Promise<{ 
   return { novas, repetidas: txs.length - novas };
 }
 
+/** 14/12 (Milena): o último período importado daquela conta (o lote mais recente) e até que dia já tem extrato. */
+export async function ultimoPeriodo(contaId: string): Promise<{ de: string; ate: string; em: string; qtd: number; ateGeral: string } | null> {
+  const ult = ok(await fin.from("stfv_extrato_bancario").select("importado_em").eq("conta_id", contaId).order("importado_em", { ascending: false }).limit(1)) as { importado_em: string }[];
+  if (!ult.length) return null;
+  const em = ult[0].importado_em;
+  const desde = new Date(new Date(em).getTime() - 120_000).toISOString();
+  const lote = ok(await fin.from("stfv_extrato_bancario").select("data").eq("conta_id", contaId).gte("importado_em", desde).lte("importado_em", em).order("data").limit(5000)) as { data: string }[];
+  const geral = ok(await fin.from("stfv_extrato_bancario").select("data").eq("conta_id", contaId).order("data", { ascending: false }).limit(1)) as { data: string }[];
+  if (!lote.length) return null;
+  return { de: lote[0].data, ate: lote[lote.length - 1].data, em, qtd: lote.length, ateGeral: geral[0]?.data ?? lote[lote.length - 1].data };
+}
+
+/** Período declarado no próprio arquivo (<DTSTART>/<DTEND>), se houver. */
+export async function periodoDoOfx(arquivo: File): Promise<{ de: string; ate: string } | null> {
+  const t = new TextDecoder("latin1").decode(await arquivo.arrayBuffer());
+  const pega = (tag: string) => t.match(new RegExp(`<${tag}>\\s*(\\d{8})`, "i"))?.[1];
+  const a = pega("DTSTART"), b = pega("DTEND");
+  const iso = (x: string) => `${x.slice(0, 4)}-${x.slice(4, 6)}-${x.slice(6, 8)}`;
+  return a && b ? { de: iso(a), ate: iso(b) } : null;
+}
+
 export async function linhasDoBanco(contaId: string, status: LinhaBanco["status"]): Promise<LinhaBanco[]> {
   return (await todos<LinhaBanco>((a, b) => fin.from("stfv_extrato_bancario").select("*").eq("conta_id", contaId).eq("status", status)
     .order("data", { ascending: status === "pendente" }).order("id").range(a, b))).map((l) => ({ ...l, valor: Number(l.valor) }));

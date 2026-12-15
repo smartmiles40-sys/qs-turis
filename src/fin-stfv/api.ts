@@ -331,6 +331,27 @@ export async function clonarLancamento(id: string): Promise<string> {
   return ids[0];
 }
 
+/** 14/12 (Milena): ao baixar, "repetir esta receita/despesa" — cria as próximas N ocorrências mensais
+ *  (mesmo cliente/fornecedor, categoria, centro, valor e dia de vencimento), como uma série recorrente. */
+export async function repetirLancamento(lancId: string, base: { vencimento: string; valor: number }, vezes: number): Promise<number> {
+  const l = await lancamento(lancId);
+  const parcelas = await parcelasDoLancamento(lancId);
+  const p0 = parcelas[0];
+  const n = Math.max(1, Math.min(60, Math.floor(vezes)));
+  const dia = Number(base.vencimento.slice(8, 10)) || null;
+  const umaParcela = (l.parcelas_total ?? 1) <= 1;
+  const ids = await criarLancamento({
+    tipo: l.tipo, pessoa_id: l.pessoa_id, data_competencia: somaMeses(l.data_competencia, 1), descricao: l.descricao, valor: base.valor,
+    categoria_id: l.categoria_id, centro_custo_id: l.centro_custo_id, codigo_referencia: l.codigo_referencia,
+    rateios: umaParcela && l.rateio ? await rateiosDe(lancId) : null,
+    observacoes: l.observacoes, nsu: null, condicao: "recorrente", parcelas: 1,
+    vencimento: somaMeses(base.vencimento, 1, dia), intervalo_dias: 30,
+    recorrencia: { intervalo: 1, frequencia: "mes", ocorrencias: n, dia_cobranca: dia },
+    forma_pagamento: p0?.forma_pagamento ?? null, conta_id: p0?.conta_id ?? null, pago: false, agendado: false,
+  });
+  return ids.length;
+}
+
 // ── Transferências ───────────────────────────────────────────────────────────
 export async function criarTransferencia(t: Omit<Transferencia, "id">) {
   ok(await fin.from("stfv_transferencias").insert({ ...t, valor: r2(t.valor) }));

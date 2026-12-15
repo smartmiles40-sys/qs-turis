@@ -8,9 +8,9 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import type { ParcelaV, TipoLanc } from "./db";
 import { brl, dataBR, hoje, periodoDoMes, semAcento, type Periodo } from "./fmt";
 import { ESCOPOS, FORMAS_PAGAMENTO, atualizarParcelas, clonarLancamento, excluirLancamentos, parcelasPorVencimento, voltarParaEmAberto, type EscopoSerie } from "./api";
-import { Botao, CartaoTotal, MenuAcoes, Modal, Multi, PeriodoFiltro, SituacaoChip, msgErro, rotuloSituacao, useAviso, useCad, useIndices } from "./comp";
+import { Botao, CartaoTotal, MenuAcoes, Modal, Multi, PeriodoFiltro, Sel, SituacaoChip, msgErro, rotuloSituacao, useAviso, useCad, useIndices } from "./comp";
 import LancamentoForm from "./LancamentoForm";
-import { BaixaModal, DetalheModal, LoteModal, type AcaoLote } from "./Janelas";
+import { BaixaModal, DetalheModal, EditarParcelaModal, LoteModal, type AcaoLote } from "./Janelas";
 import { baixarCsv } from "./csv";
 import ImportarModal from "./ImportarModal";
 import { emitirRecibo } from "./recibo";
@@ -40,6 +40,8 @@ export default function ContasPage({ tipo }: { tipo: TipoLanc }) {
   const [erro, setErro] = useState<string | null>(null);
   const [rodada, setRodada] = useState(0);
   const [busca, setBusca] = useState("");
+  const [vencendo, setVencendo] = useState<ParcelaV | null>(null);
+  const [buscaEm, setBuscaEm] = useState<"pessoa" | "descricao" | "tudo">("pessoa");
   const [fContas, setFContas] = useState<string[]>([]);
   const [fPessoas, setFPessoas] = useState<string[]>([]);
   const [fCats, setFCats] = useState<string[]>([]);
@@ -99,13 +101,17 @@ export default function ContasPage({ tipo }: { tipo: TipoLanc }) {
       if (fValor.min && p.valor < lerValor(fValor.min)) return false;
       if (fValor.max && p.valor > lerValor(fValor.max)) return false;
       if (q) {
-        const pessoa = p.pessoa_id ? idx.pessoa[p.pessoa_id]?.nome ?? "" : "";
+        // 14/12 (Milena, "o mais importante"): por padrão procura pelo NOME do cliente/fornecedor
+        // (nome, fantasia, CPF/CNPJ), não pela descrição do lançamento.
+        const ps = p.pessoa_id ? idx.pessoa[p.pessoa_id] : undefined;
+        const pessoa = ps ? `${ps.nome} ${ps.nome_fantasia ?? ""} ${ps.documento ?? ""}` : "";
         const cat = p.categoria_id ? idx.cat[p.categoria_id]?.nome ?? "" : "";
-        if (!semAcento(`${p.descricao} ${pessoa} ${cat} ${p.codigo_referencia ?? ""} ${brl(p.valor)}`).includes(q)) return false;
+        const alvo = buscaEm === "pessoa" ? pessoa : buscaEm === "descricao" ? `${p.descricao} ${p.codigo_referencia ?? ""}` : `${p.descricao} ${pessoa} ${cat} ${p.codigo_referencia ?? ""} ${brl(p.valor)}`;
+        if (!semAcento(alvo).includes(q)) return false;
       }
       return true;
     });
-  }, [linhas, busca, fContas, fPessoas, fCats, fCentros, fSit, fFormas, fRec, fComp, fPag, fPrev, fCad, fOrigem, fAgend, fValor, idx]);
+  }, [linhas, busca, buscaEm, fContas, fPessoas, fCats, fCentros, fSit, fFormas, fRec, fComp, fPag, fPrev, fCad, fOrigem, fAgend, fValor, idx]);
 
   const tot = useMemo(() => {
     const t = { vencidos: 0, hoje: 0, avencer: 0, pagos: 0 };
@@ -210,7 +216,14 @@ export default function ContasPage({ tipo }: { tipo: TipoLanc }) {
 
       <div className="stfv-barra">
         <PeriodoFiltro rotulo="Vencimento" valor={periodo} onChange={setPeriodo} />
-        <input className="rel-input" style={{ maxWidth: 280 }} placeholder="Pesquisar no período selecionado" value={busca} onChange={(e) => setBusca(e.target.value)} />
+        <span style={{ display: "inline-flex", gap: 4 }}>
+          <Sel value={buscaEm} onChange={(e) => setBuscaEm(e.target.value as typeof buscaEm)} style={{ maxWidth: 170 }} aria-label="Pesquisar por">
+            <option value="pessoa">{ehPagar ? "Fornecedor" : "Cliente"}</option>
+            <option value="descricao">Descrição</option>
+            <option value="tudo">Tudo</option>
+          </Sel>
+          <input className="rel-input" style={{ maxWidth: 260 }} placeholder={buscaEm === "pessoa" ? `Nome do ${ehPagar ? "fornecedor" : "cliente"} (no período)` : "Pesquisar no período selecionado"} value={busca} onChange={(e) => setBusca(e.target.value)} />
+        </span>
         <Multi rotulo="Conta" opcoes={cad.contas.map((c) => ({ id: c.id, rotulo: c.nome }))} valor={fContas} onChange={setFContas} />
         <Botao variante="fantasma" onClick={() => setMaisFiltros((m) => !m)}>{maisFiltros ? "Menos filtros" : "Mais filtros"}</Botao>
         <Botao variante="fantasma" onClick={limpar}>Limpar filtros</Botao>
@@ -308,6 +321,7 @@ export default function ContasPage({ tipo }: { tipo: TipoLanc }) {
                   { rotulo: "Excluir lançamento", onClick: () => pedirExclusao([p]), perigo: true },
                 ] : [
                   { rotulo: ehPagar ? "Informar pagamento" : "Informar recebimento", onClick: () => setBaixa(p) },
+                  { rotulo: "Alterar vencimento", onClick: () => setVencendo(p) },
                   { rotulo: "Editar lançamento", onClick: () => setForm({ editar: p.lancamento_id }) },
                   ...(ehPagar ? [{ rotulo: p.agendado ? "Desmarcar como agendado" : "Marcar como agendado", onClick: () => acao(() => atualizarParcelas([p.id], { agendado: !p.agendado }), p.agendado ? "Agendamento desmarcado." : "Marcado como agendado.") }] : []),
                   ...(p.pago > 0 ? [{ rotulo: "Voltar para em aberto", onClick: () => acao(() => voltarParaEmAberto([p.id]), "Voltou para em aberto.") }] : []),
@@ -368,6 +382,7 @@ export default function ContasPage({ tipo }: { tipo: TipoLanc }) {
         onEditar={(id) => { setDetalhe(null); setForm({ editar: id }); }}
         onClonar={(id) => { setDetalhe(null); void acao(async () => { await clonarLancamento(id); }, "Lançamento clonado."); }} />}
       {baixa && <BaixaModal parcela={baixa} onFechar={() => setBaixa(null)} onFeito={(m) => recarregar(m)} />}
+      {vencendo && <EditarParcelaModal parcela={vencendo} onFechar={() => setVencendo(null)} onFeito={(m) => recarregar(m)} />}
       {lote && <LoteModal acao={lote} parcelas={selecionadas} tipo={tipo} onFechar={() => setLote(null)} onFeito={(m) => recarregar(m)} />}
       {excluir && (
         <Modal aberto titulo={excluir.serie ? "Excluir lançamento recorrente" : "Excluir lançamento"} onFechar={() => setExcluir(null)} largura={520}
