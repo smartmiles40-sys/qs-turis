@@ -8,8 +8,34 @@
 //   • comFaltaDeDado    — quem ainda não pode receber (motivo à vista, corrige e reenvia);
 //   • resumoDoEnvio     — o resultado por pessoa numa frase (enviado / falta dado / erro);
 //   • rotuloEnviarTodos — o texto do botão.
+//   • copiarDadosDaViagem — 15/12: "Copiar de…" (o contrato de uma pessoa → o de outra).
 // Reenviar é seguro: o servidor pula quem já tem contrato vivo (decidirEnvio, 0352).
 // -----------------------------------------------------------------------------
+
+/**
+ * 15/12: o que vale pra família toda. FICAM DE FORA, sempre: os dados de quem assina (nome, CPF,
+ * RG, nascimento, endereço, e-mail, telefone), a linha do viajante menor e o VALOR — são de cada um.
+ */
+export const CAMPOS_DA_VIAGEM = ["tipo", "expedicao", "destino", "tipo_pacote", "inclusos", "nao_inclusos", "ida", "volta",
+  "passagem", "seguro", "forma_pagamento", "vendedor", "data_venda", "roteiro"] as const;
+
+/**
+ * Copia os dados da viagem de `de` pra `para`. Campo vazio na origem não apaga o que já tem aqui.
+ * `manter` = campos que não devem vir (ex.: aéreo que a venda define por pessoa).
+ * → os campos novos e quais mudaram de verdade.
+ */
+export function copiarDadosDaViagem<C extends object>(de: Partial<C>, para: C, manter: readonly string[] = []): { campos: C; mudou: string[] } {
+  const campos = { ...para } as Record<string, unknown>;
+  const origem = de as Record<string, unknown>;
+  const mudou: string[] = [];
+  for (const k of CAMPOS_DA_VIAGEM) {
+    const v = String(origem[k] ?? "");
+    if (manter.includes(k) || !v.trim() || v === campos[k]) continue;
+    campos[k] = v;
+    mudou.push(k);
+  }
+  return { campos: campos as C, mudou };
+}
 
 export interface PessoaParaEnvio {
   venda_pessoa_id: string;

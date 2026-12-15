@@ -120,7 +120,7 @@ export const CLOSER: SetorFluxo = {
         {
           id: "clo-contrato", titulo: "2. Enviar o contrato", quem: "Closer", tela: "cartão › Contrato › Enviar para todos",
           oque: "O QS gera o PDF e manda pelo ZapSign, um por pessoa. O cliente assina no celular e o ZapSign avisa o QS.",
-          regras: ["Menor: o responsável assina.", "Contrato assinado não pode ser cancelado.", "Dados corrigidos no contrato voltam pra ficha.", "Salvar rascunho guarda o que foi digitado (um por pessoa), sem enviar nada nem mudar a etapa; some quando o contrato é enviado.", "\"Enviar para todos\" usa o rascunho de quem tem.", "Modo manual pra contrato feito por fora.", "Rel e Ops também mandam contrato."],
+          regras: ["Menor: o responsável assina.", "Contrato assinado não pode ser cancelado.", "Dados corrigidos no contrato voltam pra ficha.", "Salvar rascunho guarda o que foi digitado (um por pessoa), sem enviar nada nem mudar a etapa; some quando o contrato é enviado.", "\"Enviar para todos\" usa o rascunho de quem tem.", "Na família dá pra copiar os dados da viagem do contrato de outra pessoa; dados pessoais e valor nunca são copiados.", "Modo manual pra contrato feito por fora.", "Rel e Ops também mandam contrato."],
           proximos: [{ id: "clo-consolidar" }],
           status: "no-ar", obs: "Precisa de ZAPSIGN_API_TOKEN na Vercel; sem ele, só modo manual.",
           arquivos: ["src/closer/ContratoBloco.tsx", "api/_contrato.js", "api/_contratoRascunho.js"],
