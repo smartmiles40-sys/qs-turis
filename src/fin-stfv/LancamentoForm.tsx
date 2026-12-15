@@ -4,10 +4,11 @@
 // Campos e regras do Conta Azul (mapa §2.2 e §3.2).
 // -----------------------------------------------------------------------------
 import { useEffect, useMemo, useState } from "react";
-import { fin, ok, type Rateio, type Recorrencia, type TipoLanc } from "./db";
+import type { Rateio, Recorrencia, TipoLanc } from "./db";
 import { brl, dividir, hoje, lerValor, r2, somaDias, somaMeses, dataBR } from "./fmt";
 import { ESCOPOS, FORMAS_PAGAMENTO, ROTULO_FREQ, criarLancamento, editarLancamento, lancamento, parcelasDoLancamento, rateiosDe, type EscopoSerie, type NovoLancamento } from "./api";
 import { Botao, Campo, CategoriaSelect, CentroSelect, ContaSelect, Entrada, Modal, PessoaPicker, Sel, msgErro, useCad } from "./comp";
+import { PessoaModal } from "./CadastrosPages";
 
 const PRESETS: { id: string; rotulo: string; rec: Recorrencia }[] = [
   { id: "m12", rotulo: "Mensal: A cada 1 mês(es), 12 vez(es)", rec: { intervalo: 1, frequencia: "mes", ocorrencias: 12, dia_cobranca: null } },
@@ -170,13 +171,9 @@ export default function LancamentoForm({ tipo, editarId, onFechar, onSalvo }: Pr
     } catch (e) { setErro(msgErro(e)); } finally { setSalvando(false); }
   }
 
-  async function novaPessoa(nome: string) {
-    try {
-      const p = ok(await fin.from("stfv_pessoas").insert({ nome, cliente: !ehPagar, fornecedor: ehPagar }).select("id").single()) as { id: string };
-      await cad.recarregar();
-      setPessoa(p.id);
-    } catch (e) { setErro(msgErro(e)); }
-  }
+  // 15/12 (Milena): "+ Cadastrar" abre o formulário completo (CPF/CNPJ, contato, endereço) com o nome já preenchido.
+  const [cadastrando, setCadastrando] = useState<string | null>(null);
+  function novaPessoa(nome: string) { setCadastrando(nome); }
 
   const titulo = editarId ? "Editar lançamento" : ehPagar ? "Nova despesa" : "Nova receita";
   const rotuloConta = ehPagar ? "Conta de pagamento" : "Conta de recebimento";
@@ -201,6 +198,11 @@ export default function LancamentoForm({ tipo, editarId, onFechar, onSalvo }: Pr
           <div className="stfv-grid">
             <Campo rotulo={ehPagar ? "Fornecedor" : "Cliente"}>
               <PessoaPicker papel={ehPagar ? "fornecedor" : "cliente"} value={pessoa} onChange={setPessoa} onNova={novaPessoa} />
+              {cadastrando !== null && (
+                <PessoaModal pessoa={null} papel={ehPagar ? "fornecedor" : "cliente"} nomeInicial={cadastrando}
+                  onFechar={() => setCadastrando(null)} onSalvo={() => undefined}
+                  onCriada={(id) => { void cad.recarregar().then(() => setPessoa(id)); }} />
+              )}
             </Campo>
             <Campo rotulo="Data de competência *"><Entrada type="date" value={competencia} onChange={(e) => setCompetencia(e.target.value)} /></Campo>
             <Campo rotulo="Descrição *"><Entrada value={descricao} onChange={(e) => setDescricao(e.target.value)} /></Campo>

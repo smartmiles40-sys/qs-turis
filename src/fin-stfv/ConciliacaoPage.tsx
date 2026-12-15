@@ -1,6 +1,6 @@
 // src/fin-stfv/ConciliacaoPage.tsx — Contas financeiras › Conciliação (mapa §5.3).
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { fin, type ParcelaV } from "./db";
+import type { ParcelaV } from "./db";
 import { brl, dataBR, semAcento } from "./fmt";
 import { saldos } from "./api";
 import { periodoDoOfx, ultimoPeriodo,
@@ -8,6 +8,7 @@ import { periodoDoOfx, ultimoPeriodo,
   lerOfx, linhasDoBanco, pendenciasPorConta, sugerir, type LinhaBanco,
 } from "./conciliacao";
 import { Botao, CategoriaSelect, CentroSelect, ContaSelect, Entrada, PessoaPicker, Sel, msgErro, useAviso, useCad, useIndices } from "./comp";
+import { PessoaModal } from "./CadastrosPages";
 
 const DIAS = ["dom", "seg", "ter", "qua", "qui", "sex", "sáb"];
 
@@ -153,14 +154,8 @@ export default function ConciliacaoPage() {
 function LinhaConc({ l, abertos, onFeito, onErro }: { l: LinhaBanco; abertos: ParcelaV[]; onFeito: (m: string) => void; onErro: (m: string) => void }) {
   const idx = useIndices();
   const cadL = useCad();
-  /** 14/12 (Milena): cadastrar cliente/fornecedor direto daqui. */
-  async function novaPessoa(nome: string, ehFornecedor: boolean): Promise<string | null> {
-    if (!window.confirm(`Cadastrar ${ehFornecedor ? "o fornecedor" : "o cliente"} “${nome}”?`)) return null;
-    const { data, error } = await fin.from("stfv_pessoas").insert({ nome, cliente: !ehFornecedor, fornecedor: ehFornecedor }).select("id").single();
-    if (error) { onErro(error.message); return null; }
-    await cadL.recarregar();
-    return (data as { id: string }).id;
-  }
+  /** 14/12 (Milena): cadastrar cliente/fornecedor direto daqui — 15/12: no formulário completo (CPF/CNPJ…), nome já preenchido. */
+  const [cadastrando, setCadastrando] = useState<string | null>(null);
   const sug = useMemo(() => sugerir(l, abertos), [l, abertos]);
   const [aba, setAba] = useState<"sug" | "novo" | "transf" | "buscar">(sug.length ? "sug" : "novo");
   const [desc, setDesc] = useState(l.descricao ?? "");
@@ -225,7 +220,12 @@ function LinhaConc({ l, abertos, onFeito, onErro }: { l: LinhaBanco; abertos: Pa
               <Entrada placeholder="Descrição *" value={desc} onChange={(e) => setDesc(e.target.value)} />
               <CategoriaSelect tipo={saida ? "despesa" : "receita"} value={cat} onChange={setCat} />
               <PessoaPicker papel={saida ? "fornecedor" : "cliente"} value={pessoa} onChange={setPessoa}
-                onNova={(nome) => { void novaPessoa(nome, saida).then((id) => { if (id) setPessoa(id); }); }} />
+                onNova={(nome) => setCadastrando(nome)} />
+              {cadastrando !== null && (
+                <PessoaModal pessoa={null} papel={saida ? "fornecedor" : "cliente"} nomeInicial={cadastrando}
+                  onFechar={() => setCadastrando(null)} onSalvo={() => undefined}
+                  onCriada={(id) => { void cadL.recarregar().then(() => setPessoa(id)); }} />
+              )}
               <CentroSelect value={centro} onChange={setCentro} />
             </div>
             <div><Botao variante="primario" disabled={ocupado || !desc.trim() || !cat} onClick={() => rodar(() => conciliarComNovo(l, { descricao: desc.trim(), categoria_id: cat!, pessoa_id: pessoa, centro_custo_id: centro }), "Lançamento criado e conciliado.")}>Conciliar</Botao>
