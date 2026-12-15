@@ -277,3 +277,48 @@ test("responsavelPendente: troca depois do último envio (ou nunca enviado)", ()
   assert.equal(responsavelPendente({ closer_id: "c", closer_trocado_em: null, bitrix_enviado_em: null }), false);
   assert.equal(responsavelPendente({}), false);
 });
+
+// ── 15/12: o card do acompanhante herda vendedor, SDR, closer, expedição e data da venda ──
+const SDR = "UF_CRM_111", RESP = "UF_CRM_222", REUNIAO = "UF_CRM_333";
+const PAI_CHEIO = { [F.CAMPO_VENDEDOR]: "Bruna", [F.CAMPO_EXPEDICAO]: "845", [F.CAMPO_DATA_VENDA]: "2026-12-15T03:00:00+03:00", [SDR]: "501", [RESP]: ["777"], [REUNIAO]: "2026-12-01" };
+const HERDA = { [F.CAMPO_VENDEDOR]: "Bruna", [F.CAMPO_EXPEDICAO]: "845", [F.CAMPO_DATA_VENDA]: "2026-12-15", [SDR]: "501", [RESP]: "777" };
+const filhoDe = (m: any) => [...m.deals.values()].find((d: any) => d.ID !== "9001");
+const pega = (d: any) => Object.fromEntries(Object.keys(HERDA).map((k) => [k, d[k]]));
+
+test("filho NOVO nasce com os campos do titular (e sem a data da reunião)", async () => {
+  const m = mundo({ pessoas: [titular(), pessoa()], pai: PAI_CHEIO });
+  const r = await espelharCartao("neg-1", U, {}, { ...m.deps, camposHerdados: async () => [SDR, RESP] });
+  assert.equal(r.body.ok, true);
+  assert.deepEqual(pega(filhoDe(m)), HERDA);
+  assert.equal(filhoDe(m)[REUNIAO], undefined, "reunião é uma só: não vai pro filho");
+});
+
+test("filho que JÁ existe: completa só o vazio, pede os campos na lista e não regrava depois", async () => {
+  const p = pessoa({ bitrix_deal_id: "7500" });
+  const m = mundo({ pessoas: [titular(), p], pai: PAI_CHEIO, filhosBitrix: [{ ID: "7500", STAGE_ID: NEGOCIACAO, OPPORTUNITY: "10000", [F.CAMPO_VENDEDOR]: "Outra pessoa", [F.CAMPO_EXPEDICAO]: "0", [SDR]: "", [RESP]: false }] });
+  let select: string[] = [];
+  const bx = async (met: string, x: any) => {
+    if (met !== "crm.deal.list") return m.deps.bx(met, x);
+    select = x.select;
+    // como o Bitrix: só devolve o que foi pedido
+    return ((await m.deps.bx(met, x)) as any[]).map((d) => Object.fromEntries(Object.entries(d).filter(([k]) => select.includes(k))));
+  };
+  const deps = { ...m.deps, bx, camposHerdados: async () => [SDR, RESP] };
+  await espelharCartao("neg-1", null, {}, deps);
+  assert.deepEqual(pega(m.deals.get("7500")), { ...HERDA, [F.CAMPO_VENDEDOR]: "Outra pessoa" });
+  for (const k of Object.keys(HERDA)) assert.ok(select.includes(k), k);
+  const n = m.log.filter((l) => l.startsWith("filho.update")).length;
+  assert.equal(n, 1);
+  await espelharCartao("neg-1", null, {}, deps);
+  assert.equal(m.log.filter((l) => l.startsWith("filho.update")).length, n, "2ª vez: nada a mudar");
+});
+
+test("titular sem os dados, ou catálogo fora do ar: nada quebra nem apaga", async () => {
+  const a = mundo({ pessoas: [titular(), pessoa({ bitrix_deal_id: "7500" })], filhosBitrix: [{ ID: "7500", STAGE_ID: NEGOCIACAO, OPPORTUNITY: "10000", [F.CAMPO_EXPEDICAO]: "900" }] });
+  assert.equal((await espelharCartao("neg-1", U, {}, { ...a.deps, camposHerdados: async () => [SDR] })).body.ok, true);
+  assert.equal(a.deals.get("7500")[F.CAMPO_EXPEDICAO], "900");
+  const b = mundo({ pessoas: [titular(), pessoa()], pai: PAI_CHEIO });
+  assert.equal((await espelharCartao("neg-1", U, {}, { ...b.deps, camposHerdados: async () => { throw new Error("banco fora"); } })).body.ok, true);
+  assert.equal(filhoDe(b)[F.CAMPO_VENDEDOR], "Bruna");
+  assert.equal(filhoDe(b)[SDR], undefined);
+});

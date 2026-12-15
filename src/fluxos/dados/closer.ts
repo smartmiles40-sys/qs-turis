@@ -80,7 +80,7 @@ export const CLOSER: SetorFluxo = {
         {
           id: "clo-quem-vai", titulo: "Quem vai junto", quem: "Closer", tela: "cartão › Mais detalhes › Quem vai",
           oque: "Cadastra acompanhantes com vínculo (busca no QS e no Bitrix). Cada um ganha um card filho no Bitrix, na mesma coluna do principal.",
-          regras: ["O pai fica só com o valor que sobra (o Dashboard não conta em dobro).", "Pai muda de etapa → filhos mudam juntos.", "Quem sai da venda libera a vaga."],
+          regras: ["O pai fica só com o valor que sobra (o Dashboard não conta em dobro).", "Pai muda de etapa → filhos mudam juntos.", "O card filho copia do titular vendedor, SDR, responsável pela reunião, expedição e data da venda (só o que estiver vazio).", "Quem sai da venda libera a vaga."],
           status: "no-ar", arquivos: ["src/venda/EditarQuemVai.tsx", "api/_closerBitrixFamilia.js"],
         },
         {
