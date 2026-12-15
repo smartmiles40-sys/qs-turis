@@ -190,6 +190,7 @@ const param = (url: string, re: RegExp) => (url.match(re) || [])[1] || null;
     const ids = param(p, /id=in\.\(([^)]*)\)/)?.split(",") ?? [param(p, /[?&]id=eq\.([0-9a-f-]+)/)];
     return R(FICHAS.filter((f) => ids.includes(f.id)));
   }
+  if (p.startsWith("qs_contrato_rascunhos?")) return R([]); // 0526: ninguém com rascunho
   if (p.startsWith("qs_contratos?select=campos")) return R([]);
   if (p.startsWith("qs_contratos?select=id,status,modo,zapsign_token")) {
     const vp = param(p, /venda_pessoa_id[=.]eq\.([0-9a-f-]+)/);
