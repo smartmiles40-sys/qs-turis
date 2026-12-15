@@ -1208,6 +1208,7 @@ A regra é subir a venda com a maior parte já emitida. Consolidar mesmo assim? 
   const linksDaVenda: LinksDaVenda | undefined = pixRef ? {
     ref: pixRef, setor: origem, cliente: pessoa.nome.trim(), cpf: pessoa.cpf ?? "", lista: linksGerados,
     onNovo: (k) => setLinksGerados((l) => [k, ...l]),
+    clienteId: pessoa.id ?? null, onCpf: (c) => setPessoa((p) => ({ ...p, cpf: c })),
   } : undefined;
   const titulo = `${modo === "entrada" ? "Registrar o pagamento" : modo === "consolidar" ? "Lançar venda" : "Subir venda"}${pessoa.nome ? ` — ${pessoa.nome}` : ""}`;
   return (
