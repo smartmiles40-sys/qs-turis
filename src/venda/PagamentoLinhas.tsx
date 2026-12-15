@@ -19,15 +19,19 @@ import { lerValor } from "./vendaRegras";
 import GerarPixVenda, { type ContextoPix } from "./GerarPixVenda";
 import { gerarLinkQs, type LinkQs } from "./GerarLinkVenda";
 import { marcaDoLink } from "./juntarLinks";
+import { cpfValido, salvarPessoa, soDigitos } from "@/clientes/cadastro/api";
 
 /** 15/12: links de cartão do Card/venda — o que já foi gerado aparece na linha; sem link, gera ali mesmo. */
-export interface LinksDaVenda { ref: string; setor: "closer" | "rel" | "ops"; cliente: string; /** CPF de quem compra: obrigatório pra gerar (14/12). */ cpf: string; lista: LinkQs[]; onNovo: (l: LinkQs) => void }
+export interface LinksDaVenda { ref: string; setor: "closer" | "rel" | "ops"; cliente: string; /** CPF de quem compra: obrigatório pra gerar (14/12). */ cpf: string; lista: LinkQs[]; onNovo: (l: LinkQs) => void;
+  /** 15/12: ficha de quem compra — sem CPF, digita na linha e grava NELA (cadastro único). */
+  clienteId?: string | null; onCpf?: (cpf: string) => void }
 
 const NOME_GW = { pagarme: "Pagar.me", asaas: "Asaas" } as const;
 function LinkDaLinha({ linha, links, onMarcar }: { linha: LinhaPagamento; links: LinksDaVenda; onMarcar: (obs: string) => void }) {
   const [gerando, setGerando] = useState(false);
   const [erro, setErro] = useState<string | null>(null);
   const [copiado, setCopiado] = useState(false);
+  const [cpfNovo, setCpfNovo] = useState("");
   const recorrente = linha.forma === "credito_recorrente";
   const total = lerValor(linha.valor) ?? 0;
   const n = Math.max(1, Math.floor(Number(linha.parcelas) || 1));
@@ -60,6 +64,26 @@ function LinkDaLinha({ linha, links, onMarcar }: { linha: LinhaPagamento; links:
       onMarcar(linha.obs.trim() ? `${linha.obs.trim()} · ${marcaDoLink(k.id)}` : marcaDoLink(k.id));
     } catch (e) { setErro((e as Error).message); }
     finally { setGerando(false); }
+  }
+  // Sem CPF e com ficha: digita aqui uma vez e grava na ficha (venda, contrato e link leem dela).
+  async function gravarCpf() {
+    const c = soDigitos(cpfNovo);
+    if (!cpfValido(c)) { setErro("CPF inválido. Confira os 11 números."); return; }
+    setGerando(true); setErro(null);
+    try { await salvarPessoa(links.clienteId!, { cpf: c }); links.onCpf?.(c); setCpfNovo(""); }
+    catch (e) { setErro((e as Error).message || "Não gravou o CPF."); }
+    finally { setGerando(false); }
+  }
+  if (semCpf && links.clienteId && links.onCpf) {
+    return (
+      <div className="mt-2 flex flex-wrap items-center gap-2">
+        <span className="text-[12.5px]" style={{ color: "var(--ink2)" }}>O link sai no CPF de quem compra, e a ficha está <b style={{ color: "var(--err-ink)" }}>sem CPF</b>:</span>
+        <input className="rel-input" style={{ maxWidth: 160 }} inputMode="numeric" placeholder="000.000.000-00" aria-label="CPF de quem compra"
+          value={cpfNovo} onChange={(e) => setCpfNovo(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") void gravarCpf(); }} />
+        <Botao variante="primario" disabled={gerando || !cpfNovo.trim()} onClick={() => void gravarCpf()}>{gerando ? "Gravando…" : "Gravar CPF na ficha"}</Botao>
+        {erro && <p className="w-full text-[12px]" style={{ color: "var(--err-ink)" }}>{erro}</p>}
+      </div>
+    );
   }
   return (
     <div className="mt-2 flex flex-wrap items-center gap-2">

@@ -25,6 +25,7 @@ export const VISAO_GERAL: { setor: string; titulo: string; texto: string }[] = [
 ];
 
 export const MUDANCAS: Mudanca[] = [
+  { data: "15/12/2026", setor: "relacionamento", texto: "Venda de dentro da conversa do WhatsApp: o ícone de maleta no topo abre, no painel à direita, o bloco \"Venda deste cliente\" — continuar a venda em andamento (Pix, link, contrato, lançar) ou subir uma nova, no mesmo painel do Comercial. O CPF vem da ficha do cliente; se faltar, preenche uma vez ali (ou na linha do link, no Lançar venda) e ele fica gravado na ficha para venda, link, contrato e pipeline." },
   { data: "14/12/2026", setor: "geral", texto: "Clima de Natal enxuto: fica só o gorro de Papai Noel no logo do QS. Saíram a toquinha nos avatares e conversas, o pisca-pisca do menu, os flocos do fundo, a neve, a chuva de estrelinhas, as frases natalinas e a saudação do login." },
   { data: "14/12/2026", setor: "comercial", texto: "Pipeline do closer e Pipeline de vendas do Relacionamento iguais ao Kanban de Negócios: faixa colorida em seta, \"⋯\" para renomear e mudar a cor da coluna (gestão; vale pra todos), soma da coluna, cartão com borda colorida, ícones e rodapé. No Rel, cada coluna aberta tem \"+ Nova oportunidade\"." },
   { data: "14/12/2026", setor: "operacional", texto: "Editar expedição ganhou os 3 preços por pessoa: Padrão (com aéreo), Reunião/call e Sem aéreo. Antes o de reunião e o sem aéreo só existiam na aba Financeiro, que está \"Em breve\"." },
