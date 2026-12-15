@@ -111,7 +111,7 @@ export function responsavelPendente(n) {
  * Devolve { status, body } (o handler responde com isso).
  */
 export async function espelharCartao(negocioId, u, extra = {}, deps) {
-  const { rest, bx, atualizarNegocioComFunil, comentarNoNegocio, colunasDoFunil, podeMexer, responsavelNoBitrix } = deps;
+  const { rest, bx, atualizarNegocioComFunil, comentarNoNegocio, colunasDoFunil, podeMexer, responsavelNoBitrix, camposHerdados } = deps;
   const marcar = async (campos, evento) => {
     await rest(`qs_closer_negocios?id=eq.${negocioId}`, { method: 'PATCH', body: campos, prefer: 'return=minimal' });
     if (evento) {
@@ -206,8 +206,11 @@ export async function espelharCartao(negocioId, u, extra = {}, deps) {
       // O filho herda do pai o que o pai vai receber agora (ex.: "Tipo de venda" da pré-venda).
       // A quantidade de passageiros (03/12) é do grupo todo: fica só no card do pai.
       const { OPPORTUNITY: _o, CURRENCY_ID: _c, STAGE_ID: _s, CATEGORY_ID: _f, [CAMPO_QTD_PAX]: _p, ...herda } = destino.fields;
+      // SDR e closer do card: ids no catálogo do banco. Sem catálogo, o resto do envio segue.
+      const herdados = camposHerdados
+        ? await camposHerdados().catch((e) => { console.warn('[closer] catálogo do Bitrix', e?.message); return []; }) : [];
       fam = await espelharFamilia(
-        { familia, titularNome, dealPai: { ...deal, ...herda, ID: dealId }, para: destino.para, lista: listaDoPai, porPessoa, cancelada },
+        { familia, titularNome, dealPai: { ...deal, ...herda, ID: dealId }, para: destino.para, lista: listaDoPai, porPessoa, cancelada, camposHerdados: herdados },
         { bx, rest },
       );
     }

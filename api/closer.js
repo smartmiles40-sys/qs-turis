@@ -118,6 +118,7 @@ import { aplicarRascunho, apagarRascunho, lerRascunhos, rascunhoParaTela, salvar
 import { comSentry } from './_sentry.js';
 import { buscarPessoa } from './_buscaPessoa.js';
 import { carregarCatalogo } from './_bitrixSaida.js';
+import { ALIAS_HERDADOS } from './_closerBitrixFamilia.js';
 import { acharOpcao } from './_bitrixSaidaRegras.js';
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -159,7 +160,10 @@ async function colunasDoFunil(categoria) {
  * `u` = quem pediu; null = o cron. A execução mora em ./_closerEspelho.js.
  */
 function espelhar(negocioId, u, extra = {}) {
-  return espelharCartao(negocioId, u, extra, { rest, bx, atualizarNegocioComFunil, comentarNoNegocio, colunasDoFunil, podeMexer, responsavelNoBitrix });
+  return espelharCartao(negocioId, u, extra, { rest, bx, atualizarNegocioComFunil, comentarNoNegocio, colunasDoFunil, podeMexer, responsavelNoBitrix,
+    // 15/12: "Quem fez o agendamento" e "Responsável pela reunião" vão do card do titular pros da família.
+    camposHerdados: async () => { const { mapa = {} } = await carregarCatalogo(); return ALIAS_HERDADOS.map((a) => mapa[a]).filter(Boolean); },
+  });
 }
 
 /**
