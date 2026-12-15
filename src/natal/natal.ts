@@ -66,6 +66,10 @@ function trocarFavicon(natal: boolean): void {
   if (link) link.href = natal ? "/favicon-natal.svg" : "/favicon.svg";
 }
 
+/** 14/12 (Everton: "tira os ícones de natal de todo o sistema, deixa só o chapéu no nome do QS").
+ *  false = sem frases, sem estrelinhas e sem neve; o gorro do logo é só CSS (natal.css). */
+export const ENFEITES: boolean = false;
+
 // ── Frases de tela vazia (fila zerada, nada pendente) ────────────────────────
 const FRASES = [
   "Fila zerada! Pode ir atacar a rabanada.",
@@ -79,7 +83,7 @@ const FRASES = [
 
 /** Uma frase natalina por dia (todo mundo vê a mesma no dia). null fora do clima. */
 export function fraseNatalDoDia(): string | null {
-  if (!natalLigado()) return null;
+  if (!ENFEITES || !natalLigado()) return null;
   const dia = Math.floor(Date.now() / 86_400_000);
   return FRASES[dia % FRASES.length];
 }
@@ -88,7 +92,7 @@ export function fraseNatalDoDia(): string | null {
 const CORES_FESTA = ["#CCED60", "#FFC93C", "#F8F6F7", "#FF4D5E", "#DDF29A"];
 /** Faz chover estrelinhas por ~3 s. Só no Clima de Natal e pra quem não pediu menos movimento. */
 export function celebrarNatal(): void {
-  if (!natalLigado()) return;
+  if (!ENFEITES || !natalLigado()) return;
   if (window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) return;
   const festa = document.createElement("div");
   festa.className = "qs-festa";
