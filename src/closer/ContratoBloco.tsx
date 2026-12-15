@@ -40,6 +40,8 @@
 //   • 15/12 (time comercial: "toda vez que sair tenho que colocar de novo os mesmos campos"):
 //     "Salvar rascunho" na prévia (0526), um por contrato. Fechar com algo não salvo pergunta
 //     antes; ao abrir volta o que foi salvo. Enviar apaga o rascunho.
+//   • 15/12: na família, "Copiar os dados da viagem de: Fulano" puxa o contrato de outra pessoa
+//     (rascunho ou já enviado). Nunca leva dados pessoais nem o valor.
 // -----------------------------------------------------------------------------
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Aviso, Botao, Campo, Entrada, Etiqueta, Modal } from "@/rel/ui";
@@ -47,11 +49,11 @@ import { brl, dataHoraBr, nomeDoLead, useConfigDaArea, type Negocio } from "./li
 import { statusDosContratos } from "@/venda/passosDaVenda";
 import { rotuloVinculo } from "@/venda/familiaRegras";
 import EditarQuemVai from "@/venda/EditarQuemVai";
-import { comFaltaDeDado, quemRecebeAgora, resumoDoEnvio, rotuloEnviarTodos } from "./contratoFamiliaTela";
+import { comFaltaDeDado, copiarDadosDaViagem, quemRecebeAgora, resumoDoEnvio, rotuloEnviarTodos } from "./contratoFamiliaTela";
 import {
   NOME_STATUS_CONTRATO, ROTULOS, TOM_STATUS_CONTRATO, atualizarContrato, cancelarContrato, contratoManual, enviarContrato,
   enviarContratosDaFamilia, enviosDoCartao, errosDoContrato, familiaDoContrato, linkDoPdf, pdfDeTeste, previaDoContrato, textoDoCadastro,
-  descartarRascunho, mudouDesde, salvarRascunho,
+  camposDaPessoa, descartarRascunho, mudouDesde, salvarRascunho,
   type CamposContrato, type DonoContrato, type EnvioContrato, type FamiliaContrato, type PessoaContrato, type Previa, type ResultadoPessoa,
 } from "./contrato";
 
@@ -446,7 +448,7 @@ function ContratosDaFamilia({ dono, fam, automatico, perdido, onRecarregar }: {
       )}
 
       {previaDe && (
-        <PreviaContrato dono={dono} statusContrato={null} pessoa={previaDe} jaTemAtivo={Boolean(previaDe.ativo)} onFechar={(salvou) => { setPreviaDe(null); if (salvou) void onRecarregar(); }}
+        <PreviaContrato dono={dono} statusContrato={null} pessoa={previaDe} outras={pessoas.filter((p) => p.venda_pessoa_id !== previaDe.venda_pessoa_id)} jaTemAtivo={Boolean(previaDe.ativo)} onFechar={(salvou) => { setPreviaDe(null); if (salvou) void onRecarregar(); }}
           onEnviado={(msg, tom) => { setPreviaDe(null); setAviso({ tom, t: msg }); void onRecarregar(); }} />
       )}
 
@@ -480,10 +482,12 @@ function ContratosDaFamilia({ dono, fam, automatico, perdido, onRecarregar }: {
 // ═════════════════════════════════════════════════════════════════════════════
 // PRÉVIA E ENVIO
 // ═════════════════════════════════════════════════════════════════════════════
-function PreviaContrato({ dono, statusContrato, jaTemAtivo, onFechar, onEnviado, pessoa = null }: {
+function PreviaContrato({ dono, statusContrato, jaTemAtivo, onFechar, onEnviado, pessoa = null, outras = [] }: {
   dono: DonoContrato; statusContrato: string | null; jaTemAtivo: boolean; onFechar: (salvouRascunho: boolean) => void; onEnviado: (msg: string, tom: "ok" | "aviso" | "erro") => void;
   /** 0352: o contrato DESTA pessoa da família (sem = o contrato do cartão). */
   pessoa?: PessoaContrato | null;
+  /** As outras pessoas da família (pra copiar os dados da viagem do contrato delas). */
+  outras?: PessoaContrato[];
 }) {
   const vpId = pessoa?.venda_pessoa_id ?? null;
   const [previa, setPrevia] = useState<Previa | null>(null);
@@ -510,6 +514,7 @@ function PreviaContrato({ dono, statusContrato, jaTemAtivo, onFechar, onEnviado,
     setBase(campos);
     setRascunho(p.rascunho ? { em: p.rascunho.salvoEm, por: p.rascunho.salvoPor } : null);
     setConflitos(p.rascunho?.conflitos ?? []);
+    setCopia(null);
   }
 
   useEffect(() => {
@@ -520,9 +525,33 @@ function PreviaContrato({ dono, statusContrato, jaTemAtivo, onFechar, onEnviado,
     return () => { vivo = false; };
   }, [JSON.stringify(dono), vpId]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // Copiar de outra pessoa: só quem tem rascunho ou contrato já feito. `antes` = pra desfazer.
+  const deQuemCopiar = outras.filter((p) => p.rascunho_em || (p.atual && p.atual.modo !== "manual"));
+  const [copiando, setCopiando] = useState(false);
+  const [copia, setCopia] = useState<{ de: string; mudou: string[]; antes: CamposContrato } | null>(null);
+  const nomeDoCampo = (k: string) => (k === "tipo" ? "Modelo" : ROTULOS.find((r) => r.k === k)?.rotulo ?? k);
+
+  async function copiarDe(p: PessoaContrato) {
+    if (!c || !previa) return;
+    setErro(null);
+    setCopiando(true);
+    try {
+      const de = await camposDaPessoa(dono, p);
+      if (!de) { setErro(`Não achei dados preenchidos no contrato de ${p.nome ?? "essa pessoa"}.`); return; }
+      // O aéreo que a venda define por pessoa continua o desta pessoa.
+      const r = copiarDadosDaViagem(de, c, previa.origem.passagem === "viajante" ? ["passagem"] : []);
+      setCopia({ de: p.nome ?? "outra pessoa", mudou: r.mudou, antes: c });
+      setC(r.campos);
+    } catch (e) {
+      setErro((e as Error).message);
+    } finally {
+      setCopiando(false);
+    }
+  }
+
   const naoSalvo = mudouDesde(base, c);
   const podeRascunho = previa?.rascunhoLigado === true;
-  const ocupado = enviando || salvando;
+  const ocupado = enviando || salvando || copiando;
 
   function tentarFechar() {
     if (ocupado) return;
@@ -540,6 +569,7 @@ function PreviaContrato({ dono, statusContrato, jaTemAtivo, onFechar, onEnviado,
       setBase(c);
       setRascunho({ em: r.salvoEm, por: null });
       setConflitos([]);
+      setCopia(null);
       setMexeuNoRascunho(true);
       setPerguntar(null);
     } catch (e) {
@@ -691,6 +721,27 @@ function PreviaContrato({ dono, statusContrato, jaTemAtivo, onFechar, onEnviado,
           )}
           {(previa.bloqueios?.length ?? 0) > 0 && <Aviso tom="erro">{previa.bloqueios!.join(" ")}</Aviso>}
           {(previa.avisos?.length ?? 0) > 0 && <Aviso>{previa.avisos!.join(" ")}</Aviso>}
+
+          {deQuemCopiar.length > 0 && (
+            <div className="flex flex-wrap gap-2 items-center">
+              <span className="text-[13px] font-semibold" style={{ color: "var(--ink2)" }}>Copiar os dados da viagem de:</span>
+              {deQuemCopiar.map((p) => (
+                <Botao key={p.venda_pessoa_id} variante="secundario" disabled={ocupado} onClick={() => void copiarDe(p)}
+                  title="Copia destino, inclusos, datas, forma de pagamento e o resto da viagem. Não copia dados pessoais nem o valor.">
+                  {p.nome ?? "Sem nome"}
+                </Botao>
+              ))}
+              {copiando && <span className="text-[12px]" style={{ color: "var(--ink3)" }}>Copiando…</span>}
+            </div>
+          )}
+          {copia && (copia.mudou.length ? (
+            <Aviso>
+              Copiado de <b>{copia.de}</b>: {copia.mudou.map(nomeDoCampo).join(", ")}. Os dados pessoais e o valor continuam os
+              {pessoa?.nome ? ` de ${pessoa.nome.split(" ")[0]}` : " desta pessoa"}.
+              {copia.mudou.includes("forma_pagamento") ? " Confira a forma de pagamento se ela citar valores." : ""} Falta salvar ou enviar.{" "}
+              <button type="button" className="underline" disabled={ocupado} onClick={() => { setC(copia.antes); setCopia(null); }}>Desfazer a cópia</button>
+            </Aviso>
+          ) : <Aviso>Nada pra copiar de <b>{copia.de}</b>: os dados da viagem já estão iguais.</Aviso>)}
 
           <div className="flex flex-wrap gap-2 items-center">
             <span className="text-[13px] font-semibold" style={{ color: "var(--ink2)" }}>Modelo:</span>

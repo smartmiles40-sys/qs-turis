@@ -172,6 +172,18 @@ export const previaDoContrato = (dono: DonoContrato, vendaPessoaId?: string | nu
 /** Guarda o que está na tela, mesmo incompleto. Não envia nada nem mexe na etapa. */
 export const salvarRascunho = (dono: DonoContrato, campos: CamposContrato, previa: PreviaEnviada, vendaPessoaId?: string | null) =>
   api<{ ok: boolean; salvoEm: string }>("contrato-rascunho-salvar", { ...corpoDoDono(dono), campos, previa: soPrevia(previa), ...(vendaPessoaId ? { vendaPessoaId } : {}) });
+/**
+ * 15/12: os campos do contrato de OUTRA pessoa da família, pra copiar: o rascunho dela; sem rascunho,
+ * o último contrato que saiu (sem a data da venda, que é a do dia daquele envio). null = não tem.
+ */
+export async function camposDaPessoa(dono: DonoContrato, p: PessoaContrato): Promise<Partial<CamposContrato> | null> {
+  if (p.rascunho_em) {
+    const r = (await previaDoContrato(dono, p.venda_pessoa_id)).rascunho;
+    if (r) return r.campos;
+  }
+  const envio = (await enviosDoCartao(dono)).find((e) => e.venda_pessoa_id === p.venda_pessoa_id && Boolean(e.campos?.forma_pagamento));
+  return envio ? { ...envio.campos, data_venda: "" } : null;
+}
 export const descartarRascunho = (dono: DonoContrato, vendaPessoaId?: string | null) =>
   api<{ ok: boolean }>("contrato-rascunho-descartar", { ...corpoDoDono(dono), ...(vendaPessoaId ? { vendaPessoaId } : {}) });
 /** Tem algo digitado que ainda não foi salvo? */
