@@ -1,11 +1,12 @@
 // src/fin-stfv/ConciliacaoPage.tsx — Contas financeiras › Conciliação (mapa §5.3).
 import { useCallback, useEffect, useMemo, useState } from "react";
 import type { ParcelaV } from "./db";
-import { brl, dataBR, semAcento } from "./fmt";
+import { brl, dataBR, lerValor, r2, semAcento } from "./fmt";
 import { saldos } from "./api";
 import { periodoDoOfx, ultimoPeriodo,
   AUTO_ROTULO, abertosParaConciliar, arquivar, buscarAsaas, ultimaSyncAsaas, type SyncAsaas, conciliarComNovo, conciliarComParcela, conciliarComTransferencia, desfazerConciliacao, importarExtrato, janela,
   lerOfx, linhasDoBanco, pendenciasPorConta, sugerir, type LinhaBanco,
+  abertosDoTipo, conciliarComVarias, valorFinalItem,
 } from "./conciliacao";
 import { Botao, CategoriaSelect, CentroSelect, ContaSelect, Entrada, PessoaPicker, Sel, msgErro, useAviso, useCad, useIndices } from "./comp";
 import { PessoaModal } from "./CadastrosPages";
@@ -163,12 +164,9 @@ function LinhaConc({ l, abertos, onFeito, onErro }: { l: LinhaBanco; abertos: Pa
   const [pessoa, setPessoa] = useState<string | null>(null);
   const [centro, setCentro] = useState<string | null>(null);
   const [destino, setDestino] = useState<string | null>(null);
-  const [q, setQ] = useState("");
   const [ocupado, setOcupado] = useState(false);
   const saida = l.valor < 0;
-  const tipo = saida ? "pagar" : "receber";
   const rodar = async (fn: () => Promise<void>, msg: string) => { setOcupado(true); try { await fn(); onFeito(msg); } catch (e) { onErro(msgErro(e)); } finally { setOcupado(false); } };
-  const busca = abertos.filter((p) => p.tipo === tipo && (!q || semAcento(`${p.descricao} ${brl(p.saldo)} ${p.pessoa_id ? idx.pessoa[p.pessoa_id]?.nome ?? "" : ""}`).includes(semAcento(q)))).slice(0, 8);
   const d = new Date(`${l.data}T12:00:00`);
   const ladoBanco = (
     <div style={{ minWidth: 0 }}>
@@ -241,19 +239,104 @@ function LinhaConc({ l, abertos, onFeito, onErro }: { l: LinhaBanco; abertos: Pa
             <div><Botao variante="primario" disabled={ocupado || !desc.trim() || !destino || destino === l.conta_id} onClick={() => rodar(() => conciliarComTransferencia(l, destino!, desc.trim()), "Transferência criada e conciliada.")}>Conciliar</Botao></div>
           </div>
         )}
-        {aba === "buscar" && (
-          <div>
-            <Entrada placeholder="Descrição, cliente/fornecedor ou valor" value={q} onChange={(e) => setQ(e.target.value)} />
-            {busca.map((p) => (
-              <div key={p.id} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, padding: "6px 0", borderBottom: "1px solid var(--line)", fontSize: 13 }}>
-                <span><b>{p.descricao}</b> · venc. {dataBR(p.vencimento)} · em aberto R$ {brl(p.saldo)}</span>
-                <Botao disabled={ocupado} onClick={() => rodar(() => conciliarComParcela(l, p), "Conciliado.")}>Vincular</Botao>
-              </div>
-            ))}
-            {!busca.length && <p style={{ fontSize: 12.5, color: "var(--ink3)", marginTop: 6 }}>Nada em aberto perto dessa data. A busca olha 5 dias antes e depois das linhas do extrato.</p>}
-          </div>
-        )}
+        {aba === "buscar" && <BuscarVarios l={l} ocupado={ocupado} rodar={rodar} />}
       </div>
+    </div>
+  );
+}
+
+// ── 15/12 (Milena): Buscar lançamento = marcar VÁRIOS até bater com o banco (igual Conta Azul) ──────────
+type SelItem = { valor: string; juros: string; multa: string; desconto: string };
+function BuscarVarios({ l, ocupado, rodar }: { l: LinhaBanco; ocupado: boolean; rodar: (fn: () => Promise<void>, msg: string) => Promise<void> }) {
+  const idx = useIndices();
+  const saida = l.valor < 0;
+  const [todosAbertos, setTodos] = useState<ParcelaV[] | null>(null);
+  const [erro, setErro] = useState<string | null>(null);
+  const [q, setQ] = useState("");
+  const [marcados, setMarcados] = useState<Record<string, SelItem>>({});
+  useEffect(() => { let vivo = true; abertosDoTipo(saida ? "pagar" : "receber").then((x) => { if (vivo) setTodos(x); }).catch((e) => { if (vivo) { setTodos([]); setErro(msgErro(e)); } }); return () => { vivo = false; }; }, [saida]);
+  const banco = r2(Math.abs(l.valor));
+  const nomeDe = (p: ParcelaV) => (p.pessoa_id ? idx.pessoa[p.pessoa_id]?.nome ?? "" : "");
+  const doBanco = (p: ParcelaV) => !p.conta_id || p.conta_id === l.conta_id;
+  const escolhidos = (todosAbertos ?? []).filter((p) => marcados[p.id]);
+  const itens = escolhidos.map((p) => ({ parcela: p, valor: lerValor(marcados[p.id].valor), juros: lerValor(marcados[p.id].juros), multa: lerValor(marcados[p.id].multa), desconto: lerValor(marcados[p.id].desconto) }));
+  const total = r2(itens.reduce((s, i) => s + valorFinalItem(i), 0));
+  const dif = r2(banco - total);
+  const bate = itens.length > 0 && Math.abs(dif) < 0.005;
+  // Busca: descrição, cliente/fornecedor ou valor; perto da data do banco primeiro.
+  const d0 = new Date(`${l.data}T12:00:00`).getTime();
+  const lista = useMemo(() => {
+    const t = semAcento(q.trim());
+    return (todosAbertos ?? [])
+      .filter((p) => !marcados[p.id] && doBanco(p) && (!t || semAcento(`${p.descricao} ${nomeDe(p)} ${brl(p.saldo)} ${p.saldo.toFixed(2)}`).includes(t)))
+      .sort((a, b) => Math.abs(new Date(`${a.vencimento}T12:00:00`).getTime() - d0) - Math.abs(new Date(`${b.vencimento}T12:00:00`).getTime() - d0))
+      .slice(0, 12);
+  }, [todosAbertos, q, marcados]); // eslint-disable-line react-hooks/exhaustive-deps
+  function marcar(p: ParcelaV) { setMarcados((m) => ({ ...m, [p.id]: { valor: brl(p.saldo), juros: "0,00", multa: "0,00", desconto: "0,00" } })); }
+  function tirar(id: string) { setMarcados((m) => { const n = { ...m }; delete n[id]; return n; }); }
+  const mudar = (id: string, k: keyof SelItem, v: string) => setMarcados((m) => ({ ...m, [id]: { ...m[id], [k]: v } }));
+  const fmt = (id: string, k: keyof SelItem) => setMarcados((m) => ({ ...m, [id]: { ...m[id], [k]: brl(lerValor(m[id][k])) } }));
+  const cel: React.CSSProperties = { padding: "4px 6px", fontSize: 12.5, verticalAlign: "middle" };
+  const inp = (id: string, k: keyof SelItem) => (
+    <input className="rel-input" inputMode="decimal" style={{ width: 92, textAlign: "right", padding: "4px 6px", fontSize: 12.5 }} aria-label={k}
+      value={marcados[id][k]} onChange={(e) => mudar(id, k, e.target.value)} onBlur={() => fmt(id, k)} />
+  );
+  return (
+    <div>
+      <Entrada placeholder="Descrição, cliente/fornecedor ou valor" value={q} onChange={(e) => setQ(e.target.value)} />
+      {erro && <p style={{ color: "var(--err-ink)", fontSize: 12.5 }}>{erro}</p>}
+      {todosAbertos === null ? <p style={{ fontSize: 12.5, color: "var(--ink3)", marginTop: 6 }}>Carregando lançamentos em aberto…</p> : (
+        <div style={{ maxHeight: 260, overflowY: "auto", marginTop: 4 }}>
+          {lista.map((p) => (
+            <label key={p.id} style={{ display: "flex", alignItems: "center", gap: 8, padding: "6px 0", borderBottom: "1px solid var(--line)", fontSize: 13, cursor: "pointer" }}>
+              <input type="checkbox" className="stfv-chk" checked={false} onChange={() => marcar(p)} />
+              <span style={{ flex: 1, minWidth: 0 }}><b>{p.descricao}</b>{nomeDe(p) ? ` · ${nomeDe(p)}` : ""} · venc. {dataBR(p.vencimento)}</span>
+              <span style={{ whiteSpace: "nowrap" }}>em aberto <b>R$ {brl(p.saldo)}</b></span>
+            </label>
+          ))}
+          {!lista.length && <p style={{ fontSize: 12.5, color: "var(--ink3)", marginTop: 6 }}>Nenhum lançamento em aberto com esse texto ou valor.</p>}
+        </div>
+      )}
+      {escolhidos.length > 0 && (
+        <div style={{ marginTop: 10, border: "1px solid var(--line)", borderRadius: 10, overflowX: "auto" }}>
+          <table style={{ width: "100%", borderCollapse: "collapse" }}>
+            <thead><tr style={{ background: "var(--bg2, #F6F7F9)", fontSize: 11.5, color: "var(--ink3)", textAlign: "right" }}>
+              <th style={{ ...cel, textAlign: "left" }}>Selecionados</th><th style={cel}>Valor a baixar</th><th style={cel}>Juros</th><th style={cel}>Multa</th><th style={cel}>Desconto</th><th style={cel}>Valor final</th><th style={cel} />
+            </tr></thead>
+            <tbody>
+              {itens.map((i) => (
+                <tr key={i.parcela.id} style={{ borderTop: "1px solid var(--line)" }}>
+                  <td style={{ ...cel, minWidth: 180 }}>
+                    <div style={{ fontWeight: 600 }}>{i.parcela.descricao}</div>
+                    <div style={{ color: "var(--ink3)", fontSize: 11.5 }}>{nomeDe(i.parcela) ? `${nomeDe(i.parcela)} · ` : ""}venc. {dataBR(i.parcela.vencimento)} · em aberto R$ {brl(i.parcela.saldo)}{i.valor < i.parcela.saldo - 0.004 ? " · baixa parcial" : ""}</div>
+                  </td>
+                  <td style={{ ...cel, textAlign: "right" }}>{inp(i.parcela.id, "valor")}</td>
+                  <td style={{ ...cel, textAlign: "right" }}>{inp(i.parcela.id, "juros")}</td>
+                  <td style={{ ...cel, textAlign: "right" }}>{inp(i.parcela.id, "multa")}</td>
+                  <td style={{ ...cel, textAlign: "right" }}>{inp(i.parcela.id, "desconto")}</td>
+                  <td style={{ ...cel, textAlign: "right", fontWeight: 600, whiteSpace: "nowrap" }}>R$ {brl(valorFinalItem(i))}</td>
+                  <td style={cel}><button type="button" aria-label="Tirar da lista" title="Tirar da lista" onClick={() => tirar(i.parcela.id)} style={{ color: "var(--err-ink)" }}>✕</button></td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+      <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 16, marginTop: 10, fontSize: 13 }}>
+        <span>Banco: <b>R$ {brl(banco)}</b></span>
+        <span>Selecionado: <b>R$ {brl(total)}</b></span>
+        <span>Diferença: <b style={{ color: bate ? "var(--green, #15803D)" : "var(--warn-ink)" }}>R$ {brl(dif)}</b></span>
+        <span style={{ flex: 1 }} />
+        <Botao variante="primario" disabled={ocupado || !bate}
+          onClick={() => rodar(() => conciliarComVarias(l, itens), itens.length > 1 ? `Conciliado com ${itens.length} lançamentos.` : "Conciliado.")}>
+          Conciliar{itens.length > 1 ? ` ${itens.length} lançamentos` : ""}
+        </Botao>
+      </div>
+      {itens.length > 0 && !bate && (
+        <p style={{ fontSize: 12, color: "var(--ink3)", marginTop: 4 }}>
+          {dif > 0 ? `Faltam R$ ${brl(dif)}: marque mais lançamentos ou some juros/multa.` : `Passou R$ ${brl(-dif)}: diminua o valor a baixar (fica parcial) ou lance desconto.`}
+        </p>
+      )}
     </div>
   );
 }
