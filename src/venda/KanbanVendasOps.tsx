@@ -8,6 +8,8 @@
 // O cartão abre a venda (Painel da venda: Pix, link, contrato, lançar, cancelar) e tem
 // "Reenviar ao Bitrix" (funil Operações: reservada → Em Emissão; lançada → Negócio ganho).
 // Venda ligada a um cartão do closer vai pelo cartão dele (Comercial 1).
+// 16/12 (Everton): colunas editáveis — nome, cor, ordem, ocultar as automáticas, criar e excluir colunas
+// próprias (o cartão é arrastado pra elas). Fica em qs_settings "kanban_vendas_ops" (gravação: gestão).
 // -----------------------------------------------------------------------------
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Avatar, Segmented } from "@/components/ui";
@@ -15,7 +17,7 @@ import "@/kanban/kanban.css";
 import { corDoTextoSobre, tempoCurto } from "@/kanban/logica";
 import { supabase } from "@/lib/supabase";
 import { useQsAuth } from "@/contexts/QsAuthContext";
-import { Aviso, Entrada } from "@/rel/ui";
+import { Aviso, Botao, Entrada, Modal } from "@/rel/ui";
 import AbrirVenda from "./AbrirVenda";
 import { espelharVendaLigadaNoBitrix } from "./apiExtra";
 import { codigoDaVenda } from "./codigoVenda";
@@ -27,12 +29,34 @@ interface VendaOps {
   negocio_id: string | null; criado_por: string | null; vendedor_id: string | null;
   cliente: { nome: string | null; telefone: string | null } | null;
 }
-const COLUNAS: { id: Estado; nome: string; cor: string; dica: string }[] = [
-  { id: "negociacao", nome: "Em negociação", cor: "#39a8ef", dica: "Venda salva, ainda sem Pix de entrada / vaga." },
-  { id: "reservada", nome: "Vaga reservada", cor: "#ffa900", dica: "Pix de entrada lançado. No Bitrix: Operações › Em Emissão." },
-  { id: "consolidada", nome: "Venda realizada", cor: "#1eae43", dica: "Venda lançada. No Bitrix: Operações › Negócio ganho (conta no Dashboard)." },
-  { id: "cancelada", nome: "Cancelada", cor: "#ff8b8b", dica: "Canceladas nos últimos 30 dias." },
+interface Coluna { id: string; nome: string; cor: string; regra: Estado | "manual"; ativa: boolean }
+interface Config { colunas: Coluna[]; posicao: Record<string, string> }
+const PADRAO: Coluna[] = [
+  { id: "negociacao", nome: "Em negociação", cor: "#39a8ef", regra: "negociacao", ativa: true },
+  { id: "reservada", nome: "Vaga reservada", cor: "#ffa900", regra: "reservada", ativa: true },
+  { id: "consolidada", nome: "Venda realizada", cor: "#1eae43", regra: "consolidada", ativa: true },
+  { id: "cancelada", nome: "Cancelada", cor: "#ff8b8b", regra: "cancelada", ativa: true },
 ];
+const DICA: Record<string, string> = {
+  negociacao: "Venda salva, ainda sem Pix de entrada / vaga.",
+  reservada: "Pix de entrada lançado. No Bitrix: Operações › Em Emissão.",
+  consolidada: "Venda lançada. No Bitrix: Operações › Negócio ganho (conta no Dashboard).",
+  cancelada: "Canceladas nos últimos 30 dias.",
+  manual: "Coluna criada por vocês: arraste o cartão pra cá.",
+};
+const CHAVE = "kanban_vendas_ops";
+async function lerConfig(): Promise<Config> {
+  const { data } = await supabase.from("qs_settings").select("value").eq("key", CHAVE).maybeSingle();
+  const v = (data?.value ?? null) as Partial<Config> | null;
+  const colunas = Array.isArray(v?.colunas) && v!.colunas.length ? v!.colunas : PADRAO;
+  // automática que sumiu da config volta (nenhuma venda fica sem lugar)
+  for (const p of PADRAO) if (!colunas.some((c) => c.id === p.id)) colunas.push(p);
+  return { colunas, posicao: v?.posicao && typeof v.posicao === "object" ? v.posicao : {} };
+}
+async function gravarConfig(c: Config) {
+  const { error } = await supabase.from("qs_settings").upsert([{ key: CHAVE, value: c }], { onConflict: "key" });
+  if (error) throw new Error(/row-level|permission|42501/i.test(error.message) ? "Só a gestão muda as colunas do quadro." : error.message);
+}
 const reais = (v: number) => v.toLocaleString("pt-BR", { style: "currency", currency: "BRL", maximumFractionDigits: 0 });
 const nomeCurto = (n: string) => n.trim().split(/\s+/).slice(0, 2).join(" ");
 
@@ -62,6 +86,30 @@ export default function KanbanVendasOps({ versao = 0 }: { versao?: number }) {
   const [busca, setBusca] = useState("");
   const [aberta, setAberta] = useState<string | null>(null);
   const [enviando, setEnviando] = useState<string | null>(null);
+  const [cfg, setCfg] = useState<Config>({ colunas: PADRAO, posicao: {} });
+  const [editando, setEditando] = useState(false);
+  const [arrastando, setArrastando] = useState<string | null>(null);
+  const [sobre, setSobre] = useState<string | null>(null);
+  useEffect(() => { void lerConfig().then(setCfg).catch(() => undefined); }, [versao]);
+  const ativas = cfg.colunas.filter((c) => c.ativa);
+  /** Coluna do cartão: a coluna própria onde foi arrastado; senão a automática da fase da venda. */
+  const colunaDe = (v: VendaOps): string | null => {
+    const m = cfg.posicao[v.id];
+    if (m && ativas.some((c) => c.id === m && c.regra === "manual")) return m;
+    return ativas.find((c) => c.regra === (v.estado ?? "negociacao"))?.id ?? null;
+  };
+  async function soltar(vendaId: string, col: Coluna) {
+    const v = (lista ?? []).find((x) => x.id === vendaId);
+    if (!v) return;
+    const posicao = { ...cfg.posicao };
+    if (col.regra === "manual") posicao[v.id] = col.id;
+    else {
+      if (col.regra !== (v.estado ?? "negociacao")) { setAviso({ tom: "erro", t: `A fase da venda (${col.nome}) muda dentro da venda: Pix de entrada, Lançar venda ou Cancelar. Abra o cartão.` }); return; }
+      delete posicao[v.id];
+    }
+    const novo = { ...cfg, posicao };
+    try { await gravarConfig(novo); setCfg(novo); } catch (e) { setAviso({ tom: "erro", t: (e as Error).message }); }
+  }
 
   const carregar = useCallback(async () => {
     try {
@@ -96,30 +144,36 @@ export default function KanbanVendasOps({ versao = 0 }: { versao?: number }) {
         <Segmented label="De quem" value={quem} onChange={(x) => setQuem(x as typeof quem)}
           options={[{ value: "todos", label: "Todas" }, { value: "meus", label: "Minhas" }]} />
         <div className="min-w-[200px]"><Entrada value={busca} onChange={(e) => setBusca(e.target.value)} placeholder="Cliente ou código da venda" /></div>
+        <Botao variante="secundario" onClick={() => setEditando(true)}>✎ Editar colunas</Botao>
       </div>
       {aviso && <Aviso tom={aviso.tom}>{aviso.t}</Aviso>}
       {erro && <Aviso tom="erro">{erro}</Aviso>}
       {lista === null ? <p className="text-[13px]" style={{ color: "var(--ink3)" }}>Carregando vendas…</p> : (
         <div className="kb-quadro" style={{ padding: "4px 0 12px", minHeight: 360 }}>
-          {COLUNAS.map((c) => {
-            const col = visiveis.filter((v) => (v.estado ?? "negociacao") === c.id);
+          {ativas.map((c) => {
+            const col = visiveis.filter((v) => colunaDe(v) === c.id);
             const soma = col.reduce((s, v) => s + (Number(v.valor_total) || 0), 0);
             return (
-              <section key={c.id} aria-label={`Coluna ${c.nome}`} className="kb-col">
-                <div className="kb-col__cab" title={c.dica}>
+              <section key={c.id} aria-label={`Coluna ${c.nome}`} className={`kb-col${sobre === c.id ? " kb-col--alvo" : ""}`}
+                onDragOver={(e) => { if (arrastando) { e.preventDefault(); e.dataTransfer.dropEffect = "move"; } }}
+                onDragEnter={(e) => { if (arrastando) { e.preventDefault(); setSobre(c.id); } }}
+                onDrop={(e) => { e.preventDefault(); setSobre(null); setArrastando(null); void soltar(e.dataTransfer.getData("text/plain"), c); }}>
+                <div className="kb-col__cab" title={DICA[c.regra]}>
                   <div className="kb-faixa" style={{ background: c.cor, color: corDoTextoSobre(c.cor) }}>
                     <span className="kb-faixa__nome" title={c.nome}>{c.nome}</span>
                     <span className="kb-faixa__n">{col.length}</span>
                   </div>
                 </div>
-                <div className="kb-col__soma">{reais(soma)}{c.id === "cancelada" ? " · 30 dias" : ""}</div>
+                <div className="kb-col__soma">{reais(soma)}{c.regra === "cancelada" ? " · 30 dias" : ""}</div>
                 <div className="kb-col__lista">
                   {!col.length && <div className="kb-col__vazia">Nenhuma venda</div>}
                   {col.map((v) => {
                     const dono = nomes[v.vendedor_id ?? ""] || nomes[v.criado_por ?? ""] || "";
                     const noBitrix = v.estado === "reservada" || v.estado === "consolidada";
                     return (
-                      <div key={v.id} role="button" tabIndex={0} className="kb-cartao" style={{ borderLeftColor: c.cor }}
+                      <div key={v.id} role="button" tabIndex={0} draggable className={`kb-cartao${arrastando === v.id ? " kb-cartao--arrastando" : ""}`} style={{ borderLeftColor: c.cor }}
+                        onDragStart={(e) => { e.dataTransfer.setData("text/plain", v.id); e.dataTransfer.effectAllowed = "move"; setArrastando(v.id); }}
+                        onDragEnd={() => { setArrastando(null); setSobre(null); }}
                         onClick={() => setAberta(v.id)} onKeyDown={(e) => { if (e.key === "Enter") setAberta(v.id); }}
                         aria-label={`${v.cliente?.nome ?? "Venda"}. Abrir`}>
                         <span className="kb-cartao__t">{v.cliente?.nome ?? "—"}</span>
@@ -147,10 +201,56 @@ export default function KanbanVendasOps({ versao = 0 }: { versao?: number }) {
           })}
         </div>
       )}
+      {editando && <EditarColunas cfg={cfg} onFechar={() => setEditando(false)}
+        onSalvo={(c) => { setCfg(c); setEditando(false); setAviso({ tom: "ok", t: "Colunas salvas." }); }} />}
       {aberta && (
         <AbrirVenda vendaId={aberta} origem="ops" onFechar={() => { setAberta(null); void carregar(); }}
           onMudou={() => void carregar()} onSalvo={() => { setAberta(null); void carregar(); }} />
       )}
     </section>
+  );
+}
+
+function EditarColunas({ cfg, onFechar, onSalvo }: { cfg: Config; onFechar: () => void; onSalvo: (c: Config) => void }) {
+  const [cols, setCols] = useState<Coluna[]>(cfg.colunas.map((c) => ({ ...c })));
+  const [erro, setErro] = useState<string | null>(null);
+  const [salvando, setSalvando] = useState(false);
+  const mudar = (i: number, m: Partial<Coluna>) => setCols((l) => l.map((c, j) => (j === i ? { ...c, ...m } : c)));
+  const mover = (i: number, d: -1 | 1) => setCols((l) => { const n = [...l]; const j = i + d; if (j < 0 || j >= n.length) return l; [n[i], n[j]] = [n[j], n[i]]; return n; });
+  async function salvar() {
+    if (cols.some((c) => !c.nome.trim())) { setErro("Toda coluna precisa de nome."); return; }
+    setSalvando(true); setErro(null);
+    const ids = new Set(cols.map((c) => c.id));
+    const posicao = Object.fromEntries(Object.entries(cfg.posicao).filter(([, col]) => ids.has(col)));
+    const novo: Config = { colunas: cols.map((c) => ({ ...c, nome: c.nome.trim() })), posicao };
+    try { await gravarConfig(novo); onSalvo(novo); } catch (e) { setErro((e as Error).message); } finally { setSalvando(false); }
+  }
+  return (
+    <Modal aberto titulo="Editar colunas do quadro de vendas" onFechar={onFechar} largura={640}>
+      <div className="space-y-2">
+        <p className="text-[12.5px]" style={{ color: "var(--ink3)" }}>
+          As colunas automáticas seguem a fase da venda (negociação, vaga reservada, realizada, cancelada): dá pra renomear, mudar a cor e ocultar.
+          As colunas novas são de vocês: arraste o cartão pra elas. Excluir uma coluna nova devolve os cartões pra fase da venda.
+        </p>
+        {cols.map((c, i) => (
+          <div key={c.id} className="flex flex-wrap items-center gap-2 rounded-lg px-2 py-1.5" style={{ border: "1px solid var(--line)", opacity: c.ativa ? 1 : 0.55 }}>
+            <input type="color" aria-label="Cor" value={c.cor} onChange={(e) => mudar(i, { cor: e.target.value })} style={{ width: 32, height: 28, border: "none", background: "none" }} />
+            <input className="rel-input flex-1" style={{ minWidth: 160 }} value={c.nome} onChange={(e) => mudar(i, { nome: e.target.value })} aria-label="Nome da coluna" />
+            <span className="text-[11.5px]" style={{ color: "var(--ink3)" }}>{c.regra === "manual" ? "coluna própria" : "automática"}</span>
+            <button type="button" className="underline text-[12px]" onClick={() => mover(i, -1)} disabled={i === 0} aria-label="Subir">↑</button>
+            <button type="button" className="underline text-[12px]" onClick={() => mover(i, 1)} disabled={i === cols.length - 1} aria-label="Descer">↓</button>
+            {c.regra === "manual"
+              ? <button type="button" className="underline text-[12px]" style={{ color: "var(--danger)" }} onClick={() => setCols((l) => l.filter((_, j) => j !== i))}>excluir</button>
+              : <button type="button" className="underline text-[12px]" onClick={() => mudar(i, { ativa: !c.ativa })}>{c.ativa ? "ocultar" : "mostrar"}</button>}
+          </div>
+        ))}
+        <button type="button" className="kb-col__novo" onClick={() => setCols((l) => [...l, { id: `col_${crypto.randomUUID().slice(0, 8)}`, nome: "Nova coluna", cor: "#8b5cf6", regra: "manual", ativa: true }])}>+ Nova coluna</button>
+        {erro && <Aviso tom="erro">{erro}</Aviso>}
+        <div className="flex justify-end gap-2 pt-1">
+          <Botao variante="fantasma" onClick={onFechar}>Cancelar</Botao>
+          <Botao variante="primario" disabled={salvando} onClick={() => void salvar()}>{salvando ? "Salvando…" : "Salvar colunas"}</Botao>
+        </div>
+      </div>
+    </Modal>
   );
 }
