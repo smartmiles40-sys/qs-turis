@@ -17,7 +17,7 @@ import {
 } from "./vendaFinal";
 import { lerValor } from "./vendaRegras";
 import GerarPixVenda, { type ContextoPix } from "./GerarPixVenda";
-import { gerarLinkQs, type LinkQs } from "./GerarLinkVenda";
+import { gerarLinkQs, textoVencimento, type LinkQs } from "./GerarLinkVenda";
 import { marcaDoLink } from "./juntarLinks";
 import { cpfValido, salvarPessoa, soDigitos } from "@/clientes/cadastro/api";
 
@@ -42,7 +42,7 @@ function LinkDaLinha({ linha, links, onMarcar }: { linha: LinhaPagamento; links:
       <div className="mt-2 rounded-lg px-3 py-2 text-[12.5px] flex flex-wrap items-center gap-2" style={{ background: "var(--rel-soft)", color: "var(--rel-ink)" }}>
         <span aria-hidden>🔗</span>
         <b>Link {NOME_GW[ligado.gateway]} já gerado</b>
-        <span>{ligado.modo === "recorrente" ? `${brl(Number(ligado.valor))}/mês · ${ligado.parcelas} meses` : `${brl(Number(ligado.valor))} · até ${ligado.parcelas}x`} · {st}</span>
+        <span>{ligado.modo === "recorrente" ? `${brl(Number(ligado.valor))}/mês · ${ligado.parcelas} meses` : `${brl(Number(ligado.valor))} · até ${ligado.parcelas}x`} · {st}{(() => { const v = textoVencimento(ligado); return v ? ` · ${v.t}` : ""; })()}</span>
         <span className="flex-1" />
         <button type="button" className="underline" onClick={async () => { try { await navigator.clipboard.writeText(ligado.url); setCopiado(true); setTimeout(() => setCopiado(false), 2500); } catch { /* sem permissão */ } }}>{copiado ? "copiado ✓" : "copiar link"}</button>
         <a className="underline" href={ligado.url} target="_blank" rel="noreferrer">abrir</a>
@@ -54,12 +54,12 @@ function LinkDaLinha({ linha, links, onMarcar }: { linha: LinhaPagamento; links:
   const porMes = recorrente ? Math.round((total / n) * 100) / 100 : 0;
   const cpf = links.cpf.replace(/\D/g, "");
   const semCpf = cpf.length !== 11 && cpf.length !== 14;
-  const problema = semCpf ? "Preencha o CPF de quem compra (em Quem comprou) pra gerar o link — o link fica no nome e CPF do cliente." : !(total >= 5) ? "Coloque o valor da linha pra gerar o link." : n > max || n < min ? (recorrente ? "Recorrente: de 2 a 24 meses (campo Parcelas)." : "Pagar.me: até 12 parcelas.") : null;
+  const problema = semCpf ? "Preencha o CPF de quem compra (em Quem comprou) pra gerar o link — o link fica no nome e CPF do cliente." : !(total >= 5) ? "Coloque o valor da linha pra gerar o link." : !linha.data ? "Coloque a data da linha (até quando o cliente paga) pra gerar o link." : n > max || n < min ? (recorrente ? "Recorrente: de 2 a 24 meses (campo Parcelas)." : "Pagar.me: até 12 parcelas.") : null;
   async function gerar() {
     if (problema) { setErro(problema); return; }
     setGerando(true); setErro(null);
     try {
-      const k = await gerarLinkQs({ gateway: recorrente ? "asaas" : "pagarme", valor: recorrente ? porMes : total, parcelas: n, ref: links.ref, setor: links.setor, cliente: links.cliente, cpf });
+      const k = await gerarLinkQs({ gateway: recorrente ? "asaas" : "pagarme", valor: recorrente ? porMes : total, parcelas: n, ref: links.ref, setor: links.setor, cliente: links.cliente, cpf, vencimento: linha.data });
       links.onNovo(k);
       onMarcar(linha.obs.trim() ? `${linha.obs.trim()} · ${marcaDoLink(k.id)}` : marcaDoLink(k.id));
     } catch (e) { setErro((e as Error).message); }

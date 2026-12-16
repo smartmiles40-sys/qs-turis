@@ -95,6 +95,8 @@ export function problemaDaLinha(l: LinhaPagamento, n: number): string | null {
   const p = Number(l.parcelas || "1");
   if (!Number.isInteger(p) || p < 1 || p > 48) return `Pagamento ${n}: nº de parcelas de 1 a 48.`;
   if (l.forma === "pix_entrada" && p !== 1) return `Pagamento ${n}: Pix entrada é sempre 1 parcela.`;
+  // 16/12 (Everton): data obrigatória — é por ela que o Financeiro sabe se está no prazo ou em atraso.
+  if (!l.data) return `Pagamento ${n}: coloque a data ${l.forma === "credito" ? "(até quando o cliente paga o link)" : Number(l.parcelas) > 1 ? "da 1ª parcela" : "do pagamento"} — é por ela que o Financeiro vê o que está no prazo e o que está em atraso.`;
   return null;
 }
 
