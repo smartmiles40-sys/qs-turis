@@ -77,6 +77,23 @@ export default function ComprasCartaoSetor({ setor }: { setor: "operacional" | "
   const [salvando, setSalvando] = useState(false);
   const [erroForm, setErroForm] = useState<string | null>(null);
   const [filtro, setFiltro] = useState<"todas" | CompraCartao["status"]>("todas");
+  // 16/12 (Everton): cadastrar o cartão na hora de lançar (só apelido + 4 finais).
+  const [novoCartao, setNovoCartao] = useState<{ apelido: string; final: string; titular: string } | null>(null);
+  const [salvandoCartao, setSalvandoCartao] = useState(false);
+  async function cadastrarCartao() {
+    if (!novoCartao) return;
+    setErroForm(null);
+    if (novoCartao.apelido.trim().length < 2) return setErroForm("Dê um nome ao cartão (ex.: Itaú Operacional).");
+    if (!/^\d{4}$/.test(novoCartao.final)) return setErroForm("Coloque só os 4 últimos números do cartão.");
+    setSalvandoCartao(true);
+    try {
+      const r = await chamar<{ cartao: Cartao }>({ acao: "cadastrar_cartao", ...novoCartao });
+      setOpcoes((o) => (o ? { ...o, cartoes: o.cartoes.some((c) => c.id === r.cartao.id) ? o.cartoes : [...o.cartoes, r.cartao] } : o));
+      setF((x) => ({ ...x, cartao_id: r.cartao.id }));
+      setNovoCartao(null);
+    } catch (e) { setErroForm((e as Error).message); }
+    finally { setSalvandoCartao(false); }
+  }
 
   const carregar = useCallback(async () => {
     try {
@@ -101,7 +118,11 @@ export default function ComprasCartaoSetor({ setor }: { setor: "operacional" | "
     return (lista ?? []).filter((c) => c.status !== "cancelada" && c.data_compra.startsWith(m)).reduce((s, c) => s + Number(c.valor), 0);
   }, [lista]);
 
-  function abrir() { setF(vazio()); setVenda(null); setBusca(""); setAchadas([]); setErroForm(null); setAbrindo(true); }
+  function abrir() {
+    setF(vazio()); setVenda(null); setBusca(""); setAchadas([]); setErroForm(null);
+    setNovoCartao(opcoes && !opcoes.cartoes.length ? { apelido: "", final: "", titular: "" } : null);
+    setAbrindo(true);
+  }
 
   async function salvar() {
     setErroForm(null);
@@ -130,16 +151,14 @@ export default function ComprasCartaoSetor({ setor }: { setor: "operacional" | "
     try { await chamar({ acao: "cancelar", id: c.id }); await carregar(); } catch (e) { setErro((e as Error).message); }
   }
 
-  const semCartao = opcoes && !opcoes.cartoes.length;
   return (
     <div className="space-y-3">
       <div className="flex flex-wrap items-center gap-3">
-        <Botao variante="primario" onClick={abrir} disabled={!opcoes || !!semCartao}>💳 Registrar compra no cartão</Botao>
+        <Botao variante="primario" onClick={abrir} disabled={!opcoes}>💳 Registrar compra no cartão</Botao>
         <span className="text-[13px]" style={{ color: "var(--ink2)" }}>
           Comprou no cartão da empresa? Registre aqui: cartão, centro de custo e, se for de um pacote, a venda do cliente. <b>Este mês: {brl(totalMes)}</b>
         </span>
       </div>
-      {semCartao && <Aviso tom="aviso">O Financeiro ainda não cadastrou os cartões da empresa. Peça para cadastrar em Financeiro › Compras no cartão › Cartões.</Aviso>}
       {aviso && <Aviso tom="ok">{aviso}</Aviso>}
       {erro && <Aviso tom="erro">{erro}</Aviso>}
 
@@ -187,12 +206,30 @@ export default function ComprasCartaoSetor({ setor }: { setor: "operacional" | "
           <Botao variante="primario" onClick={() => void salvar()} disabled={salvando}>{salvando ? "Registrando…" : "Registrar compra"}</Botao>
         </>}>
         <div className="grid gap-3 sm:grid-cols-2">
-          <Campo rotulo="Cartão usado *">
-            <select className="rel-input" value={f.cartao_id} onChange={(e) => setF({ ...f, cartao_id: e.target.value })}>
-              <option value="">Escolha…</option>
-              {(opcoes?.cartoes ?? []).map((c) => <option key={c.id} value={c.id}>{c.apelido} · final {c.final}{c.titular ? ` · ${c.titular}` : ""}</option>)}
-            </select>
-          </Campo>
+          <div>
+            <Campo rotulo="Cartão usado *">
+              <select className="rel-input" value={f.cartao_id} onChange={(e) => setF({ ...f, cartao_id: e.target.value })}>
+                <option value="">{opcoes?.cartoes.length ? "Escolha…" : "Nenhum cartão ainda: cadastre abaixo"}</option>
+                {(opcoes?.cartoes ?? []).map((c) => <option key={c.id} value={c.id}>{c.apelido} · final {c.final}{c.titular ? ` · ${c.titular}` : ""}</option>)}
+              </select>
+            </Campo>
+            {!novoCartao && <button type="button" className="underline text-[12px] mt-1" style={{ color: "var(--rel-ink)" }}
+              onClick={() => setNovoCartao({ apelido: "", final: "", titular: "" })}>+ cadastrar outro cartão</button>}
+          </div>
+          {novoCartao && (
+            <div className="sm:col-span-2 rounded-xl p-3 space-y-2" style={{ border: "1px dashed var(--rel)", background: "var(--rel-soft)" }}>
+              <p className="text-[13px] font-semibold" style={{ color: "var(--ink)" }}>Cadastrar cartão (só o apelido e os 4 últimos números)</p>
+              <div className="grid gap-2 sm:grid-cols-3">
+                <Entrada value={novoCartao.apelido} placeholder="Apelido (ex.: Itaú Operacional)" aria-label="Apelido do cartão" onChange={(e) => setNovoCartao({ ...novoCartao, apelido: e.target.value })} />
+                <Entrada inputMode="numeric" maxLength={4} value={novoCartao.final} placeholder="4 últimos números" aria-label="4 últimos números" onChange={(e) => setNovoCartao({ ...novoCartao, final: e.target.value.replace(/\D/g, "").slice(0, 4) })} />
+                <Entrada value={novoCartao.titular} placeholder="Titular (opcional)" aria-label="Titular" onChange={(e) => setNovoCartao({ ...novoCartao, titular: e.target.value })} />
+              </div>
+              <div className="flex gap-2">
+                <Botao variante="primario" onClick={() => void cadastrarCartao()} disabled={salvandoCartao}>{salvandoCartao ? "Salvando…" : "Salvar cartão"}</Botao>
+                {!!opcoes?.cartoes.length && <Botao variante="fantasma" onClick={() => setNovoCartao(null)}>Cancelar</Botao>}
+              </div>
+            </div>
+          )}
           <Campo rotulo="Data da compra *"><Entrada type="date" value={f.data_compra} max={hojeSp()} onChange={(e) => setF({ ...f, data_compra: e.target.value })} /></Campo>
           <div className="sm:col-span-2">
             <Campo rotulo="O que foi comprado *"><Entrada value={f.descricao} placeholder="Ex.: hotel em Bangkok, 2 noites · grupo Tailândia março" onChange={(e) => setF({ ...f, descricao: e.target.value })} /></Campo>
