@@ -17,7 +17,7 @@ import {
 } from "./vendaFinal";
 import { lerValor } from "./vendaRegras";
 import GerarPixVenda, { type ContextoPix } from "./GerarPixVenda";
-import { gerarLinkQs, textoVencimento, type LinkQs } from "./GerarLinkVenda";
+import { excluirLinkQs, gerarLinkQs, textoVencimento, type LinkQs } from "./GerarLinkVenda";
 import { marcaDoLink } from "./juntarLinks";
 import { cpfValido, salvarPessoa, soDigitos } from "@/clientes/cadastro/api";
 import EscolhaPagador, { PAGADOR_PF, pagadorDosLinks, problemaPj, type Pagador } from "./Pagador";
@@ -25,7 +25,9 @@ import EscolhaPagador, { PAGADOR_PF, pagadorDosLinks, problemaPj, type Pagador }
 /** 15/12: links de cartão do Card/venda — o que já foi gerado aparece na linha; sem link, gera ali mesmo. */
 export interface LinksDaVenda { ref: string; setor: "closer" | "rel" | "ops"; cliente: string; /** 16/12: o que está comprando (vai no link). */ produto?: string; /** CPF de quem compra: obrigatório pra gerar (14/12). */ cpf: string; lista: LinkQs[]; onNovo: (l: LinkQs) => void;
   /** 15/12: ficha de quem compra — sem CPF, digita na linha e grava NELA (cadastro único). */
-  clienteId?: string | null; onCpf?: (cpf: string) => void }
+  clienteId?: string | null; onCpf?: (cpf: string) => void;
+  /** 16/12: link excluído/atualizado (o mesmo id, com o status novo). */
+  onAtualizado?: (l: LinkQs) => void }
 
 const NOME_GW = { pagarme: "Pagar.me", asaas: "Asaas" } as const;
 function LinkDaLinha({ linha, links, pagador, onMarcar }: { linha: LinhaPagamento; links: LinksDaVenda; pagador: Pagador; onMarcar: (obs: string) => void }) {
@@ -37,6 +39,22 @@ function LinkDaLinha({ linha, links, pagador, onMarcar }: { linha: LinhaPagament
   const total = lerValor(linha.valor) ?? 0;
   const n = Math.max(1, Math.floor(Number(linha.parcelas) || 1));
   const ligado = links.lista.find((k) => linha.obs.includes(marcaDoLink(k.id)) && k.status !== "cancelado" && k.status !== "expirado");
+  // 16/12 (Everton): excluir/trocar o link aqui também (Operacional), igual ao painel do Comercial e do Relacionamento.
+  async function excluir(trocar: boolean) {
+    if (!ligado) return;
+    const gw = NOME_GW[ligado.gateway];
+    const txt = trocar
+      ? `Excluir este link (${gw}) para gerar outro? O link atual para de funcionar na hora — avise o cliente para usar só o novo.`
+      : `Excluir este link (${gw})? Ele para de funcionar na hora, no ${gw} e aqui.`;
+    if (!window.confirm(txt)) return;
+    setGerando(true); setErro(null);
+    try {
+      const k = await excluirLinkQs(ligado.id);
+      links.onAtualizado?.(k);
+      onMarcar(linha.obs.replace(marcaDoLink(ligado.id), "").replace(/\s*·\s*$/, "").replace(/^\s*·\s*/, "").replace(/·\s*·/g, "·").trim());
+    } catch (e) { setErro((e as Error).message); }
+    finally { setGerando(false); }
+  }
   if (ligado) {
     const st0 = ligado.status === "pago" ? `pago${ligado.pagador_nome ? ` · ${ligado.pagador_nome}` : ""}` : "aguardando pagamento";
     return (
@@ -47,6 +65,11 @@ function LinkDaLinha({ linha, links, pagador, onMarcar }: { linha: LinhaPagament
         <span className="flex-1" />
         <button type="button" className="underline" onClick={async () => { try { await navigator.clipboard.writeText(ligado.url); setCopiado(true); setTimeout(() => setCopiado(false), 2500); } catch { /* sem permissão */ } }}>{copiado ? "copiado ✓" : "copiar link"}</button>
         <a className="underline" href={ligado.url} target="_blank" rel="noreferrer">abrir</a>
+        {ligado.status === "aberto" && <>
+          <button type="button" className="underline" disabled={gerando} onClick={() => void excluir(true)}>trocar link</button>
+          <button type="button" className="underline" style={{ color: "var(--danger)" }} disabled={gerando} onClick={() => void excluir(false)}>{gerando ? "excluindo…" : "excluir"}</button>
+        </>}
+        {erro && <p className="w-full text-[12px]" style={{ color: "var(--err-ink)" }}>{erro}</p>}
       </div>
     );
   }

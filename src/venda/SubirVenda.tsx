@@ -1229,6 +1229,7 @@ A regra é subir a venda com a maior parte já emitida. Consolidar mesmo assim? 
       return e ? `Expedição ${e.nome}` : "Expedição";
     }).join(" + "),
     onNovo: (k) => setLinksGerados((l) => [k, ...l]),
+    onAtualizado: (k) => setLinksGerados((l) => l.map((x) => (x.id === k.id ? k : x))),
     clienteId: pessoa.id ?? null, onCpf: (c) => setPessoa((p) => ({ ...p, cpf: c })),
   } : undefined;
   const titulo = `${modo === "entrada" ? "Registrar o pagamento" : modo === "consolidar" ? "Lançar venda" : "Subir venda"}${pessoa.nome ? ` — ${pessoa.nome}` : ""}`;
