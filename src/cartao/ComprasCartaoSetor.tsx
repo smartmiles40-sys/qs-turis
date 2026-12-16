@@ -252,15 +252,21 @@ export default function ComprasCartaoSetor({ setor }: { setor: "operacional" | "
               <input type="checkbox" checked={f.deVenda} onChange={(e) => { setF({ ...f, deVenda: e.target.checked }); if (!e.target.checked) setVenda(null); }} />
               É de uma venda de cliente (pacote, aéreo, hotel…)
             </label>
+            {f.deVenda && !venda && (
+              <p className="text-[12px]" style={{ color: "var(--ink2)" }}>
+                <b style={{ color: "var(--err-ink)" }}>Obrigatório:</b> ligue a compra ao Card da venda. Digite o nome do cliente e <b>clique na venda</b> que aparecer abaixo.
+              </p>
+            )}
             {f.deVenda && (venda ? (
               <div className="flex flex-wrap items-center gap-2 text-[13px]">
+                <span aria-hidden>🔗</span><b style={{ color: "var(--ink)" }}>Venda ligada:</b>
                 <Etiqueta tom="rel">{venda.nome}</Etiqueta>
                 <span style={{ color: "var(--ink2)" }}>venda de {dataBr(venda.criado_em)}{venda.valor ? ` · ${brl(venda.valor)}` : ""}</span>
                 <button type="button" className="underline text-[12px]" style={{ color: "var(--ink3)" }} onClick={() => { setVenda(null); setBusca(""); }}>trocar</button>
               </div>
             ) : (
               <div className="space-y-1.5">
-                <Entrada value={busca} placeholder="Nome do cliente (mín. 3 letras)" onChange={(e) => setBusca(e.target.value)} aria-label="Buscar venda pelo cliente" />
+                <Entrada value={busca} placeholder="Buscar a venda: digite o nome do cliente (mín. 3 letras)" onChange={(e) => setBusca(e.target.value)} aria-label="Buscar venda pelo cliente" />
                 {busca.trim().length >= 3 && !achadas.length && <p className="text-[12px]" style={{ color: "var(--ink3)" }}>Nenhuma venda achada com esse nome.</p>}
                 {achadas.map((v) => (
                   <button key={v.id} type="button" onClick={() => setVenda(v)} className="w-full text-left rounded-lg px-3 py-1.5 text-[13px]"
