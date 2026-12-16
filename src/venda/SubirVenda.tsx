@@ -1223,6 +1223,11 @@ A regra é subir a venda com a maior parte já emitida. Consolidar mesmo assim? 
   };
   const linksDaVenda: LinksDaVenda | undefined = pixRef ? {
     ref: pixRef, setor: origem, cliente: pessoa.nome.trim(), cpf: pessoa.cpf ?? "", lista: linksGerados,
+    produto: itens.map((i) => {
+      if (i.tipo !== "expedicao") return rotuloDoItem(i);
+      const e = expedicoes?.find((x) => x.id === i.dados.expedicao_id);
+      return e ? `Expedição ${e.nome}` : "Expedição";
+    }).join(" + "),
     onNovo: (k) => setLinksGerados((l) => [k, ...l]),
     clienteId: pessoa.id ?? null, onCpf: (c) => setPessoa((p) => ({ ...p, cpf: c })),
   } : undefined;

@@ -22,7 +22,7 @@ import { marcaDoLink } from "./juntarLinks";
 import { cpfValido, salvarPessoa, soDigitos } from "@/clientes/cadastro/api";
 
 /** 15/12: links de cartão do Card/venda — o que já foi gerado aparece na linha; sem link, gera ali mesmo. */
-export interface LinksDaVenda { ref: string; setor: "closer" | "rel" | "ops"; cliente: string; /** CPF de quem compra: obrigatório pra gerar (14/12). */ cpf: string; lista: LinkQs[]; onNovo: (l: LinkQs) => void;
+export interface LinksDaVenda { ref: string; setor: "closer" | "rel" | "ops"; cliente: string; /** 16/12: o que está comprando (vai no link). */ produto?: string; /** CPF de quem compra: obrigatório pra gerar (14/12). */ cpf: string; lista: LinkQs[]; onNovo: (l: LinkQs) => void;
   /** 15/12: ficha de quem compra — sem CPF, digita na linha e grava NELA (cadastro único). */
   clienteId?: string | null; onCpf?: (cpf: string) => void }
 
@@ -59,7 +59,7 @@ function LinkDaLinha({ linha, links, onMarcar }: { linha: LinhaPagamento; links:
     if (problema) { setErro(problema); return; }
     setGerando(true); setErro(null);
     try {
-      const k = await gerarLinkQs({ gateway: recorrente ? "asaas" : "pagarme", valor: recorrente ? porMes : total, parcelas: n, ref: links.ref, setor: links.setor, cliente: links.cliente, cpf, vencimento: linha.data });
+      const k = await gerarLinkQs({ gateway: recorrente ? "asaas" : "pagarme", valor: recorrente ? porMes : total, parcelas: n, ref: links.ref, setor: links.setor, cliente: links.cliente, cpf, vencimento: linha.data, descricao: links.produto || undefined });
       links.onNovo(k);
       onMarcar(linha.obs.trim() ? `${linha.obs.trim()} · ${marcaDoLink(k.id)}` : marcaDoLink(k.id));
     } catch (e) { setErro((e as Error).message); }
