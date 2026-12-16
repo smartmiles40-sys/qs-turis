@@ -189,8 +189,15 @@ export const FIN: SetorFluxo = {
           id: "fin-contas-receber", titulo: "Contas a receber e baixa", quem: "Financeiro", tela: "Financeiro › Contas a receber",
           oque: "Parcelas de cada venda consolidada por vencimento. O Financeiro dá baixa com data, valor e observação.",
           regras: ["\"Atrasado\" = vencido e não pago.", "Só o Financeiro dá ou desfaz baixa.", "Parcelas pagas aparecem no cartão do closer."],
-          proximos: [{ id: "fin-planos-divergentes" }],
+          proximos: [{ id: "fin-planos-divergentes" }, { id: "fin-pix-vencimento", quando: "parcela em Pix agendada" }],
           status: "no-ar", arquivos: ["src/fin/receber/ContasReceberPage.tsx"],
+        },
+        {
+          id: "fin-pix-vencimento", titulo: "Pix no dia do vencimento", quem: "Sistema", tela: "Card ou venda lançada › Pix no dia do vencimento",
+          oque: "O vendedor escolhe quais parcelas em Pix o QS cobra sozinho. Às 9h do dia, o QS gera o Pix e manda pelo WhatsApp do Relacionamento, com um link que tem o botão Copiar Pix. Quem não pagou recebe um lembrete no dia seguinte.",
+          regras: ["O Pix vale 48 h a partir do envio.", "Antes de mandar, confere: venda cancelada, parcela paga ou mudada, Pix do mesmo valor já recebido, cliente que pediu para não receber.", "Na dúvida não manda: pausa e avisa quem agendou, o closer e o Financeiro.", "Nunca reenvia sozinho uma mensagem que pode ter saído.", "Não baixa a parcela: a baixa continua com o Financeiro.", "Liga em Financeiro › Modelos de mensagem (só admin)."],
+          status: "desligado", obs: "Espera a função pix-qs aceitar o servidor do QS (FIN_PIX_QS_SECRET), os modelos fin_pix_vencimento e fin_pix_lembrete aprovados na Meta e o SQL 0528.",
+          arquivos: ["api/pix-agendado.js", "api/_pixAgendado.js", "src/venda/PixNoVencimento.tsx", "src/fin/modelos/PixVencimentoAdmin.tsx", "supabase/migrations/0528_pix_agendado.sql"],
         },
         {
           id: "fin-planos-divergentes", titulo: "Planos que não batem", quem: "Financeiro", tela: "Contas a receber › Planos divergentes",

@@ -47,6 +47,7 @@ import InfoDaVenda from "./InfoDaVenda";
 // 28/10 (0214): a venda do closer usa a tela única de venda (src/venda/SubirVenda.tsx).
 import SubirVenda from "@/venda/SubirVenda";
 import { usePixDoRef } from "@/venda/GerarPixVenda";
+import PixNoVencimento from "@/venda/PixNoVencimento";
 import GerarLinkVenda, { useLinksDoRef } from "@/venda/GerarLinkVenda";
 import { pagamentoLimpar, pagamentoLink } from "./contrato";
 import { ListaPropostasAnexadas } from "@/venda/PropostasAnexadas";
@@ -417,6 +418,9 @@ export default function NegocioPainel({ id, onVoltar, links }: { id: string; onV
                 onGerado={(l) => { void pagamentoLink(n.id, l.url, `Link ${l.gateway === "pagarme" ? "Pagar.me" : "Asaas"} gerado no QS`).catch(() => null).finally(() => void carregar()); }}
                 onExcluido={(l) => { if (n.pagamento_link === l.url && n.status_pagamento !== "pago") void pagamentoLimpar(n.id, "Link excluído no QS").catch(() => null).finally(() => void carregar()); }} />
             </div>} />}
+
+          {/* 15/12 (0528): as parcelas em Pix que o QS cobra sozinho no dia. Aparece depois de lançar a venda. */}
+          {vendaRegistrada && <PixNoVencimento negocioId={n.id} setor="closer" versao={`${n.etapa}:${n.consolidada_em ?? ""}`} />}
 
           {/* 30/11: o pagamento (Solicitar pagamento / link) também em negociação, quando já há itens na venda. */}
           {mostraPagamento && (
