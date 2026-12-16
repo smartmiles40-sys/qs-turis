@@ -17,6 +17,7 @@ import {
 } from "./vendaFinal";
 import { lerValor } from "./vendaRegras";
 import GerarPixVenda, { type ContextoPix } from "./GerarPixVenda";
+import AnexarComprovante, { type ComprovantesDoRef } from "./GerarComprovanteVenda";
 import { gerarLinkQs, type LinkQs } from "./GerarLinkVenda";
 import { marcaDoLink } from "./juntarLinks";
 
@@ -74,7 +75,7 @@ function LinkDaLinha({ linha, links, onMarcar }: { linha: LinhaPagamento; links:
   );
 }
 
-export default function PagamentoLinhas({ linhas, total, onLinhas, pix, links }: {
+export default function PagamentoLinhas({ linhas, total, onLinhas, pix, links, comprovantes }: {
   linhas: LinhaPagamento[];
   total: number;
   onLinhas: (l: LinhaPagamento[]) => void;
@@ -82,6 +83,8 @@ export default function PagamentoLinhas({ linhas, total, onLinhas, pix, links }:
   pix?: ContextoPix;
   /** 15/12: com isto, linha de Crédito / Crédito recorrente mostra o link já gerado ou gera ali. */
   links?: LinksDaVenda;
+  /** 16/12: com isto, a linha de Pix deixa ANEXAR COMPROVANTE (pago direto na chave) em vez de gerar o Pix. */
+  comprovantes?: ComprovantesDoRef;
 }) {
   const lista = linhas.length ? linhas : [linhaVazia()];
   const c = conferirPagamento(lista, total);
@@ -96,6 +99,8 @@ export default function PagamentoLinhas({ linhas, total, onLinhas, pix, links }:
   // Nova linha já vem com o que falta pra fechar o total (a pessoa só ajusta).
   const adicionar = () => onLinhas([...lista, { ...linhaVazia(), valor: c.diferenca > 0 ? String(c.diferenca).replace(".", ",") : "" }]);
   const escolher = (chave: string, f: FormaNova) => mudar(chave, f === "pix_entrada" ? { forma: f, parcelas: "1" } : { forma: f });
+  // 16/12: por linha de Pix, "Gerar Pix" OU "Anexar comprovante" (um ou o outro).
+  const [modoPix, setModoPix] = useState<Record<string, "pix" | "comprovante">>({});
 
   return (
     <div className="space-y-3">
@@ -143,12 +148,36 @@ export default function PagamentoLinhas({ linhas, total, onLinhas, pix, links }:
                   onChange={(e) => mudar(l.chave, { obs: e.target.value })} />
               </div>
             </div>
-            {pix && (l.forma === "pix" || l.forma === "pix_entrada") && (
-              <div className="mt-2">
-                <GerarPixVenda valor={lerValor(l.valor) ?? 0} contexto={pix} descricao={`Pagamento ${n + 1}`}
-                  onRecebido={(dia) => { if (!l.data) mudar(l.chave, { data: dia }); }} />
-              </div>
-            )}
+            {pix && (l.forma === "pix" || l.forma === "pix_entrada") && (() => {
+              const ordem = n + 1;
+              const temComp = !!comprovantes?.lista.some((c) => c.ordem === ordem && c.status !== "recusado");
+              const modo = modoPix[l.chave] ?? (temComp ? "comprovante" : "pix");
+              const podeComprovante = !!comprovantes && !!pix.ref;
+              return (
+                <div className="mt-2 space-y-2">
+                  {podeComprovante && (
+                    <div role="radiogroup" aria-label={`Como foi o pagamento ${ordem}`} className="flex flex-wrap gap-1.5">
+                      {([["pix", "Gerar Pix"], ["comprovante", "Já pagou — anexar comprovante"]] as const).map(([m, rotulo]) => {
+                        const on = modo === m;
+                        return (
+                          <button key={m} type="button" role="radio" aria-checked={on} onClick={() => setModoPix((s) => ({ ...s, [l.chave]: m }))}
+                            className="rounded-lg px-2.5 py-1.5 text-[12.5px] font-semibold transition-colors"
+                            style={{ border: `2px solid ${on ? "var(--rel)" : "var(--line)"}`, background: on ? "var(--rel-soft)" : "var(--card)", color: "var(--ink)" }}>
+                            {on && <span aria-hidden>✓ </span>}{rotulo}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+                  {podeComprovante && modo === "comprovante" ? (
+                    <AnexarComprovante valor={lerValor(l.valor) ?? 0} ordem={ordem} contexto={{ ref: pix.ref, cliente: pix.cliente }} comps={comprovantes!} />
+                  ) : (
+                    <GerarPixVenda valor={lerValor(l.valor) ?? 0} contexto={pix} descricao={`Pagamento ${ordem}`}
+                      onRecebido={(dia) => { if (!l.data) mudar(l.chave, { data: dia }); }} />
+                  )}
+                </div>
+              );
+            })()}
             {links && (l.forma === "credito" || l.forma === "credito_recorrente") && (
               <LinkDaLinha linha={l} links={links} onMarcar={(obs) => mudar(l.chave, { obs })} />
             )}

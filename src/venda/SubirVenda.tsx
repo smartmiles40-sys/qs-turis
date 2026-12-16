@@ -90,6 +90,7 @@ import { avisosDoAereo, dadosParaBanco, lerTrechos, precisaDeTrechos, problemasD
 import ExtratoAnalise from "./ExtratoAnalise";
 import PagamentoLinhas from "./PagamentoLinhas";
 import GerarPixVenda, { juntarPixNasLinhas, pixDoRef, type ContextoPix } from "./GerarPixVenda";
+import { useComprovantesDoRef } from "./GerarComprovanteVenda";
 import { supabase } from "@/lib/supabase";
 import { linksDoRef, type LinkQs } from "./GerarLinkVenda";
 import { juntarLinksNasLinhas } from "./juntarLinks";
@@ -234,6 +235,8 @@ export default function SubirVenda({ origem, aberto, onFechar, onSalvo, negocio,
   const negocioBitrix = ehCloser ? negocio!.id : cartaoLigado?.id ?? null;
   /** 13/12: a que os Pix gerados no QS ficam ligados (Card do closer; venda/ficha/viagem no Rel/Ops). */
   const pixRef = ehCloser ? negocio!.id : vendaIdProp ?? cliente?.id ?? viagemId ?? vendaId ?? null;
+  // 16/12: comprovantes de Pix pago direto na chave (anexados nas linhas de Pix), presos a este ref.
+  const comprovantesDaVenda = useComprovantesDoRef(pixRef);
   // 13/12 (Everton: "o mais automático possível"): os Pix que já caíram entram sozinhos nas linhas de
   // pagamento (valor + data + identificação), uma vez ao abrir. Ninguém digita de novo.
   const pixPuxados = useRef(false);
@@ -1589,7 +1592,7 @@ A regra é subir a venda com a maior parte já emitida. Consolidar mesmo assim? 
                   <b>No contrato está:</b> {doContrato.forma_pagamento}
                 </p>
               )}
-              <PagamentoLinhas linhas={linhas} total={total} onLinhas={setLinhas} pix={contextoPix} links={linksDaVenda} />
+              <PagamentoLinhas linhas={linhas} total={total} onLinhas={setLinhas} pix={contextoPix} links={linksDaVenda} comprovantes={comprovantesDaVenda} />
               <Campo rotulo="Observação para o Financeiro" dica="Ex.: boleto todo dia 10, parte no cartão da mãe, Pix do sinal já caiu.">
                 <textarea className="rel-input" rows={2} value={obsFin} onChange={(e) => setObsFin(e.target.value)} />
               </Campo>
