@@ -113,6 +113,8 @@ export default function OpsApp() {
     { id: "dia-a-dia", rotulo: "", icone: ICONES_AREA.aviao, itens: [
       { id: "pacotes", rotulo: "Pacotes", icone: Icon.mapa },
       { id: "vendas-novas", rotulo: "Vendas novas", badge: somaVendas || undefined, icone: Icon.dinheiro },
+      // 16/12 (Everton): o Kanban das vendas do Operacional no topo do menu (antes só em Mais).
+      { id: "subir-venda", rotulo: "Kanban de vendas", icone: Icon.mais },
       { id: "solicitacoes", rotulo: "Solicitações", ...bolinhaDaCentral(central) },
       { id: "fichas", rotulo: "Clientes" },
       // 16/11 (Bruno, limpeza): "Arrumar cadastros" e "Prioridades" saíram do menu; #ops/arrumar e #ops/prioridades seguem abrindo.
@@ -125,7 +127,6 @@ export default function OpsApp() {
       { id: "cartao", rotulo: "Compras no cartão", icone: Icon.carteira },
     ] },
     { id: "mais", rotulo: "Mais", icone: ICONES_AREA.pedidos, itens: [
-      { id: "subir-venda", rotulo: "Vendas (subir e acompanhar)", icone: Icon.mais },
       { id: "propostas", rotulo: "Propostas", badge: aprovacoes || undefined, selo: SELO_PROPOSTAS },
       { id: "cancelamentos", rotulo: "Cancelamentos", icone: Icon.alerta },
     ] },

@@ -32,7 +32,7 @@ export default function SubirVendaOps() {
     <div className="max-w-7xl mx-auto space-y-4">
       <div className="flex flex-wrap items-end gap-3">
         <div className="flex-1 min-w-[240px]">
-          <h1 className="text-xl font-bold" style={{ color: "var(--ink)" }}>Subir venda</h1>
+          <h1 className="text-xl font-bold" style={{ color: "var(--ink)" }}>Kanban de vendas</h1>
           <p className="text-[13px]" style={{ color: "var(--ink3)" }}>
             Expedição, aéreo, seguro, hospedagem… numa tela só. O Relacionamento e o Financeiro já veem.
           </p>
