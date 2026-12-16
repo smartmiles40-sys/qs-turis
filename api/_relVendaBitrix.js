@@ -9,15 +9,26 @@
 // Idempotente: o negócio leva ORIGINATOR_ID='qs' + ORIGIN_ID=<id da venda>; procura antes
 // de criar. Se o cliente já tem negócio ABERTO no Comercial 2 (mesmo contato), usa esse.
 // Nunca volta etapa (Venda Realizada não desce pra Emissão).
+// 16/12 (Everton: "todas com o mesmo caminho e no Dashboard oficial"): venda do OPERACIONAL sem cartão vai do
+// mesmo jeito pro funil "Operações" (CATEGORY_ID 41), que o Dashboard já conta:
+//   reservada → C41:UC_KGKHUJ "Em Emissão" · consolidada → C41:WON "Negócio ganho".
+// (Venda do Comercial segue pelo cartão do closer no Comercial 1.)
 // -----------------------------------------------------------------------------
 
 export const REL_CATEGORIA = 3;
 export const ETAPA_REL = { reservada: 'C3:PREPAYMENT_INVOICE', consolidada: 'C3:WON' };
-const ORDEM = { 'C3:PREPAYMENT_INVOICE': 1, 'C3:WON': 2 };
+export const OPS_CATEGORIA = 41;
+export const ETAPA_OPS = { reservada: 'C41:UC_KGKHUJ', consolidada: 'C41:WON' };
+/** Funil de cada setor (venda sem cartão do closer). */
+export const FUNIL_DO_SETOR = {
+  rel: { categoria: REL_CATEGORIA, etapas: ETAPA_REL, nome: 'Relacionamento' },
+  ops: { categoria: OPS_CATEGORIA, etapas: ETAPA_OPS, nome: 'Operacional' },
+};
+const ORDEM = { 'C3:PREPAYMENT_INVOICE': 1, 'C3:WON': 2, 'C41:UC_KGKHUJ': 1, 'C41:WON': 2 };
 
 /** Pra onde o negócio vai (null = não mexe). Puro, testável. */
-export function etapaAlvo(estadoVenda, etapaAtual) {
-  const alvo = ETAPA_REL[estadoVenda] || null;
+export function etapaAlvo(estadoVenda, etapaAtual, origem = 'rel') {
+  const alvo = (FUNIL_DO_SETOR[origem] || FUNIL_DO_SETOR.rel).etapas[estadoVenda] || null;
   if (!alvo) return null;
   if (etapaAtual && (ORDEM[etapaAtual] || 0) >= ORDEM[alvo]) return null;
   return alvo;
@@ -33,7 +44,9 @@ export async function espelharVendaRel(vendaId, deps) {
   const { rest, bx, usuariosDoBitrix } = deps;
   const v = primeiro(await rest(`qs_vendas?select=id,origem,estado,valor_total,cliente_id,negocio_id,vendedor_id,rel_responsavel_id,criado_por&id=eq.${vendaId}&limit=1`));
   if (!v) return { ok: false, mensagem: 'Venda não encontrada.' };
-  if (v.negocio_id || v.origem !== 'rel') return { ok: true, mensagem: 'Não é venda do Rel sem cartão.' };
+  const funil = FUNIL_DO_SETOR[v.origem];
+  if (v.negocio_id || !funil) return { ok: true, mensagem: 'Não é venda do Rel/Operacional sem cartão.' };
+  const CAT = funil.categoria, ETAPAS = funil.etapas, setor = funil.nome;
 
   const cli = v.cliente_id ? primeiro(await rest(`rel_clientes?select=nome,bitrix_contato_id&id=eq.${v.cliente_id}&limit=1`)) : null;
   const contato = cli?.bitrix_contato_id ? String(cli.bitrix_contato_id) : null;
@@ -41,18 +54,18 @@ export async function espelharVendaRel(vendaId, deps) {
   let deal = primeiro(await bx('crm.deal.list', { filter: { ORIGINATOR_ID: 'qs', ORIGIN_ID: v.id }, select: ['ID', 'STAGE_ID', 'CATEGORY_ID'] }));
   if (!deal && contato) {
     deal = primeiro(await bx('crm.deal.list', {
-      filter: { CATEGORY_ID: REL_CATEGORIA, CONTACT_ID: contato, CLOSED: 'N' },
+      filter: { CATEGORY_ID: CAT, CONTACT_ID: contato, CLOSED: 'N' },
       order: { DATE_MODIFY: 'DESC' }, select: ['ID', 'STAGE_ID', 'CATEGORY_ID'],
     }));
   }
 
   if (v.estado === 'cancelada') {
-    if (deal) await bx('crm.timeline.comment.add', { fields: { ENTITY_ID: Number(deal.ID), ENTITY_TYPE: 'deal', COMMENT: 'Venda CANCELADA no QS (Relacionamento). Conferir e mover a etapa aqui se for o caso.' } }).catch(() => null);
+    if (deal) await bx('crm.timeline.comment.add', { fields: { ENTITY_ID: Number(deal.ID), ENTITY_TYPE: 'deal', COMMENT: `Venda CANCELADA no QS (${setor}). Conferir e mover a etapa aqui se for o caso.` } }).catch(() => null);
     return { ok: true, dealId: deal?.ID ?? null, mensagem: deal ? 'Cancelamento anotado no Bitrix.' : 'Sem negócio no Bitrix.' };
   }
 
-  const alvo = etapaAlvo(v.estado, deal && String(deal.CATEGORY_ID) === String(REL_CATEGORIA) ? deal.STAGE_ID : null);
-  if (!ETAPA_REL[v.estado]) return { ok: true, mensagem: 'Venda em negociação: o Bitrix ainda não muda.' };
+  const alvo = etapaAlvo(v.estado, deal && String(deal.CATEGORY_ID) === String(CAT) ? deal.STAGE_ID : null, v.origem);
+  if (!ETAPAS[v.estado]) return { ok: true, mensagem: 'Venda em negociação: o Bitrix ainda não muda.' };
 
   // Responsável: quem vendeu → quem cuida no Rel → quem subiu (por e-mail).
   let resp = null;
@@ -64,7 +77,7 @@ export async function espelharVendaRel(vendaId, deps) {
 
   const comum = { OPPORTUNITY: Number(v.valor_total) || 0, CURRENCY_ID: 'BRL', ORIGINATOR_ID: 'qs', ORIGIN_ID: v.id };
   if (deal) {
-    const mesmoFunil = String(deal.CATEGORY_ID) === String(REL_CATEGORIA);
+    const mesmoFunil = String(deal.CATEGORY_ID) === String(CAT);
     const fields = { ...comum, ...(alvo ? { STAGE_ID: alvo } : {}) };
     if (!mesmoFunil) delete fields.STAGE_ID; // negócio de outro funil achado pelo ORIGIN_ID: só atualiza valor
     await bx('crm.deal.update', { id: deal.ID, fields });
@@ -72,12 +85,12 @@ export async function espelharVendaRel(vendaId, deps) {
   }
   const fields = {
     ...comum,
-    TITLE: `Venda Relacionamento · ${cli?.nome || 'Cliente'}`.slice(0, 250),
-    CATEGORY_ID: REL_CATEGORIA, STAGE_ID: ETAPA_REL[v.estado],
+    TITLE: `Venda ${setor} · ${cli?.nome || 'Cliente'}`.slice(0, 250),
+    CATEGORY_ID: CAT, STAGE_ID: ETAPAS[v.estado],
     ...(contato ? { CONTACT_ID: contato } : {}),
     ...(resp ? { ASSIGNED_BY_ID: resp } : {}),
-    COMMENTS: 'Criado pelo QS: venda subida pelo Relacionamento.',
+    COMMENTS: `Criado pelo QS: venda subida pelo ${setor}.`,
   };
   const id = await bx('crm.deal.add', { fields });
-  return { ok: true, dealId: id, etapa: ETAPA_REL[v.estado], criado: true };
+  return { ok: true, dealId: id, etapa: ETAPAS[v.estado], criado: true };
 }

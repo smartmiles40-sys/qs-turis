@@ -942,7 +942,8 @@ export default function SubirVenda({ origem, aberto, onFechar, onSalvo, negocio,
   async function espelharLigado(id: string): Promise<string> {
     if (ehCloser) return "";
     // 14/12: venda do Rel SEM cartão também vai pro Bitrix (funil Comercial 2 — api/_relVendaBitrix.js).
-    const relSemCartao = !cartaoLigado && origem === "rel";
+    // 16/12 (Everton): a do Operacional sem cartão também, no funil Operações (senão não entra no Dashboard).
+    const relSemCartao = !cartaoLigado && (origem === "rel" || origem === "ops");
     if (!cartaoLigado && !relSemCartao) return "";
     const b = await espelharVendaLigadaNoBitrix(id).catch(() => null);
     if (relSemCartao) return b?.ok ? "" : ` Bitrix não atualizou agora${b?.mensagem ? ` (${b.mensagem})` : ""}; use "Reenviar ao Bitrix" na venda.`;

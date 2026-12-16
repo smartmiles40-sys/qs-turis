@@ -200,9 +200,9 @@ export default function PainelDaVenda({ vendaId: vendaInicial, origem, onFechar,
               </span>
             </div>
             {/* 14/12: venda do Rel sem cartão vai pro Bitrix no funil Comercial 2 (Emissão / Venda Realizada). */}
-            {!v.negocio_id && v.origem === "rel" && (v.estado === "reservada" || v.estado === "consolidada") && (
+            {!v.negocio_id && (v.origem === "rel" || v.origem === "ops") && (v.estado === "reservada" || v.estado === "consolidada") && (
               <p className="text-[12px] flex flex-wrap items-center gap-2" style={{ color: "var(--ink3)" }}>
-                No Bitrix: funil Comercial 2 - Relacionamento, etapa {v.estado === "consolidada" ? "Venda Realizada" : "Emissão"}.
+                No Bitrix: {v.origem === "ops" ? <>funil Operações, etapa {v.estado === "consolidada" ? "Negócio ganho" : "Em Emissão"}</> : <>funil Comercial 2 - Relacionamento, etapa {v.estado === "consolidada" ? "Venda Realizada" : "Emissão"}</>}.
                 <button type="button" className="underline" disabled={ocupado} onClick={async () => {
                   setOcupado(true);
                   const b = await espelharVendaLigadaNoBitrix(v.id).catch(() => null);
