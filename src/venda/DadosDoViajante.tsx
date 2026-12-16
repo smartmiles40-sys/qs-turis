@@ -11,11 +11,9 @@ import { menorDeIdade, type Viajante } from "./vendaRegras";
 import CampoVinculo from "./CampoVinculo";
 
 /** O que falta de quem viaja junto (o comprador tem a ficha dele no passo 1). */
-export function faltaDoViajante(v: Viajante, internacional = false): string[] {
+export function faltaDoViajante(v: Viajante): string[] {
   if (v.comprador) return [];
-  return [!v.vinculo && "vínculo", !v.cpf.trim() && "CPF", !v.nascimento && "nascimento", !v.email.trim() && "e-mail",
-    internacional && !(v.passaporte ?? "").trim() && "passaporte", internacional && !v.passaporte_validade && "validade do passaporte",
-  ].filter((x): x is string => !!x);
+  return [!v.vinculo && "vínculo", !v.cpf.trim() && "CPF", !v.nascimento && "nascimento", !v.email.trim() && "e-mail",].filter((x): x is string => !!x);
 }
 
 const VERMELHO = { borderColor: "var(--err-ink)" } as const;
@@ -23,7 +21,7 @@ const VERMELHO = { borderColor: "var(--err-ink)" } as const;
 export default function DadosDoViajante({ v, viajantes, nomeComprador, dataViagem, onMudar, semVinculo = false, internacional = false }: {
   /** O vínculo já aparece fora (passo 1 do Subir venda): não repete aqui dentro. */
   semVinculo?: boolean;
-  /** 30/11: viagem internacional → passaporte + validade contam como falta. */
+  /** 30/11: viagem internacional → avisa que o passaporte é com o Relacionamento (não trava, 0530). */
   internacional?: boolean;
   v: Viajante;
   /** Todos da venda (pra escolher quem assina pelo menor). */
@@ -35,7 +33,7 @@ export default function DadosDoViajante({ v, viajantes, nomeComprador, dataViage
 }) {
   if (v.comprador) return null;
   const menor = menorDeIdade(v.nascimento, dataViagem);
-  const falta = faltaDoViajante(v, internacional);
+  const falta = faltaDoViajante(v);
   const marca = (f: string) => (falta.includes(f) ? VERMELHO : undefined);
   const adultos = viajantes.filter((x) => x.chave !== v.chave && !x.comprador && menorDeIdade(x.nascimento, dataViagem) !== true && x.nome.trim());
   return (
@@ -58,11 +56,11 @@ export default function DadosDoViajante({ v, viajantes, nomeComprador, dataViage
           <Entrada type="date" value={v.nascimento} onChange={(e) => onMudar({ nascimento: e.target.value })} style={marca("nascimento")} />
         </Campo>
         <Campo rotulo="E-mail"><Entrada type="email" value={v.email} onChange={(e) => onMudar({ email: e.target.value })} style={marca("e-mail")} /></Campo>
-        <Campo rotulo={`Passaporte${internacional ? " *" : ""}`} dica={internacional ? "Viagem internacional: obrigatório pra fechar a venda." : "Só pra viagem internacional."}>
-          <Entrada value={v.passaporte ?? ""} autoComplete="off" onChange={(e) => onMudar({ passaporte: e.target.value })} style={marca("passaporte")} />
+        <Campo rotulo="Passaporte (opcional)" dica={internacional ? "O Relacionamento pede depois da venda. Preencha só se já tiver." : "Só pra viagem internacional."}>
+          <Entrada value={v.passaporte ?? ""} autoComplete="off" onChange={(e) => onMudar({ passaporte: e.target.value })} />
         </Campo>
-        <Campo rotulo={`Validade do passaporte${internacional ? " *" : ""}`}>
-          <Entrada type="date" value={v.passaporte_validade ?? ""} onChange={(e) => onMudar({ passaporte_validade: e.target.value })} style={marca("validade do passaporte")} />
+        <Campo rotulo="Validade do passaporte (opcional)">
+          <Entrada type="date" value={v.passaporte_validade ?? ""} onChange={(e) => onMudar({ passaporte_validade: e.target.value })} />
         </Campo>
         {menor && (
           <div className="sm:col-span-2">

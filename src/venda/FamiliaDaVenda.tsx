@@ -9,7 +9,7 @@
 //     telefone (o titular também com endereço, que vai pro contrato). O que falta
 //     fica em vermelho. Salvar grava na ficha única → vale pro contrato, pro
 //     Operacional, pro Financeiro e pro Relacionamento (ninguém copia dado).
-//   → Viagem internacional (0362): passaporte e validade contam como falta.
+//   → Viagem internacional: o passaporte é com o Relacionamento (0530), não conta como falta.
 //   → Entrar/sair alguém e o vínculo: "Adicionar ou tirar pessoas" (EditarQuemVai →
 //     venda_familia_salvar → card filho no Bitrix).
 // Sem venda ainda: o titular aparece pela ficha do lead (CadastroDoLead).
@@ -105,7 +105,7 @@ export default function FamiliaDaVenda({ negocioId, leadId, versao = 0, nomeTitu
     <section className="rel-card p-4">
       {cabecalho(<>
         {pessoas.length > 1 && <Etiqueta>{r.texto}</Etiqueta>}
-        {internacional && <Etiqueta tom="aviso">Viagem internacional: passaporte obrigatório</Etiqueta>}
+        {internacional && <Etiqueta>Viagem internacional: o Relacionamento pede o passaporte</Etiqueta>}
         {r.menores > 0 && <Etiqueta tom="aviso">{r.menores} menor{r.menores > 1 ? "es" : ""}</Etiqueta>}
         {r.incompletas > 0
           ? <Etiqueta tom="erro">{r.incompletas} com dado faltando</Etiqueta>
@@ -114,7 +114,7 @@ export default function FamiliaDaVenda({ negocioId, leadId, versao = 0, nomeTitu
       {explica}
       <ul className="space-y-3">
         {pessoas.map((p) => (
-          <PessoaAberta key={p.id} p={p} internacional={internacional} dataViagem={f.data_ref}
+          <PessoaAberta key={p.id} p={p} dataViagem={f.data_ref}
             valor={p.comprador ? titular ?? f.valor_total : p.valor}
             onSalvou={() => { setRel((n) => n + 1); onDadosMudaram?.(); }} />
         ))}
@@ -144,10 +144,10 @@ export default function FamiliaDaVenda({ negocioId, leadId, versao = 0, nomeTitu
 }
 
 /** Uma pessoa da venda, aberta: quem é (vínculo, menor, valor, Bitrix, contrato) + a ficha dela editável. */
-function PessoaAberta({ p, internacional, dataViagem, valor, onSalvou }: {
-  p: PessoaFamilia; internacional: boolean; dataViagem: string | null; valor: number | null; onSalvou: () => void;
+function PessoaAberta({ p, dataViagem, valor, onSalvou }: {
+  p: PessoaFamilia; dataViagem: string | null; valor: number | null; onSalvou: () => void;
 }) {
-  const faltas = faltasDaPessoa(p, internacional);
+  const faltas = faltasDaPessoa(p);
   const b = situacaoBitrix(p);
   return (
     <li className="rounded-xl p-3" style={{ border: `1px solid ${faltas.length ? "var(--err-ink)" : p.menor ? "var(--aviso, #d97706)" : "var(--line)"}` }}>

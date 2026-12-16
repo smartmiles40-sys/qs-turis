@@ -33,23 +33,6 @@ test("internacional: expedição fora do Brasil ou aéreo com aeroporto de fora"
   assert.equal(F.vendaInternacional({ destinosExpedicao: [null, ""], aeroportos: ["", "XYZ"] }), false, "aeroporto desconhecido não decide");
 });
 
-test("passaporte das pessoas da tela: falta, validade e vencido (só em internacional)", () => {
-  const ps = [
-    { nome: "Ana", passaporte: "", passaporte_validade: "" },
-    { nome: "Bia", passaporte: "FX123456", passaporte_validade: "" },
-    { nome: "Caio", passaporte: "FX999999", passaporte_validade: "2020-01-01" },
-    { nome: "Duda", passaporte: "FX111111", passaporte_validade: "2031-01-01" },
-  ];
-  assert.deepEqual(F.faltasDePassaporteNaTela(ps, false), []);
-  const f = F.faltasDePassaporteNaTela(ps, true, "2026-11-30");
-  assert.equal(f.length, 3);
-  assert.match(f[0], /Ana: falta o passaporte/);
-  assert.match(f[1], /Bia: falta a validade/);
-  assert.match(f[2], /Caio: passaporte vencido/);
-  // todas levam ao passo 1 (onde agora tem o campo)
-  for (const x of f) assert.equal(F.passoDaFalta(x), F.PASSO.quem);
-});
-
 test("tipo da venda (0424): expedição > pacote > aéreo + hotel/passeio = pacote > o mais caro", () => {
   assert.equal(F.tipoDaVenda([{ tipo: "aereo", valor: 8000 }, { tipo: "expedicao", valor: 100 }]), "expedicao");
   assert.equal(F.tipoDaVenda([{ tipo: "aereo", valor: 8000 }, { tipo: "pacote", valor: 1 }]), "pacote");
