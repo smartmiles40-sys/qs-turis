@@ -116,7 +116,8 @@ test("12/11: a tela confere o mesmo que o banco (CPF, nascimento, contato, data 
   assert.ok(f.includes("TESTE CLAUDE: falta a data de nascimento."));
   assert.ok(f.includes("teste 1: falta a data de nascimento."));
   assert.ok(!f.some((x) => /teste 1: falta o CPF/.test(x)));
-  assert.ok(f.includes("Pagamento 1: falta a data.") && f.includes("Pagamento 2: falta a data."));
+  // 16/12: a data virou obrigatória na própria linha (diz que data: do pagamento / até quando paga o link).
+  assert.ok(f.some((x) => /^Pagamento 1: coloque a data do pagamento/.test(x)) && f.some((x) => /^Pagamento 2: coloque a data \(até quando o cliente paga o link\)/.test(x)), f.join(" | "));
   assert.ok(!f.some((x) => /telefone ou e-mail/.test(x)), "tem telefone");
   assert.equal(F.passoDaFalta("teste 1: falta a data de nascimento."), F.PASSO.quem);
   assert.equal(F.passoDaFalta("Pagamento 2: falta a data."), F.PASSO.pagamento);

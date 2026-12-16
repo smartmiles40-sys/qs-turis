@@ -21,6 +21,16 @@ export interface LinkQs {
   status: "aberto" | "pago" | "cancelado" | "expirado"; pago_em: string | null; pago_valor: number | null; pagador_nome: string | null;
   cliente_nome: string | null; descricao: string | null; qs_ref: string; criado_em: string;
   recorrencia_fim?: string | null; recorrencia_erro?: string | null;
+  /** 16/12: até quando o cliente paga (combinado). Depois disso, sem pagamento = em atraso. */
+  vencimento?: string | null;
+}
+const hojeSp = () => new Date().toLocaleDateString("en-CA", { timeZone: "America/Sao_Paulo" });
+const diaBr = (d: string) => d.slice(0, 10).split("-").reverse().join("/");
+/** "vence 20/01/2027" ou "venceu 20/01 · em atraso" (só link aberto). */
+export function textoVencimento(l: Pick<LinkQs, "vencimento" | "status">): { t: string; atraso: boolean } | null {
+  if (!l.vencimento) return null;
+  const atraso = l.status === "aberto" && l.vencimento.slice(0, 10) < hojeSp();
+  return { t: atraso ? `venceu ${diaBr(l.vencimento)} · em atraso` : `paga até ${diaBr(l.vencimento)}`, atraso };
 }
 
 async function chamar(corpo: Record<string, unknown>): Promise<{ link?: LinkQs; links?: LinkQs[]; erro?: string }> {
@@ -38,7 +48,7 @@ async function chamar(corpo: Record<string, unknown>): Promise<{ link?: LinkQs; 
 }
 
 /** 15/12: gerar direto (linha de pagamento do Lançar venda). */
-export async function gerarLinkQs(p: { gateway: "pagarme" | "asaas"; valor: number; parcelas: number; ref: string; setor: string; cliente: string; cpf: string; descricao?: string }) {
+export async function gerarLinkQs(p: { gateway: "pagarme" | "asaas"; valor: number; parcelas: number; ref: string; setor: string; cliente: string; cpf: string; descricao?: string; vencimento: string }) {
   const r = await chamar({ acao: "gerar", modo: p.gateway === "asaas" ? "recorrente" : "parcelado", ...p });
   if (r.erro || !r.link) throw new Error(r.erro ?? "Não gerou o link.");
   return r.link;
@@ -146,6 +156,7 @@ export default function GerarLinkVenda({ refCard, setor, cliente, descricao, val
   const [gw, setGw] = useState<"pagarme" | "asaas">("pagarme");
   const [valor, setValor] = useState(valorSugerido ? valorSugerido.toFixed(2).replace(".", ",") : "");
   const [parcelas, setParcelas] = useState("12");
+  const [vencimento, setVencimento] = useState("");
   const [gerando, setGerando] = useState(false);
   const [erro, setErro] = useState<string | null>(null);
   const [copiado, setCopiado] = useState<string | null>(null);
@@ -169,10 +180,13 @@ export default function GerarLinkVenda({ refCard, setor, cliente, descricao, val
     const c = soDig(cpf);
     if (!cpfOk(c)) { setErro("Digite o CPF de quem compra (o titular). O link sai no nome e CPF dele."); return; }
     if (!(vNum >= 5)) { setErro("Informe o valor (mínimo R$ 5,00)."); return; }
+    // 16/12 (Everton): data obrigatória — é por ela que o Financeiro separa "no prazo" de "em atraso".
+    if (!vencimento) { setErro("Coloque até quando o cliente vai pagar o link (a data combinada)."); return; }
+    if (vencimento < hojeSp()) { setErro("A data de pagamento já passou. Coloque hoje ou uma data futura."); return; }
     setGerando(true);
     try { if (!(await cpfNoCadastro(c))) { setGerando(false); return; } }
     catch (e) { setGerando(false); setErro(`Não salvei o CPF no cadastro: ${(e as Error).message}`); return; }
-    const r = await chamar({ acao: "gerar", gateway: gw, modo: recorrente ? "recorrente" : "parcelado", valor: vNum, parcelas: nParc, ref: refCard, setor, cliente, cpf: c, descricao });
+    const r = await chamar({ acao: "gerar", gateway: gw, modo: recorrente ? "recorrente" : "parcelado", valor: vNum, parcelas: nParc, ref: refCard, setor, cliente, cpf: c, descricao, vencimento });
     setGerando(false);
     if (r.erro || !r.link) { setErro(r.erro ?? "Não gerou o link."); return; }
     links.setLista((l) => [r.link!, ...l]);
@@ -227,6 +241,9 @@ export default function GerarLinkVenda({ refCard, setor, cliente, descricao, val
             {Array.from({ length: max - min + 1 }, (_, i) => i + min).map((n) => <option key={n} value={String(n)}>{n}x</option>)}
           </select>
         </label>
+        <label className="text-[12px] flex flex-col gap-1" style={{ color: "var(--ink3)" }}>Cliente paga até *
+          <input type="date" className="rel-input" style={{ maxWidth: 160 }} min={hojeSp()} value={vencimento} onChange={(e) => setVencimento(e.target.value)} />
+        </label>
         <Botao variante="primario" disabled={gerando} onClick={() => void gerar()}>{gerando ? "Gerando…" : "Gerar link"}</Botao>
       </div>
       <p className="text-[12px]" style={{ color: "var(--ink3)" }}>
@@ -256,6 +273,7 @@ export default function GerarLinkVenda({ refCard, setor, cliente, descricao, val
                   {`${l.parcelas} cobranças e para`}
                 </span>
               )}
+              {(() => { const v = textoVencimento(l); return v ? <span className="text-[12px]" style={{ color: v.atraso ? "var(--err-ink)" : "var(--ink3)", fontWeight: v.atraso ? 700 : undefined }}>{v.t}</span> : null; })()}
               <span className="flex-1" />
               {l.status === "aberto" && <>
                 <button type="button" className="underline text-[12px]" style={{ color: "var(--rel-ink)" }} onClick={() => void copiar(l)}>{copiado === l.id ? "copiado ✓" : "copiar link"}</button>
