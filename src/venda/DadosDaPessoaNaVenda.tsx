@@ -39,7 +39,7 @@ export default function DadosDaPessoaNaVenda({ pessoa, onMudar, travada, daFicha
   travada?: boolean;
   /** Campos que vieram preenchidos da ficha única do cliente. */
   daFicha?: string[];
-  /** 30/11: viagem internacional → passaporte + validade obrigatórios pra consolidar. */
+  /** 30/11: viagem internacional → avisa que o passaporte é com o Relacionamento (não trava, 0530). */
   internacional?: boolean;
   /** 02/12: o que veio do contrato enviado (campos trocados + RG/endereço, só pra ver). */
   doContrato?: { rg: string; endereco: string; mudou: string[] } | null;
@@ -50,7 +50,6 @@ export default function DadosDaPessoaNaVenda({ pessoa, onMudar, travada, daFicha
   const falta = [
     ...(semContato ? ["telefone"] : []),
     ...(["cpf", "nascimento"] as const).filter(vazio),
-    ...(internacional ? (["passaporte", "passaporte_validade"] as const).filter(vazio) : []),
   ];
   const marca = (k: keyof PessoaVenda) => (falta.includes(k) || (k === "email" && semContato) ? VERMELHO : undefined);
   const dica = (k: keyof PessoaVenda, normal: string) => (doContrato?.mudou.includes(k) ? "Veio do contrato enviado. Confira."
@@ -103,12 +102,12 @@ export default function DadosDaPessoaNaVenda({ pessoa, onMudar, travada, daFicha
       <Campo rotulo="Nascimento" dica={dica("nascimento", "Pode subir sem, mas a venda só fecha (consolida) com nascimento.")}>
         <Entrada type="date" value={pessoa.nascimento} onChange={set("nascimento")} style={marca("nascimento")} />
       </Campo>
-      <Campo rotulo={`Passaporte${internacional ? " *" : ""}`}
-        dica={dica("passaporte", internacional ? "Viagem internacional: a venda só fecha com passaporte." : "Só pra viagem internacional.")}>
-        <Entrada value={pessoa.passaporte} onChange={set("passaporte")} autoComplete="off" style={marca("passaporte")} />
+      <Campo rotulo="Passaporte (opcional)"
+        dica={dica("passaporte", internacional ? "O Relacionamento pede depois da venda. Preencha só se já tiver." : "Só pra viagem internacional.")}>
+        <Entrada value={pessoa.passaporte} onChange={set("passaporte")} autoComplete="off" />
       </Campo>
-      <Campo rotulo={`Validade do passaporte${internacional ? " *" : ""}`} dica={dica("passaporte_validade", "Como está no passaporte.")}>
-        <Entrada type="date" value={pessoa.passaporte_validade} onChange={set("passaporte_validade")} style={marca("passaporte_validade")} />
+      <Campo rotulo="Validade do passaporte (opcional)" dica={dica("passaporte_validade", "Como está no passaporte.")}>
+        <Entrada type="date" value={pessoa.passaporte_validade} onChange={set("passaporte_validade")} />
       </Campo>
     </div>
   );

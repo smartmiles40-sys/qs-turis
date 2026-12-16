@@ -27,6 +27,7 @@
 // e o bloco do contrato. Quem vai, itens, link de pagamento e cadastro ficam recolhidos
 // em "Mais detalhes da venda". O Subir venda abre guiado na etapa clicada.
 // -----------------------------------------------------------------------------
+import { codigoDaVenda } from "@/venda/codigoVenda";
 import { useCallback, useEffect, useState } from "react";
 import { supabase } from "@/lib/supabase";
 import { useQsAuth, coordena } from "@/contexts/QsAuthContext";
@@ -47,6 +48,7 @@ import InfoDaVenda from "./InfoDaVenda";
 // 28/10 (0214): a venda do closer usa a tela única de venda (src/venda/SubirVenda.tsx).
 import SubirVenda from "@/venda/SubirVenda";
 import { usePixDoRef } from "@/venda/GerarPixVenda";
+import PixNoVencimento from "@/venda/PixNoVencimento";
 import GerarLinkVenda, { useLinksDoRef } from "@/venda/GerarLinkVenda";
 import { useComprovantesDoRef } from "@/venda/GerarComprovanteVenda";
 import { pagamentoLimpar, pagamentoLink } from "./contrato";
@@ -350,6 +352,7 @@ export default function NegocioPainel({ id, onVoltar, links }: { id: string; onV
                 {podeTrocar && n.sdr_id !== undefined && <> · <button type="button" className="underline" disabled={ocupado} onClick={() => setTrocandoSdr(true)}>trocar</button></>}
               </span>
             )}
+            <span title="Código da venda: vai nos links e acha a venda nas compras no cartão">Cód. da venda <b className="font-medium" style={{ color: "var(--ink)" }}>{codigoDaVenda(n.id)}</b></span>
             <span>{n.lead?.bitrix_id ? <>Bitrix nº <b className="font-medium" style={{ color: "var(--ink)" }}>{n.lead.bitrix_id}</b></> : "Sem card no Bitrix"}</span>
           </div>
         </div>
@@ -416,10 +419,13 @@ export default function NegocioPainel({ id, onVoltar, links }: { id: string; onV
           {!encerrado && <PassoAPasso passos={passos} pagamentos={{ contexto: { ref: n.id, setor: "closer", cliente: nome, pessoas: [nome] }, total: totalDoCard, pix: pixCard }}
             cartao={<div className="rounded-xl p-3 space-y-2" style={{ border: "1px solid var(--line)" }}>
               <p className="text-[12px] font-semibold uppercase tracking-wider" style={{ color: "var(--ink3)" }}>Link de cartão · Pagar.me ou Asaas</p>
-              <GerarLinkVenda cadastro={{ leadId: n.lead_id }} refCard={n.id} setor="closer" cliente={nome} valorSugerido={totalDoCard || undefined} links={linksCard}
+              <GerarLinkVenda cadastro={{ leadId: n.lead_id }} refCard={n.id} setor="closer" cliente={nome} descricao={[n.tipo_venda ? n.tipo_venda.charAt(0).toUpperCase() + n.tipo_venda.slice(1) : "", n.previa?.destino ?? ""].filter(Boolean).join(" ") || undefined} valorSugerido={totalDoCard || undefined} links={linksCard}
                 onGerado={(l) => { void pagamentoLink(n.id, l.url, `Link ${l.gateway === "pagarme" ? "Pagar.me" : "Asaas"} gerado no QS`).catch(() => null).finally(() => void carregar()); }}
                 onExcluido={(l) => { if (n.pagamento_link === l.url && n.status_pagamento !== "pago") void pagamentoLimpar(n.id, "Link excluído no QS").catch(() => null).finally(() => void carregar()); }} />
             </div>} />}
+
+          {/* 15/12 (0528): as parcelas em Pix que o QS cobra sozinho no dia. Aparece depois de lançar a venda. */}
+          {vendaRegistrada && <PixNoVencimento negocioId={n.id} setor="closer" versao={`${n.etapa}:${n.consolidada_em ?? ""}`} />}
 
           {/* 30/11: o pagamento (Solicitar pagamento / link) também em negociação, quando já há itens na venda. */}
           {mostraPagamento && (

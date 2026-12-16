@@ -53,6 +53,8 @@ const ClienteFicha = lazy(() => import("@/rel/clientes/ClienteFicha"));
 const FilaDivergencias = lazy(() => import("@/clientes/FilaDivergencias"));
 // 28/10 (0214): Ops sobe venda "sem pipeline, só subir a venda" + abre vaga nas expedições.
 const SubirVendaOps = lazy(() => import("@/venda/SubirVendaOps"));
+const PagamentosOps = lazy(() => import("./PagamentosOps"));
+const ComprasCartaoSetor = lazy(() => import("@/cartao/ComprasCartaoSetor"));
 // 29/10: Pacotes personalizados — a MESMA ficha da viagem do Relacionamento (só o Rel edita; o banco garante).
 const ViagemPage = lazy(() => import("@/rel/viagens/ViagemPage"));
 const PrioridadesPage = lazy(() => import("@/prioridades/PrioridadesPage")); // V2 (0226): pacotes prioritários
@@ -68,7 +70,7 @@ html.dark { --rel-ink: #FDBA74; --rel-soft: rgba(251, 146, 60, .15); }
 `;
 
 const PREFIXO = "ops";
-const TELAS = ["inicio", "vendas-novas", "solicitacoes", "subir-venda", "revisar-vendas", "cancelamentos", "propostas", "equipe", "fichas", "ficha", "arrumar", "viagem", "prioridades", ...TELAS_EXP] as const;
+const TELAS = ["inicio", "vendas-novas", "solicitacoes", "pagamentos", "cartao", "subir-venda", "revisar-vendas", "cancelamentos", "propostas", "equipe", "fichas", "ficha", "arrumar", "viagem", "prioridades", ...TELAS_EXP] as const;
 type Tela = (typeof TELAS)[number];
 const ehExp = (t: string): t is TelaExp => (TELAS_EXP as readonly string[]).includes(t);
 const ehAbaVendas = (t: string): t is AbaVendas => (ABAS_VENDAS as readonly string[]).includes(t);
@@ -114,6 +116,13 @@ export default function OpsApp() {
       { id: "solicitacoes", rotulo: "Solicitações", ...bolinhaDaCentral(central) },
       { id: "fichas", rotulo: "Clientes" },
       // 16/11 (Bruno, limpeza): "Arrumar cadastros" e "Prioridades" saíram do menu; #ops/arrumar e #ops/prioridades seguem abrindo.
+    ] },
+    // 16/12 (Everton): tudo o que é com o Financeiro num grupo só.
+    { id: "financeiro", rotulo: "Financeiro", icone: ICONES_AREA.dinheiro, itens: [
+      // 15/12: pedir e acompanhar pagamentos ao Financeiro (no lugar de mensagem).
+      { id: "pagamentos", rotulo: "Pedir pagamento", icone: Icon.dinheiro },
+      // 16/12: toda compra no cartão da empresa registrada (cartão, centro de custo, venda).
+      { id: "cartao", rotulo: "Compras no cartão", icone: Icon.carteira },
     ] },
     { id: "mais", rotulo: "Mais", icone: ICONES_AREA.pedidos, itens: [
       { id: "subir-venda", rotulo: "Subir venda", icone: Icon.mais },
@@ -170,6 +179,8 @@ export default function OpsApp() {
           onAbrirId={(id) => ir(id ? { tela: "propostas", id } : { tela: "propostas" })} />
       )}
       {rota.tela === "subir-venda" && <Suspense fallback={null}><SubirVendaOps /></Suspense>}
+      {rota.tela === "pagamentos" && <Suspense fallback={null}><PagamentosOps /></Suspense>}
+      {rota.tela === "cartao" && <Suspense fallback={null}><ComprasCartaoSetor setor="operacional" /></Suspense>}
       {rota.tela === "cancelamentos" && <Suspense fallback={null}><CancelamentosPage area="operacional" podeDecidir={false} /></Suspense>}
       {rota.tela === "prioridades" && <Suspense fallback={null}><PrioridadesPage setor="operacional" /></Suspense>}
       {rota.tela === "equipe" && <EquipePage area="operacional" />}

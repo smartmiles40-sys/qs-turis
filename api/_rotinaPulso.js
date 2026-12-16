@@ -40,6 +40,7 @@ export const ROTINAS = {
   'mkt-grupos': { nome: 'Grupos do Marketing (motor de envio)', cron: '* * * * *', toleranciaMs: 20 * MIN },
   'meet-gravacoes': { nome: 'Gravações do Meet', cron: '7-59/15 * * * *', toleranciaMs: 2 * HORA },
   'rel-docs-ia': { nome: 'Conferência de documentos por IA (Relacionamento)', cron: '15 */2 * * *', toleranciaMs: 7 * HORA },
+  'pix-agendado': { nome: 'Pix no dia do vencimento (envio e lembrete)', cron: '*/10 * * * *', toleranciaMs: 2 * HORA },
 };
 
 const ehObj = (v) => v && typeof v === 'object' && !Array.isArray(v);

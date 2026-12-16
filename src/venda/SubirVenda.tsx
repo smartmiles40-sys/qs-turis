@@ -52,6 +52,7 @@
 import { espelharVendaLigadaNoBitrix } from "@/venda/apiExtra";
 import { emailDaFichaSpin } from "@/clientes/visaoCruzada";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { buscarOuCriarPessoa } from "@/clientes/cadastro";
 import { Stepper } from "@/components/ui";
 import { Aviso, Botao, Campo, Entrada, Etiqueta, Modal } from "@/rel/ui";
 import { ORDEM_TIPOS_VENDA, TIPOS, camposDoTipo, datasDoTipo, tipoVendaBitrix, type TipoItem } from "@/propostas/lib";
@@ -66,10 +67,10 @@ import {
   vendaDoContrato, vendaDoNegocio, vendaPorId, viajanteNovo, contratosDoCartao, copiarContratoParaFicha,
   type CartaoParaLigar, type ExpedicaoVaga, type OrigemVenda, type PessoaVenda, type ResultadoVenda, type Viajante,
 } from "./api";
-import { completarPessoa, faltaQuarto, normNome, restaurarViajantes, viajantesParaJson, type AcompFicha, type PaxJson } from "./vendaRegras";
+import { completarPessoa, faltaQuarto, restaurarViajantes, viajantesParaJson, type AcompFicha, type PaxJson } from "./vendaRegras";
 import {
   conferirPagamento, linhaEmBranco, passoDaFalta, somaLinhas,
-  ESTADOS_VENDA, PASSO, VERSAO_RASCUNHO, chaveRascunho, escolherRascunho, estadoDaVenda, faltasDePassaporteNaTela, faltasDoGeradoParaLancar, faltasParaConsolidar, faltasParaReservar, juntarPessoas,
+  ESTADOS_VENDA, PASSO, VERSAO_RASCUNHO, chaveRascunho, escolherRascunho, estadoDaVenda, faltasDoGeradoParaLancar, faltasParaConsolidar, faltasParaReservar, juntarPessoas,
   lerRascunho, linhaVazia, linhasDoBanco, linhasDoLegado, linhasParaPayload, pagamentoLegadoDasLinhas, pessoasQueOcupamVaga, primeiroPassoDasFaltas,
   problemaDaLinha, problemaParaSalvar, quemSaiu, tirarPessoas, vagasParaEstaVenda, vendaInternacional,
   contratoMaisNovo, dadosDoContrato, itemPeloContrato, pessoaComContrato,
@@ -234,18 +235,21 @@ export default function SubirVenda({ origem, aberto, onFechar, onSalvo, negocio,
   /** O cartão do closer que acompanha no Bitrix: o do closer, ou o ligado pelo Ops/Rel. */
   const negocioBitrix = ehCloser ? negocio!.id : cartaoLigado?.id ?? null;
   /** 13/12: a que os Pix gerados no QS ficam ligados (Card do closer; venda/ficha/viagem no Rel/Ops). */
-  const pixRef = ehCloser ? negocio!.id : vendaIdProp ?? cliente?.id ?? viagemId ?? vendaId ?? null;
+  // 16/12 (Everton: "operações também sobe venda e gera link… mesmo padrão para todos os setores"): no
+  // "Subir uma venda" do Operacional a venda começa sem ficha; assim que o cliente é escolhido, o Pix e o link
+  // ficam ligados à ficha dele (o Financeiro acha pela venda/cliente na Conferência de vendas).
+  const pixRef = ehCloser ? negocio!.id : vendaIdProp ?? cliente?.id ?? viagemId ?? vendaId ?? pessoa.id ?? null;
   // 16/12: comprovantes de Pix pago direto na chave (anexados nas linhas de Pix), presos a este ref.
   const comprovantesDaVenda = useComprovantesDoRef(pixRef);
   // 13/12 (Everton: "o mais automático possível"): os Pix que já caíram entram sozinhos nas linhas de
   // pagamento (valor + data + identificação), uma vez ao abrir. Ninguém digita de novo.
-  const pixPuxados = useRef(false);
+  const pixPuxados = useRef<string | null>(null);   // o ref já puxado (se o cliente mudar, puxa o do novo)
   // 15/12: os links de cartão (Pagar.me/Asaas) gerados no Card também entram sozinhos (abertos ou pagos).
   const [linksGerados, setLinksGerados] = useState<LinkQs[]>([]);
   useEffect(() => {
-    if (!aberto) { pixPuxados.current = false; return; }
-    if (modo === null || pixPuxados.current || !pixRef) return;
-    pixPuxados.current = true;
+    if (!aberto) { pixPuxados.current = null; return; }
+    if (modo === null || !pixRef || pixPuxados.current === pixRef) return;
+    pixPuxados.current = pixRef;
     void pixDoRef(pixRef).then((lista) => {
       const caiu = lista.filter((p) => p.status === "recebido" && p.recebido_em).reverse();   // mais antigo primeiro
       if (caiu.length) setLinhas((atual) => juntarPixNasLinhas(atual, caiu));
@@ -258,6 +262,18 @@ export default function SubirVenda({ origem, aberto, onFechar, onSalvo, negocio,
         if (valem.length) setLinhas((atual) => juntarLinksNasLinhas(atual, valem));
       }).catch(() => undefined);
   }, [aberto, modo, pixRef]);
+  // 16/12: cliente novo digitado (nome + CPF) e ainda sem ficha → acha/cria a ficha única pelo CPF, para o
+  // Pix e o link já nascerem ligados a ela (mesmo padrão nos 3 setores). A venda salva usa a mesma ficha.
+  const cpfDigitos = (pessoa.cpf ?? "").replace(/\D/g, "");
+  useEffect(() => {
+    if (!aberto || ehCloser || pixRef || cpfDigitos.length !== 11 || !pessoa.nome.trim()) return;
+    const t = setTimeout(() => {
+      void buscarOuCriarPessoa({ cpf: cpfDigitos, nome: pessoa.nome.trim(), email: pessoa.email || null, telefone: pessoa.telefone || null }, { criar: true })
+        .then((r) => { if (r?.id) setPessoa((p) => (p.id || (p.cpf ?? "").replace(/\D/g, "") !== cpfDigitos ? p : { ...p, id: r.id })); })
+        .catch(() => undefined);
+    }, 900);
+    return () => clearTimeout(t);
+  }, [aberto, ehCloser, pixRef, cpfDigitos, pessoa.nome]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     if (!aberto || ehCloser || usuarios !== null) return;
     usuariosAtivos().then(setUsuarios).catch(() => setUsuarios([]));
@@ -574,7 +590,7 @@ export default function SubirVenda({ origem, aberto, onFechar, onSalvo, negocio,
     setPasso(destino);
     if (destino === PASSO_ANALISE) void rodarAnalise();
   }
-  /** O que falta pra consolidar, ao vivo (o passaporte o botão confere ao clicar). */
+  /** O que falta pra consolidar, ao vivo. */
   const faltasAoVivo = modo === "consolidar" ? faltasParaConsolidar({
     comprador: pessoa, acompanhantes: todosAcompanhantes(), total, linhas,
     itens: itens.map((i) => ({
@@ -903,11 +919,6 @@ export default function SubirVenda({ origem, aberto, onFechar, onSalvo, negocio,
     });
   }
 
-  /**
-   * 30/11: passaporte de TODOS, conferido nas pessoas DA TELA (todas as origens), antes de
-   * gravar: senão o "Consolidar" reservava a vaga e só o banco barrava. Completa com a pasta
-   * do cartão (passaporte editado em "Quem vai") e, com a ficha travada, relê a ficha do comprador.
-   */
   /** 14/12 (Everton): closer só lança com tudo GERADO (contrato enviado, Pix/link gerado). Lê o Card na hora. */
   async function faltasDoGeradoAgora(): Promise<string[]> {
     if (!ehCloser || !negocio?.id) return [];
@@ -924,24 +935,6 @@ export default function SubirVenda({ origem, aberto, onFechar, onSalvo, negocio,
       temPixGerado: pix === null || pix.some((p) => p.status !== "cancelado" && p.status !== "expirado"),
       temLinkOuPedido: !!card.pagamento_link || !!card.pagamento_solicitacao_id || lks.some((l) => l.status !== "cancelado" && l.status !== "expirado"),
     });
-  }
-
-  async function faltasDePassaporteAgora(): Promise<string[]> {
-    if (!internacional) return [];
-    const daPasta = (cid: string | null | undefined, nome: string) => pasta?.pessoas.find((p) => !p.removida_em
-      && ((!!cid && p.cliente_id === cid) || (!!nome.trim() && normNome(p.nome) === normNome(nome))));
-    let comp = { nome: pessoa.nome, passaporte: pessoa.passaporte, passaporte_validade: pessoa.passaporte_validade };
-    if (pessoaTravada && pessoa.id) {
-      const f = await fichaDoComprador({ clienteId: pessoa.id }).catch(() => null);
-      if (f) comp = { nome: pessoa.nome, passaporte: f.passaporte ?? "", passaporte_validade: (f.passaporte_validade ?? "").slice(0, 10) };
-    }
-    const tit = pasta?.pessoas.find((p) => p.comprador && !p.removida_em);
-    comp = { ...comp, passaporte: comp.passaporte.trim() || tit?.passaporte || "", passaporte_validade: comp.passaporte_validade || tit?.passaporte_validade || "" };
-    const acomps = todosAcompanhantes().map((v) => {
-      const p = daPasta(v.cliente_id, v.nome);
-      return { nome: v.nome, passaporte: (v.passaporte ?? "").trim() || p?.passaporte || "", passaporte_validade: v.passaporte_validade || p?.passaporte_validade || "" };
-    });
-    return faltasDePassaporteNaTela([comp, ...acomps], true);
   }
 
   /**
@@ -1018,8 +1011,7 @@ export default function SubirVenda({ origem, aberto, onFechar, onSalvo, negocio,
             trechos: precisaDeTrechos(i) ? lerTrechos(i.dados) : null,
           })),
         });
-        // 0362 → 30/11: viagem internacional (expedição fora ou aéreo pra fora) → passaporte + validade de todos.
-        f.push(...await faltasDePassaporteAgora());
+        // 16/12 (0530): passaporte não trava a venda — quem coleta é o Relacionamento, depois.
         if (f.length) { setFaltasDe("consolidar"); setFaltas(f); irPara(primeiroPassoDasFaltas(f)); return; }
         // 14/12: contrato enviado + Pix/link gerado (só na 1ª vez; corrigir venda já lançada não trava).
         if (!reconsolidar) {
@@ -1210,7 +1202,14 @@ A regra é subir a venda com a maior parte já emitida. Consolidar mesmo assim? 
   };
   const linksDaVenda: LinksDaVenda | undefined = pixRef ? {
     ref: pixRef, setor: origem, cliente: pessoa.nome.trim(), cpf: pessoa.cpf ?? "", lista: linksGerados,
+    produto: itens.map((i) => {
+      if (i.tipo !== "expedicao") return rotuloDoItem(i);
+      const e = expedicoes?.find((x) => x.id === i.dados.expedicao_id);
+      return e ? `Expedição ${e.nome}` : "Expedição";
+    }).join(" + "),
     onNovo: (k) => setLinksGerados((l) => [k, ...l]),
+    onAtualizado: (k) => setLinksGerados((l) => l.map((x) => (x.id === k.id ? k : x))),
+    clienteId: pessoa.id ?? null, onCpf: (c) => setPessoa((p) => ({ ...p, cpf: c })),
   } : undefined;
   const titulo = `${modo === "entrada" ? "Registrar o pagamento" : modo === "consolidar" ? "Lançar venda" : "Subir venda"}${pessoa.nome ? ` — ${pessoa.nome}` : ""}`;
   return (
@@ -1219,6 +1218,14 @@ A regra é subir a venda com a maior parte já emitida. Consolidar mesmo assim? 
         <Botao variante="fantasma" onClick={onFechar} disabled={ocupado} title="Nada se perde: o que você preencheu fica guardado">Fechar</Botao>
         <Botao variante="fantasma" onClick={() => corrigirNaTelaCompleta()} disabled={ocupado || carregando}
           title="Os 5 passos completos: voucher, aéreo, dados de cada pessoa, condição especial…">Abrir a venda completa</Botao>
+        {/* 16/12 (Everton): "o contrato tem que ser logo após selecionar a expedição". Ops/Rel: guarda a venda
+            (sem exigir o pagamento) e cai no painel já no contrato — gera, manda por e-mail (ZapSign) e dá o link. */}
+        {modo === "entrada" && !ehCloser && itens.length > 0 && (
+          <Botao variante="secundario" onClick={() => void executar("salvar")} disabled={ocupado || carregando}
+            title="Guarda a venda e abre o contrato: o cliente recebe por e-mail e você copia o link de assinatura.">
+            {salvando === "salvar" ? "Salvando…" : "Salvar e enviar o contrato"}
+          </Botao>
+        )}
         {modo === "entrada" ? (
           <Botao variante="primario" onClick={confirmarEntrada} disabled={ocupado || carregando}>
             {salvando ? "Gravando…" : temExpedicaoNaVenda && estado === "negociacao" ? "Confirmar pagamento e reservar a vaga" : "Confirmar pagamento"}
@@ -1404,7 +1411,7 @@ A regra é subir a venda com a maior parte já emitida. Consolidar mesmo assim? 
                   <b>No contrato está:</b> {doContrato.forma_pagamento}
                 </p>
               )}
-              <PagamentoLinhas linhas={linhas} total={total} onLinhas={setLinhas} pix={contextoPix} links={linksDaVenda} />
+              <PagamentoLinhas linhas={linhas} total={total} onLinhas={setLinhas} pix={contextoPix} links={linksDaVenda} comprovantes={comprovantesDaVenda} />
             </section>
             <section className="rel-card p-4 space-y-3">
               <TituloGuia n="C">Antes de consolidar</TituloGuia>
@@ -1435,7 +1442,7 @@ A regra é subir a venda com a maior parte já emitida. Consolidar mesmo assim? 
         {modo === "completo" && passo === 0 && (
           <div className="space-y-4">
             {internacional && (
-              <Aviso>Viagem <b>internacional</b>: pra consolidar, todos precisam de passaporte e validade (o que falta fica em vermelho).</Aviso>
+              <Aviso>Viagem <b>internacional</b>: o passaporte de cada um quem pede é o <b>Relacionamento</b>, depois da venda. Se você já tiver, pode preencher.</Aviso>
             )}
             <DadosDaPessoaNaVenda pessoa={pessoa} onMudar={setPessoa} travada={pessoaTravada} daFicha={daFicha} internacional={internacional}
               doContrato={doContrato} />

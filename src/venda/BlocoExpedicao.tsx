@@ -232,8 +232,8 @@ export default function BlocoExpedicao({ item, viajantes, expedicoes, carregando
       {exp && !temPreco(exp) && (
         <Aviso tom={podeAjustarPreco ? undefined : "erro"}>O <b>Operacional ainda não precificou</b> {exp.nome}.{" "}
           {podeAjustarPreco
-            ? <>Cadastre os 3 preços (padrão, fechamento em call e sem aéreo) na expedição, <b>aba Financeiro</b> — sem eles o comercial não consegue subir a venda.</>
-            : <>Sem o preço não dá pra subir a venda: peça pro Operacional cadastrar os 3 preços (padrão, fechamento em call e sem aéreo) na expedição, <b>aba Financeiro</b>.</>}
+            ? <>Cadastre os preços (padrão, fechamento em call, sem aéreo e sem aéreo + call) na expedição, <b>aba Financeiro</b> — sem eles o comercial não consegue subir a venda.</>
+            : <>Sem o preço não dá pra subir a venda: peça pro Operacional cadastrar os preços (padrão, fechamento em call, sem aéreo e sem aéreo + call) na expedição, <b>aba Financeiro</b>.</>}
         </Aviso>
       )}
       {exp && grupos.length > 0 && (
@@ -308,8 +308,8 @@ export default function BlocoExpedicao({ item, viajantes, expedicoes, carregando
                   <Entrada inputMode="decimal" placeholder="R$ 0,00" value={v.valor_pago} onChange={(e) => mudar(v.chave, { valor_pago: e.target.value })} />
                 </Campo>
                 <div className="sm:col-span-2">
-                <Campo rotulo="Qual preço? *" dica="Os 3 preços são do Operacional. Escolha o que foi ofertado pra esta pessoa.">
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                <Campo rotulo="Qual preço? *" dica="Os preços são do Operacional. Escolha o que foi ofertado pra esta pessoa.">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                     {CONDICOES_VENDA.map((c) => {
                       const on = cond === c.id;
                       const pc = precoTabela(exp, c.id);

@@ -52,6 +52,27 @@ export async function importarExtrato(contaId: string, txs: TxOfx[]): Promise<{ 
   return { novas, repetidas: txs.length - novas };
 }
 
+/** 14/12 (Milena): o último período importado daquela conta (o lote mais recente) e até que dia já tem extrato. */
+export async function ultimoPeriodo(contaId: string): Promise<{ de: string; ate: string; em: string; qtd: number; ateGeral: string } | null> {
+  const ult = ok(await fin.from("stfv_extrato_bancario").select("importado_em").eq("conta_id", contaId).order("importado_em", { ascending: false }).limit(1)) as { importado_em: string }[];
+  if (!ult.length) return null;
+  const em = ult[0].importado_em;
+  const desde = new Date(new Date(em).getTime() - 120_000).toISOString();
+  const lote = ok(await fin.from("stfv_extrato_bancario").select("data").eq("conta_id", contaId).gte("importado_em", desde).lte("importado_em", em).order("data").limit(5000)) as { data: string }[];
+  const geral = ok(await fin.from("stfv_extrato_bancario").select("data").eq("conta_id", contaId).order("data", { ascending: false }).limit(1)) as { data: string }[];
+  if (!lote.length) return null;
+  return { de: lote[0].data, ate: lote[lote.length - 1].data, em, qtd: lote.length, ateGeral: geral[0]?.data ?? lote[lote.length - 1].data };
+}
+
+/** Período declarado no próprio arquivo (<DTSTART>/<DTEND>), se houver. */
+export async function periodoDoOfx(arquivo: File): Promise<{ de: string; ate: string } | null> {
+  const t = new TextDecoder("latin1").decode(await arquivo.arrayBuffer());
+  const pega = (tag: string) => t.match(new RegExp(`<${tag}>\\s*(\\d{8})`, "i"))?.[1];
+  const a = pega("DTSTART"), b = pega("DTEND");
+  const iso = (x: string) => `${x.slice(0, 4)}-${x.slice(4, 6)}-${x.slice(6, 8)}`;
+  return a && b ? { de: iso(a), ate: iso(b) } : null;
+}
+
 export async function linhasDoBanco(contaId: string, status: LinhaBanco["status"]): Promise<LinhaBanco[]> {
   return (await todos<LinhaBanco>((a, b) => fin.from("stfv_extrato_bancario").select("*").eq("conta_id", contaId).eq("status", status)
     .order("data", { ascending: status === "pendente" }).order("id").range(a, b))).map((l) => ({ ...l, valor: Number(l.valor) }));
@@ -99,6 +120,51 @@ export async function conciliarComParcela(l: LinhaBanco, p0: ParcelaV) {
   await marcar(l.id, { baixa_id: b.id, status: "conciliado" });
 }
 
+// ── 15/12 (Milena): um lançamento do banco paga VÁRIOS lançamentos (igual "Revisar valores" do Conta Azul) ──
+// Ela marca os lançamentos; cada um tem valor a baixar (padrão = o que está em aberto; menos = baixa parcial),
+// juros, multa e desconto. Só concilia quando Banco − Selecionado = 0. Cada baixa guarda o extrato_id, então o
+// "Desfazer conciliação" apaga todas juntas.
+export interface ItemConc { parcela: ParcelaV; valor: number; juros: number; multa: number; desconto: number }
+export const valorFinalItem = (i: Pick<ItemConc, "valor" | "juros" | "multa" | "desconto">) => r2(i.valor + i.juros + i.multa - i.desconto);
+
+/** Todos os em aberto de um tipo, sem janela de data (o "Buscar lançamento" acha a conta de qualquer mês). */
+export async function abertosDoTipo(tipo: "pagar" | "receber"): Promise<ParcelaV[]> {
+  return (await todos<ParcelaV>((a, b) => fin.from("stfv_v_parcelas").select("*").eq("tipo", tipo)
+    .in("situacao", ["aberto", "atrasado", "parcial"]).order("vencimento").order("id").range(a, b))).map(numerar);
+}
+
+export async function conciliarComVarias(l: LinhaBanco, itens: ItemConc[]) {
+  if (!itens.length) throw new Error("Marque pelo menos um lançamento.");
+  const banco = r2(Math.abs(l.valor));
+  const soma = r2(itens.reduce((s, i) => s + valorFinalItem(i), 0));
+  if (Math.abs(soma - banco) > 0.004) throw new Error(`A soma (R$ ${soma.toFixed(2)}) não bate com o banco (R$ ${banco.toFixed(2)}).`);
+  // Saldo ATUAL de cada um (não o da tela): nunca baixa duas vezes nem passa do que está em aberto.
+  const atuais = (ok(await fin.from("stfv_v_parcelas").select("*").in("id", itens.map((i) => i.parcela.id))) as ParcelaV[]).map(numerar);
+  for (const i of itens) {
+    const a = atuais.find((x) => x.id === i.parcela.id);
+    if (!a || a.saldo <= 0.004) throw new Error(`"${i.parcela.descricao}" já está paga. Tire ela da lista.`);
+    if (i.valor <= 0) throw new Error(`"${i.parcela.descricao}": o valor a baixar precisa ser maior que zero.`);
+    if (i.valor - a.saldo > 0.004) throw new Error(`"${i.parcela.descricao}": em aberto só R$ ${a.saldo.toFixed(2)}. O que passar vira juros.`);
+    if (i.juros < 0 || i.multa < 0 || i.desconto < 0) throw new Error("Juros, multa e desconto não podem ser negativos.");
+  }
+  const feitas: string[] = [];
+  try {
+    for (const i of itens) {
+      const b = ok(await fin.from("stfv_baixas").insert({
+        parcela_id: i.parcela.id, data: l.data, valor: r2(i.valor), juros: r2(i.juros), multa: r2(i.multa), desconto: r2(i.desconto),
+        conta_id: l.conta_id, forma_pagamento: i.parcela.forma_pagamento, extrato_id: l.id,
+        observacao: itens.length > 1 ? `Conciliado com o extrato (1 lançamento do banco → ${itens.length})` : "Conciliado com o extrato",
+      }).select("id").single()) as { id: string };
+      feitas.push(b.id);
+    }
+    await marcar(l.id, { baixa_id: feitas[0], status: "conciliado" });
+  } catch (e) {
+    // Deu erro no meio: desfaz o que já baixou (não deixa conciliação pela metade).
+    if (feitas.length) await fin.from("stfv_baixas").delete().in("id", feitas);
+    throw e;
+  }
+}
+
 export async function conciliarComNovo(l: LinhaBanco, d: { descricao: string; categoria_id: string; pessoa_id: string | null; centro_custo_id: string | null }) {
   const [lancId] = await criarLancamento({
     tipo: l.valor < 0 ? "pagar" : "receber", pessoa_id: d.pessoa_id, data_competencia: l.data, descricao: d.descricao, valor: Math.abs(l.valor),
@@ -128,6 +194,8 @@ export async function desfazerConciliacao(l: LinhaBanco) {
     if (lanc?.stfv_lancamentos?.origem === "Conciliação bancária" || lanc?.stfv_lancamentos?.origem === "Asaas automático") ok(await fin.from("stfv_lancamentos").delete().eq("id", lanc.lancamento_id));
     else ok(await fin.from("stfv_baixas").delete().eq("id", l.baixa_id));
   }
+  // 15/12: as outras baixas da mesma linha (conciliação com vários lançamentos).
+  ok(await fin.from("stfv_baixas").delete().eq("extrato_id", l.id));
   if (l.transferencia_id) ok(await fin.from("stfv_transferencias").delete().eq("id", l.transferencia_id));
   await marcar(l.id, { baixa_id: null, transferencia_id: null, status: "pendente" });
 }

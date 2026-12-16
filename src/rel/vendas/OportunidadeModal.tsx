@@ -10,7 +10,7 @@ import { listarPropostas, STATUS_PROPOSTA, type PropostaResumo } from "@/propost
 import { equipeRelacionamento, paraInputLocal, deInputLocal } from "../lib/pos";
 import {
   anotar, apagarOportunidade, carregarOportunidade, criarPropostaDoCartao, ETAPAS, eventos, MOTIVOS_PERDA, mudarOportunidade,
-  nomeCurto, ORIGENS, PRODUTOS, reais, type Etapa, type Evento, type Oportunidade,
+  nomeCurto, ORIGENS, PRODUTOS, reais, vendaDoCartao, type Etapa, type Evento, type Oportunidade,
 } from "../lib/vendas";
 import type { TipoItem } from "@/propostas/lib";
 import { Aviso, Botao, Campo, Entrada, Etiqueta, Modal } from "../ui";
@@ -117,9 +117,13 @@ export default function OportunidadeModal({ id, onFechar, onMudou, onAbrirClient
       }
       setHist(await eventos(id));
       if (o) {
-        const { data: vs } = await supabase.from("qs_vendas").select("id, estado, valor_total")
-          .eq("cliente_id", o.cliente_id).eq("origem", "rel").gte("criado_em", o.criado_em).neq("estado", "cancelada")
-          .order("criado_em", { ascending: false }).limit(1);
+        // 15/12: Card nascido de uma venda (ficha/conversa/viagem) → é exatamente aquela venda.
+        const daVenda = vendaDoCartao(o);
+        const { data: vs } = daVenda
+          ? await supabase.from("qs_vendas").select("id, estado, valor_total").eq("id", daVenda).limit(1)
+          : await supabase.from("qs_vendas").select("id, estado, valor_total")
+            .eq("cliente_id", o.cliente_id).eq("origem", "rel").gte("criado_em", o.criado_em).neq("estado", "cancelada")
+            .order("criado_em", { ascending: false }).limit(1);
         setVenda((vs?.[0] as typeof venda) ?? null);
       }
     } catch (e) { setErro(e instanceof Error ? e.message : "Não abriu."); }

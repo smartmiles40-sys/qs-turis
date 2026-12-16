@@ -201,6 +201,19 @@ test("01/12 (0439): 3 preços da expedição — padrão, fechamento em call, se
   assert.equal(viajantesParaJson([call], "Ana")[0].condicao, "especial");
 });
 
+test("16/12 (0529): sem aéreo + call é preço próprio e conta como sem aéreo", () => {
+  const E4 = { preco_venda_brl: 36990, preco_call_brl: 34990, preco_sem_aereo_brl: 29990, preco_sem_aereo_call_brl: 27990 };
+  const v = trocarCondicao({ ...viajanteVazio(true), valor_contratado: "36990" }, "sem_aereo_call", E4);
+  assert.equal(v.valor_contratado, "27990");
+  assert.equal(v.aereo_incluso, false);
+  assert.equal(valorAjustado(v, E4), false);
+  assert.equal(viajantesParaJson([v], "Ana")[0].condicao, "sem_aereo_call");
+  assert.equal(lerCondicao("sem_aereo_call", false), "sem_aereo_call");
+  // Não cadastrado: fica sem valor, não soma os descontos sozinho.
+  assert.equal(precoTabela({ ...E4, preco_sem_aereo_call_brl: null }, "sem_aereo_call"), null);
+  assert.equal(trocarCondicao({ ...v, condicao: "sem_aereo", valor_contratado: "29990" }, "sem_aereo_call", { ...E4, preco_sem_aereo_call_brl: null }).valor_contratado, "");
+});
+
 test("0496: tipo de quarto obrigatório em cada pessoa da expedição (alimenta o rooming)", () => {
   const titular = { ...viajanteVazio(true), quarto_desejado: "Duplo (casal)" };
   const junto = { ...viajanteVazio(false, "Beto Souza"), quarto_desejado: "" };

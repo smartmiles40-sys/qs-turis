@@ -7,10 +7,10 @@
 // -----------------------------------------------------------------------------
 import { useEffect, useState, type ReactNode } from "react";
 import type { Baixa, Lancamento, ParcelaV, Rateio, TipoLanc } from "./db";
-import { brl, dataBR, hoje, lerValor, r2 } from "./fmt";
+import { brl, dataBR, hoje, lerValor, r2, somaMeses } from "./fmt";
 import {
   alterarValorParcelas, atualizarParcelas, baixar, baixarEmLote, baixasDasParcelas, editarBaixa, editarParcela, lancamento,
-  parcelasDoLancamento, rateiosDe, voltarParaEmAberto,
+  parcelasDoLancamento, rateiosDe, repetirLancamento, voltarParaEmAberto,
 } from "./api";
 import { Botao, Campo, ContaSelect, Entrada, Modal, SituacaoChip, msgErro, useIndices } from "./comp";
 import { FormaSelect } from "./LancamentoForm";
@@ -32,6 +32,11 @@ export function BaixaModal({ parcela, baixaEditar, onFechar, onFeito }: {
   const [multa, setMulta] = useState(brl(baixaEditar?.multa ?? 0));
   const [desc, setDesc] = useState(brl(baixaEditar?.desconto ?? 0));
   const [obs, setObs] = useState(baixaEditar?.observacao ?? "");
+  // 14/12 (Milena): alterar o vencimento aqui mesmo e "repetir" (tornar recorrente) ao baixar.
+  const [venc, setVenc] = useState(parcela.vencimento);
+  const podeRepetir = !baixaEditar && parcela.condicao !== "recorrente";
+  const [repetir, setRepetir] = useState(false);
+  const [vezes, setVezes] = useState("11");
   const [erro, setErro] = useState<string | null>(null);
   const [salvando, setSalvando] = useState(false);
   const total = r2(lerValor(valor) + lerValor(juros) + lerValor(multa) - lerValor(desc));
@@ -44,11 +49,20 @@ export function BaixaModal({ parcela, baixaEditar, onFechar, onFeito }: {
     if (v <= 0) return setErro(`Informe o valor ${ehPagar ? "pago" : "recebido"}.`);
     if (v > limite) return setErro(`O valor não pode passar do saldo em aberto (R$ ${brl(limite)}).`);
     if (lerValor(desc) > v + lerValor(juros) + lerValor(multa)) return setErro("O desconto não pode ser maior que o valor pago + juros + multa.");
+    if (!venc) return setErro("Informe o vencimento.");
+    const nVezes = Math.floor(Number(vezes) || 0);
+    if (repetir && (nVezes < 1 || nVezes > 60)) return setErro("Repetir: de 1 a 60 vezes.");
     setSalvando(true); setErro(null);
     try {
+      if (venc !== parcela.vencimento) await editarParcela(parcela.id, { vencimento: venc });
       const dados = { parcela_id: parcela.id, data, valor: v, juros: lerValor(juros), multa: lerValor(multa), desconto: lerValor(desc), conta_id: conta, forma_pagamento: forma || null, observacao: obs || null };
       if (baixaEditar) await editarBaixa(baixaEditar.id, dados); else await baixar(dados);
-      onFeito(v < limite ? `Baixa parcial registrada. Restam R$ ${brl(r2(limite - v))} em aberto.` : `${ehPagar ? "Pagamento" : "Recebimento"} registrado.`);
+      let extra = "";
+      if (repetir && podeRepetir) {
+        const n = await repetirLancamento(parcela.lancamento_id, { vencimento: venc, valor: parcela.valor }, nVezes);
+        extra = ` Criadas mais ${n} ${ehPagar ? "despesas" : "receitas"} mensais (recorrente), a partir de ${dataBR(somaMeses(venc, 1, Number(venc.slice(8, 10))))}.`;
+      }
+      onFeito((v < limite ? `Baixa parcial registrada. Restam R$ ${brl(r2(limite - v))} em aberto.` : `${ehPagar ? "Pagamento" : "Recebimento"} registrado.`) + extra);
       onFechar();
     } catch (e) { setErro(msgErro(e)); } finally { setSalvando(false); }
   }
@@ -67,6 +81,7 @@ export function BaixaModal({ parcela, baixaEditar, onFechar, onFeito }: {
       {erro && <div role="alert" style={{ background: "var(--err-bg)", color: "var(--err-ink)", borderRadius: 10, padding: "8px 12px", fontSize: 13, marginBottom: 10 }}>{erro}</div>}
       <div className="stfv-grid">
         <Campo rotulo="Valor da parcela"><Entrada value={brl(parcela.valor)} disabled /></Campo>
+        <Campo rotulo="Vencimento *" dica={venc !== parcela.vencimento ? `Era ${dataBR(parcela.vencimento)}: muda ao confirmar.` : undefined}><Entrada type="date" value={venc} onChange={(e) => setVenc(e.target.value)} /></Campo>
         <Campo rotulo={`Data do ${ehPagar ? "pagamento" : "recebimento"} *`}><Entrada type="date" value={data} onChange={(e) => setData(e.target.value)} /></Campo>
         <Campo rotulo="Forma de pagamento"><FormaSelect value={forma} onChange={setForma} /></Campo>
         <Campo rotulo="Conta *"><ContaSelect value={conta} onChange={setConta} /></Campo>
@@ -79,6 +94,22 @@ export function BaixaModal({ parcela, baixaEditar, onFechar, onFeito }: {
       <div style={{ marginTop: 10 }}>
         <Campo rotulo="Observações"><textarea className="rel-input" rows={2} value={obs} onChange={(e) => setObs(e.target.value)} /></Campo>
       </div>
+      {podeRepetir && (
+        <div style={{ marginTop: 12, border: "1px solid var(--line)", borderRadius: 10, padding: "10px 12px" }}>
+          <label style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 13.5, fontWeight: 600, cursor: "pointer" }}>
+            <input type="checkbox" className="stfv-chk" checked={repetir} onChange={(e) => setRepetir(e.target.checked)} />
+            Repetir {ehPagar ? "esta despesa" : "esta receita"} (recorrente)
+          </label>
+          {repetir && (
+            <div style={{ display: "flex", flexWrap: "wrap", alignItems: "end", gap: 10, marginTop: 8 }}>
+              <Campo rotulo="Quantas vezes mais (mensal)"><Entrada inputMode="numeric" value={vezes} onChange={(e) => setVezes(e.target.value.replace(/\D/g, "").slice(0, 2))} style={{ maxWidth: 120 }} /></Campo>
+              <p style={{ fontSize: 12.5, color: "var(--ink3)", margin: 0, flex: 1, minWidth: 220 }}>
+                Cria {Number(vezes) || 0} {ehPagar ? "despesa(s)" : "receita(s)"} de R$ {brl(parcela.valor)} todo dia {Number(venc.slice(8, 10)) || ""}, a partir de {venc ? dataBR(somaMeses(venc, 1, Number(venc.slice(8, 10)))) : "—"}, com o mesmo {ehPagar ? "fornecedor" : "cliente"}, categoria e centro de custo. Elas ficam em aberto, como série recorrente.
+              </p>
+            </div>
+          )}
+        </div>
+      )}
     </Modal>
   );
 }
@@ -233,7 +264,7 @@ export function DetalheModal({ lancId, onFechar, onEditar, onClonar, onMudou }: 
   );
 }
 
-function EditarParcelaModal({ parcela, onFechar, onFeito }: { parcela: ParcelaV; onFechar: () => void; onFeito: (m: string) => void }) {
+export function EditarParcelaModal({ parcela, onFechar, onFeito }: { parcela: ParcelaV; onFechar: () => void; onFeito: (m: string) => void }) {
   const [venc, setVenc] = useState(parcela.vencimento);
   const [prev, setPrev] = useState(parcela.previsao ?? "");
   const [valor, setValor] = useState(brl(parcela.valor));

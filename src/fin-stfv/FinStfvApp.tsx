@@ -23,9 +23,11 @@ import ContasPage from "./ContasPage";
 import ExtratoPage from "./ExtratoPage";
 import CompetenciaPage from "./CompetenciaPage";
 import ConciliacaoPage from "./ConciliacaoPage";
-import PixPage from "./PixPage";
+import ConferenciaVendas, { contarVendasAConferir } from "./ConferenciaVendas";
+import ComprasCartaoPage from "./ComprasCartaoPage";
 import { FluxoCaixaPage, InadimplentesPage } from "./RelatoriosPages";
 import { ANALISES, AnalisePage, DrePage, RELATORIOS, RelatoriosHub } from "./AnalisesPages";
+import QuadroPagamentos, { contarPagamentosPendentes } from "@/solicitacoes/QuadroPagamentos";
 import { CategoriasPage, CentrosCustoPage, ContasFinanceirasPage, HistoricoPage, PessoasPage } from "./CadastrosPages";
 
 const TELAS: Record<string, { titulo: string; sub: string }> = {
@@ -39,7 +41,9 @@ const TELAS: Record<string, { titulo: string; sub: string }> = {
   relatorios: { titulo: "Relatórios", sub: "DRE, fluxo de caixa, visão de caixa e análises financeiras." },
   ...Object.fromEntries(RELATORIOS.flatMap((g) => g.itens).filter((i) => i.id.startsWith("dre-") || i.id.startsWith("rel-")).map((i) => [i.id, { titulo: i.nome, sub: "" }])),
   inadimplentes: { titulo: "Inadimplentes", sub: "Contas a receber vencidas e não recebidas, por cliente." },
-  pix: { titulo: "Pix (teste)", sub: "Pix com identificação direto na Conta Simples, sem taxa." },
+  solicitacoes: { titulo: "Solicitações de pagamento", sub: "Pedidos do Operacional e dos outros setores: assuma, pague com comprovante ou provisione." },
+  conferencia: { titulo: "Conferência de vendas", sub: "Toda venda nova do Comercial, Relacionamento e Operacional: valor, links/Pix e se o dinheiro caiu." },
+  cartao: { titulo: "Compras no cartão", sub: "Tudo o que os setores gastaram no cartão da empresa: cartão, centro de custo e venda. Confira ou marque divergência." },
   conciliacao: { titulo: "Conciliação bancária", sub: "Importe o extrato .OFX e concilie com os lançamentos." },
   contas: { titulo: "Contas financeiras", sub: "Bancos, aplicações e cartões, com saldo." },
   categorias: { titulo: "Categorias financeiras", sub: "Plano de contas." },
@@ -77,11 +81,24 @@ export default function FinStfvApp() {
   }, [sessao]);
 
   const ir = (t: string) => { window.location.hash = `#financeiro-stfv/${t}`; };
-  const item = (id: string, label: string, icon: JSX.Element) => ({ id, label, icon });
+  const item = (id: string, label: string, icon: JSX.Element, count?: number) => ({ id, label, icon, ...(count ? { count, late: true } : {}) });
+  // 15/12: bolinha com o que está pendente pro Financeiro (pedidos de pagamento novos/em andamento).
+  const [pendPag, setPendPag] = useState(0);
+  const [pendConf, setPendConf] = useState(0);
+  useEffect(() => {
+    if (!sessao || membro !== true) return;
+    let vivo = true;
+    const contar = () => {
+      contarPagamentosPendentes().then((n) => { if (vivo) setPendPag(n); }).catch(() => undefined);
+      contarVendasAConferir().then((n) => { if (vivo) setPendConf(n); }).catch(() => undefined);
+    };
+    void contar(); const t = setInterval(contar, 60_000);
+    return () => { vivo = false; clearInterval(t); };
+  }, [tela, sessao, membro]);
   const groups = [
     { items: [item("inicio", "Visão geral", Icon.inicio)] },
     { label: "Financeiro", items: [item("pagar", "Contas a pagar", Icon.pagamento), item("receber", "Contas a receber", Icon.dinheiro),
-      item("extrato", "Extrato de movimentações", Icon.doc), item("competencia", "Visão de competência", Icon.grafico), item("inadimplentes", "Inadimplentes", Icon.alerta), item("conciliacao", "Conciliação bancária", Icon.check), item("pix", "Pix (teste)", Icon.dinheiro)] },
+      item("extrato", "Extrato de movimentações", Icon.doc), item("competencia", "Visão de competência", Icon.grafico), item("inadimplentes", "Inadimplentes", Icon.alerta), item("conciliacao", "Conciliação bancária", Icon.check), item("solicitacoes", "Solicitações de pagamento", Icon.pagamento, pendPag), item("conferencia", "Conferência de vendas", Icon.check, pendConf), item("cartao", "Compras no cartão", Icon.carteira)] },
     { label: "Relatórios", items: [item("relatorios", "Relatórios", Icon.doc), item("fluxo", "Fluxo de caixa", Icon.kpi), item("dre", "DRE Gerencial", Icon.grafico)] },
     { label: "Cadastros", items: [item("contas", "Contas financeiras", Icon.carteira), item("categorias", "Categorias financeiras", Icon.funil),
       item("centros", "Centros de custo", Icon.mapa), item("clientes", "Clientes", Icon.cliente), item("fornecedores", "Fornecedores", Icon.fornecedor)] },
@@ -121,7 +138,9 @@ export default function FinStfvApp() {
               {ANALISES[tela] && <AnalisePage key={tela} id={tela} />}
               {tela === "inadimplentes" && <InadimplentesPage />}
               {tela === "conciliacao" && <ConciliacaoPage />}
-              {tela === "pix" && <PixPage />}
+              {tela === "conferencia" && <ConferenciaVendas onMudou={() => contarVendasAConferir().then(setPendConf).catch(() => undefined)} />}
+              {tela === "cartao" && <ComprasCartaoPage />}
+              {tela === "solicitacoes" && <QuadroPagamentos onMudou={() => contarPagamentosPendentes().then(setPendPag).catch(() => undefined)} />}
               {tela === "contas" && <ContasFinanceirasPage />}
               {tela === "categorias" && <CategoriasPage />}
               {tela === "centros" && <CentrosCustoPage />}

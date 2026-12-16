@@ -94,7 +94,7 @@ export interface Viajante {
   responsavel?: string;
   /** 0426: turma (grupos_expedicao) SÓ desta pessoa; "" / ausente = a mesma do item (item.dados.grupo_id). */
   grupo_id?: string;
-  /** 30/11: passaporte e validade (yyyy-mm-dd) — obrigatórios pra consolidar viagem internacional. */
+  /** 30/11: passaporte e validade (yyyy-mm-dd) — opcionais na venda; quem coleta é o Relacionamento (0530). */
   passaporte?: string;
   passaporte_validade?: string;
   /** Ficha (rel_clientes) e linha de `passageiros`, quando já gravado. */
@@ -127,23 +127,25 @@ const num = (v: unknown): number | null => (v == null || v === "" ? null : Numbe
 const txt = (v: unknown): string => (v == null ? "" : String(v));
 
 // ── Preço do Operacional (0220) ────────────────────────────────────────────
-/** 01/12 (Bruno, 0439): a expedição tem 3 preços, todos definidos pelo Operacional:
+/** 01/12 (Bruno, 0439): a expedição tem 3 preços (4 desde 16/12, 0529: sem aéreo + call), todos definidos pelo Operacional:
  *  padrão (preco_venda_brl) · fechamento em call / condição especial (preco_call_brl) ·
  *  sem aéreo (preco_sem_aereo_brl). O closer escolhe QUAL vale pra cada pessoa; o valor
  *  vem da tabela e só o Operacional ajusta (trava também no banco). */
-export interface PrecosExpedicao { preco_venda_brl: number | null; preco_sem_aereo_brl?: number | null; preco_call_brl?: number | null }
+export interface PrecosExpedicao { preco_venda_brl: number | null; preco_sem_aereo_brl?: number | null; preco_call_brl?: number | null; preco_sem_aereo_call_brl?: number | null }
 
 /** = passageiros.condicao_pagamento. "expedamigo" só o Operacional define. */
-export type CondicaoPreco = "padrao" | "especial" | "sem_aereo" | "expedamigo";
+export type CondicaoPreco = "padrao" | "especial" | "sem_aereo" | "sem_aereo_call" | "expedamigo";
+const semAereo = (c: CondicaoPreco) => c === "sem_aereo" || c === "sem_aereo_call";
 export const CONDICOES_VENDA: { id: Exclude<CondicaoPreco, "expedamigo">; rotulo: string; ajuda: string }[] = [
   { id: "padrao", rotulo: "Preço padrão", ajuda: "Com aéreo, o preço de tabela." },
   { id: "especial", rotulo: "Fechamento em call", ajuda: "Condição especial de quem fecha na call." },
   { id: "sem_aereo", rotulo: "Sem aéreo", ajuda: "Só a parte terrestre." },
+  { id: "sem_aereo_call", rotulo: "Sem aéreo + call", ajuda: "Só a parte terrestre, fechando na call." },
 ];
 export const ROTULO_CONDICAO: Record<CondicaoPreco, string> = {
-  padrao: "Preço padrão", especial: "Fechamento em call", sem_aereo: "Sem aéreo", expedamigo: "ExpedAmigo",
+  padrao: "Preço padrão", especial: "Fechamento em call", sem_aereo: "Sem aéreo", sem_aereo_call: "Sem aéreo + call", expedamigo: "ExpedAmigo",
 };
-const CONDS = new Set<string>(["padrao", "especial", "sem_aereo", "expedamigo"]);
+const CONDS = new Set<string>(["padrao", "especial", "sem_aereo", "sem_aereo_call", "expedamigo"]);
 export function lerCondicao(c: string | null | undefined, aereo: boolean): CondicaoPreco {
   return c && CONDS.has(c) ? (c as CondicaoPreco) : aereo ? "padrao" : "sem_aereo";
 }
@@ -153,13 +155,13 @@ export const condicaoDe = (v: Pick<Viajante, "aereo_incluso" | "condicao">): Con
 export function precoTabela(exp: PrecosExpedicao | null | undefined, cond: boolean | CondicaoPreco): number | null {
   if (!exp) return null;
   const c: CondicaoPreco = cond === true ? "padrao" : cond === false ? "sem_aereo" : cond;
-  const v = c === "padrao" ? exp.preco_venda_brl : c === "sem_aereo" ? exp.preco_sem_aereo_brl : c === "especial" ? exp.preco_call_brl : null;
+  const v = c === "padrao" ? exp.preco_venda_brl : c === "sem_aereo" ? exp.preco_sem_aereo_brl : c === "sem_aereo_call" ? exp.preco_sem_aereo_call_brl : c === "especial" ? exp.preco_call_brl : null;
   return v == null || !(Number(v) > 0) ? null : Number(v);
 }
 
 /** A expedição tem algum preço cadastrado? */
 export const temPreco = (exp: PrecosExpedicao | null | undefined) =>
-  !!exp && [exp.preco_venda_brl, exp.preco_call_brl, exp.preco_sem_aereo_brl].some((x) => Number(x) > 0);
+  !!exp && [exp.preco_venda_brl, exp.preco_call_brl, exp.preco_sem_aereo_brl, exp.preco_sem_aereo_call_brl].some((x) => Number(x) > 0);
 
 /** O valor saiu da tabela? (null = não dá pra comparar: sem tabela ou sem valor). */
 export function valorAjustado(v: Pick<Viajante, "valor_contratado" | "aereo_incluso" | "condicao">, exp: PrecosExpedicao | null | undefined): boolean | null {
@@ -185,7 +187,7 @@ export function sugerirValor(v: Viajante, exp: PrecosExpedicao | null | undefine
 export function trocarCondicao(v: Viajante, cond: CondicaoPreco, exp: PrecosExpedicao | null | undefined): Viajante {
   const antes = condicaoDe(v);
   if (antes === cond && v.condicao) return v;
-  const novo: Viajante = { ...v, condicao: cond, aereo_incluso: cond !== "sem_aereo" };
+  const novo: Viajante = { ...v, condicao: cond, aereo_incluso: !semAereo(cond) };
   return { ...novo, valor_contratado: sugerirValor(novo, exp, antes) };
 }
 

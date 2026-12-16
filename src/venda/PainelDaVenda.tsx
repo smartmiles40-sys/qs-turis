@@ -16,14 +16,17 @@
 // Uso: <PainelDaVenda vendaId origem onFechar/> (modal). Venda nova: <PainelDaVenda
 // vendaId={null} …/> abre direto o passo 1 (o Subir venda) e, salvo, cai no painel.
 // -----------------------------------------------------------------------------
+import { codigoDaVenda } from "./codigoVenda";
 import { useCallback, useEffect, useState } from "react";
 import { Aviso, Botao, Etiqueta, Modal } from "@/rel/ui";
+import { garantirCartaoDaVenda } from "@/rel/lib/vendas";
 import { useQsAuth } from "@/contexts/QsAuthContext";
 import { TIPOS } from "@/propostas/lib";
 import { brl, dataHoraBr } from "@/closer/lib";
 import { nomeSugerido, type ResultadoPreVenda } from "@/closer/vendaItens";
 import { PassoAPasso } from "@/closer/PerfilPartes";
 import { usePixDoRef } from "./GerarPixVenda";
+import PixNoVencimento from "./PixNoVencimento";
 import GerarLinkVenda, { useLinksDoRef } from "./GerarLinkVenda";
 import ContratoBloco from "@/closer/ContratoBloco";
 import FichaFechamentoResumo from "@/closer/FichaFechamentoResumo";
@@ -111,12 +114,22 @@ export default function PainelDaVenda({ vendaId: vendaInicial, origem, onFechar,
       const x = await carregarVendaDoPainel(vendaId);
       if (!x) { setErro("Venda não encontrada (ou sem permissão pra ver)."); return; }
       setV(x); setErro(null);
+      // 15/12: venda do Rel sempre aparece no pipeline (Card próprio ou o Card de onde nasceu) e o Card segue o estado.
+      if (x.origem === "rel") void garantirCartaoDaVenda(x, currentUser?.id ?? null).catch(() => undefined);
     } catch (e) { setErro((e as Error).message); }
-  }, [vendaId]);
+  }, [vendaId]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { void carregar(); }, [carregar]);
 
   const abrirVenda = (etapa?: Etapa) => setSubindo({ etapa });
   const irParaContrato = () => document.getElementById("bloco-contrato-venda")?.scrollIntoView({ behavior: "smooth", block: "start" });
+
+  // 16/12: venda nova salva → o painel abre já rolado no contrato (o próximo passo).
+  const [focoContrato, setFocoContrato] = useState(false);
+  useEffect(() => {
+    if (!focoContrato || !v || subindo) return;
+    const t = setTimeout(() => { irParaContrato(); setFocoContrato(false); }, 350);
+    return () => clearTimeout(t);
+  }, [focoContrato, v, subindo]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const pixVenda = usePixDoRef(v?.id ?? null);   // 13/12: Pix gerados nesta venda
   const linksVenda = useLinksDoRef(v?.id ?? null); // 14/12: links de cartão (Pagar.me/Asaas) desta venda
@@ -128,7 +141,7 @@ export default function PainelDaVenda({ vendaId: vendaInicial, origem, onFechar,
         onSalvo={(r) => {
           setSubindo(null);
           onMudou?.(r);
-          if (r.vendaId) { setVendaId(r.vendaId); setAviso({ tom: r.tom, t: `${r.mensagem} Agora o passo 2: envie o contrato.` }); }
+          if (r.vendaId) { setVendaId(r.vendaId); setFocoContrato(true); setAviso({ tom: r.tom, t: `${r.mensagem} Agora o passo 2: envie o contrato.` }); }
           else onFechar();
         }} />
     ) : null;
@@ -181,7 +194,7 @@ export default function PainelDaVenda({ vendaId: vendaInicial, origem, onFechar,
             <div className="flex flex-wrap items-center gap-2">
               <Etiqueta tom={TOM_ESTADO[v.estado ?? ""] ?? "neutro"}>{ROTULO_ESTADO[v.estado ?? ""] ?? v.estado ?? "—"}</Etiqueta>
               <span className="text-[13px]" style={{ color: "var(--ink2)" }}>
-                {ROTULO_ORIGEM[v.origem] ?? v.origem} · subida em {dataHoraBr(v.criado_em)}
+                <b style={{ color: "var(--ink)" }} title="Código da venda: vai nos links e acha a venda nas compras no cartão">Cód. {codigoDaVenda(v.id)}</b> · {ROTULO_ORIGEM[v.origem] ?? v.origem} · subida em {dataHoraBr(v.criado_em)}
                 {v.valor_total ? <> · <b style={{ color: "var(--ink)" }}>{brl(v.valor_total)}</b></> : null}
                 {v.telefone ? ` · ${v.telefone}` : ""}{v.email ? ` · ${v.email}` : ""}
               </span>
@@ -207,8 +220,11 @@ export default function PainelDaVenda({ vendaId: vendaInicial, origem, onFechar,
             {!encerrada && <PassoAPasso passos={passos} pagamentos={{ contexto: { ref: v.id, setor: origem, cliente: v.titular, pessoas: [v.titular, ...v.pessoas.map((x) => x.nome ?? "")].filter(Boolean) }, total: Number(v.valor_total ?? 0) || totalItens, pix: pixVenda }}
               cartao={<div className="rounded-xl p-3 space-y-2" style={{ border: "1px solid var(--line)" }}>
                 <p className="text-[12px] font-semibold uppercase tracking-wider" style={{ color: "var(--ink3)" }}>Link de cartão · Pagar.me ou Asaas</p>
-                <GerarLinkVenda cadastro={{ clienteId: v.cliente_id }} refCard={v.id} setor={origem} cliente={v.titular} valorSugerido={Number(v.valor_total ?? 0) || totalItens || undefined} links={linksVenda} />
+                <GerarLinkVenda cadastro={{ clienteId: v.cliente_id }} refCard={v.id} setor={origem} cliente={v.titular} descricao={v.itens.map((i) => i.nome).filter(Boolean).join(" + ") || undefined} valorSugerido={Number(v.valor_total ?? 0) || totalItens || undefined} links={linksVenda} />
               </div>} />}
+
+            {/* 15/12 (0528): as parcelas em Pix que o QS cobra sozinho no dia do vencimento. */}
+            <PixNoVencimento vendaId={v.id} setor={origem} versao={`${v.estado}:${v.consolidada_em ?? ""}`} />
 
             {/* ── Passo 2: o mesmo bloco do contrato do cartão ── */}
             {(!encerrada || v.statusContrato) && (

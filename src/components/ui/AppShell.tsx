@@ -300,7 +300,7 @@ export default function AppShell({
           <span className="qs-nav__n">{preferencia === "auto" ? (isDark ? "escuro" : "claro") : "fixo"}</span>
         </button>
         {natal.epoca && (
-          <button type="button" className="qs-nav" onClick={natal.alternar} title="Toquinha, pisca-pisca e neve até 6/1">
+          <button type="button" className="qs-nav" onClick={natal.alternar} title="Gorro de Papai Noel no logo do QS até 6/1">
             <span aria-hidden style={{ width: 16, textAlign: "center", fontSize: 14, lineHeight: 1 }}>🎄</span>
             <span className="qs-nav__label">Clima de Natal</span>
             <span className="qs-nav__n">{natal.ligado ? "ligado" : "desligado"}</span>

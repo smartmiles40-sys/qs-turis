@@ -39,6 +39,26 @@ export const CAMPO_DEAL_CPF = 'UF_CRM_1762288761917';    // CPF — negócio (ap
 export const CAMPO_DEAL_NASC = 'UF_CRM_1756148121396';   // Data de nascimento — negócio
 export const CAMPO_CONTATO_CPF = 'UF_CRM_1749757426655'; // CPF — contato
 
+// 15/12 (time comercial: "o card criado dentro de outro não leva vendedor, SDR, expedição e data da
+// venda"): o filho HERDA do pai. Só preenche o vazio — o que alguém pôs no card do filho fica.
+// "Quem fez o agendamento" (SDR) e "Responsável pela reunião" (o closer, pro Dashboard e pra comissão)
+// têm o id no catálogo do banco: chegam em `camposHerdados` (ALIAS_HERDADOS, api/closer.js).
+// DE PROPÓSITO ficam de fora as datas de agendamento e de reunião: a reunião foi UMA só, e com elas
+// no filho a R.R e o bônus do SDR contariam em dobro.
+export const CAMPO_VENDEDOR = 'UF_CRM_1746633208073';
+export const CAMPO_EXPEDICAO = 'UF_CRM_1768941254969';   // "Nome da expedição" (enum)
+export const CAMPO_DATA_VENDA = 'UF_CRM_1767827179708';
+export const ALIAS_HERDADOS = ['sdr_agendou', 'resp_reuniao'];
+const HERDADOS_FIXOS = [CAMPO_VENDEDOR, CAMPO_EXPEDICAO, CAMPO_DATA_VENDA];
+const todosHerdados = (extras) => [...new Set([...HERDADOS_FIXOS, ...(extras || [])].filter((k) => /^UF_CRM_\w+$/.test(String(k || ''))))];
+/** O valor de um campo do card ('' = vazio; o Bitrix devolve null, '', false, [] ou 0 no enum vazio). */
+function valorHerdavel(card, k) {
+  const v = card?.[k];
+  const t = v === false || v === true ? '' : limpa(Array.isArray(v) ? v[0] : v);
+  if (!t || t === '0') return '';
+  return k === CAMPO_DATA_VENDA ? t.slice(0, 10) : t; // data sem fuso: não escorrega um dia
+}
+
 export const ROTULO_VINCULO = {
   conjuge: 'cônjuge', filho: 'filho(a)', pai_mae: 'pai/mãe', irmao: 'irmão(ã)', amigo: 'amigo(a)', outro: 'acompanhante',
 };
@@ -133,7 +153,7 @@ function comentarioDoFilho(pessoa, titularNome, dealPaiId) {
  *   dealPai = crm.deal.get do pai
  *   para    = { funil, coluna } (o mesmo destino do pai — planejarEspelho)
  */
-export function montarDealFilho({ pessoa, titularNome, dealPai, para, contatoId }) {
+export function montarDealFilho({ pessoa, titularNome, dealPai, para, contatoId, camposHerdados = [] }) {
   const c = pessoa?.cliente || {};
   const cpf = soDigitos(c.cpf);
   const nasc = /^\d{4}-\d{2}-\d{2}/.test(String(c.nascimento || '')) ? String(c.nascimento).slice(0, 10) : null;
@@ -152,6 +172,7 @@ export function montarDealFilho({ pessoa, titularNome, dealPai, para, contatoId 
   if (dealPai?.ASSIGNED_BY_ID) fields.ASSIGNED_BY_ID = dealPai.ASSIGNED_BY_ID;
   // Origem/fonte: o filho herda do pai (é a regra do Dashboard; aqui só deixa o card coerente).
   for (const k of CAMPOS_ORIGEM) if (limpa(dealPai?.[k])) fields[k] = dealPai[k];
+  for (const k of todosHerdados(camposHerdados)) { const v = valorHerdavel(dealPai, k); if (v) fields[k] = v; }
   const tipo = dealPai?.[CAMPO_TIPO_VENDA];
   const tipoTxt = String(Array.isArray(tipo) ? tipo[0] ?? '' : tipo ?? '');
   if (tipoTxt) fields[CAMPO_TIPO_VENDA] = tipoTxt;
@@ -170,7 +191,7 @@ export function montarDealFilho({ pessoa, titularNome, dealPai, para, contatoId 
  *   • filho levado à mão pra OUTRO funil: só a pessoa (botão) traz de volta —
  *     aí vai CATEGORY_ID + STAGE_ID (a execução usa crm.item.update).
  */
-export function diffDealFilho({ atual, desejado, lista, porPessoa = false }) {
+export function diffDealFilho({ atual, desejado, lista, porPessoa = false, camposHerdados = [] }) {
   const f = {};
   if (!atual) return f;
   if (limpa(atual.TITLE) !== limpa(desejado.TITLE)) f.TITLE = desejado.TITLE;
@@ -183,6 +204,8 @@ export function diffDealFilho({ atual, desejado, lista, porPessoa = false }) {
   for (const k of [CAMPO_DEAL_CPF, CAMPO_DEAL_NASC]) {
     if (desejado[k] && !limpa(Array.isArray(atual[k]) ? atual[k][0] : atual[k])) f[k] = desejado[k];
   }
+  // Herdados do pai: idem, só o vazio.
+  for (const k of todosHerdados(camposHerdados)) if (desejado[k] && !valorHerdavel(atual, k)) f[k] = desejado[k];
   const mesmoFunil = String(atual.CATEGORY_ID ?? '0') === String(desejado.CATEGORY_ID);
   if (!mesmoFunil) {
     if (porPessoa) { f.CATEGORY_ID = desejado.CATEGORY_ID; f.STAGE_ID = desejado.STAGE_ID; }
@@ -253,7 +276,7 @@ export function acharFilhoExistente(existentes, pessoa, titulo, opts = {}) {
  *   contatos     = { [pessoa.id]: contactId } achados antes (telefone/e-mail), sem criar
  *   nomesContato = { [contactId]: "Nome Completo" } dos contatos dos filhos existentes
  */
-export function planejarFamilia({ pessoas, titularNome, dealPai, para, lista, existentes = [], porPessoa = false, contatos = {}, nomesContato = {} }) {
+export function planejarFamilia({ pessoas, titularNome, dealPai, para, lista, existentes = [], porPessoa = false, contatos = {}, nomesContato = {}, camposHerdados = [] }) {
   const acoes = [];
   // Card que já é de alguém (id gravado) não serve pra outra pessoa.
   const ocupados = new Set((pessoas || []).map((p) => p.bitrix_deal_id).filter(Boolean).map(String));
@@ -277,9 +300,9 @@ export function planejarFamilia({ pessoas, titularNome, dealPai, para, lista, ex
       else acoes.push({ tipo: 'nada', pessoa: p, motivo: dealId ? 'já avisado' : 'saiu antes de ter card' });
       continue;
     }
-    const desejado = montarDealFilho({ pessoa: p, titularNome, dealPai, para, contatoId: achado?.CONTACT_ID || null });
+    const desejado = montarDealFilho({ pessoa: p, titularNome, dealPai, para, contatoId: achado?.CONTACT_ID || null, camposHerdados });
     if (!achado) { acoes.push({ tipo: 'criar', pessoa: p, fields: desejado }); continue; }
-    const fields = diffDealFilho({ atual: achado, desejado, lista, porPessoa });
+    const fields = diffDealFilho({ atual: achado, desejado, lista, porPessoa, camposHerdados });
     acoes.push({ tipo: Object.keys(fields).length ? 'atualizar' : 'igual', pessoa: p, dealId: String(achado.ID), fields });
   }
   return acoes;
@@ -385,7 +408,7 @@ async function atualizarFilho(dealId, fields, { bx }) {
  *           noBitrix: [{pessoaId, dealId, valor}], valorNoBitrix }.
  * Nunca lança: erro de uma pessoa fica na linha dela (bitrix_status='erro').
  */
-export async function espelharFamilia({ familia, titularNome, dealPai, para, lista, porPessoa = false, cancelada = null }, { bx, rest, agora = () => new Date().toISOString() }) {
+export async function espelharFamilia({ familia, titularNome, dealPai, para, lista, porPessoa = false, cancelada = null, camposHerdados = [] }, { bx, rest, agora = () => new Date().toISOString() }) {
   const out = { criados: [], atualizados: 0, iguais: 0, avisados: 0, canceladasAvisadas: 0, erros: [], noBitrix: [], valorNoBitrix: 0 };
   const pessoas = familia?.pessoas || [];
   if (!pessoas.some((p) => !p.comprador)) return out;
@@ -402,7 +425,8 @@ export async function espelharFamilia({ familia, titularNome, dealPai, para, lis
   try {
     existentes = (await bx('crm.deal.list', {
       filter: { [CAMPO_ID_PAI]: String(dealPai.ID) },
-      select: ['ID', 'TITLE', 'CONTACT_ID', 'CATEGORY_ID', 'STAGE_ID', 'OPPORTUNITY', CAMPO_ID_PAI, CAMPO_DEAL_CPF, CAMPO_DEAL_NASC],
+      select: ['ID', 'TITLE', 'CONTACT_ID', 'CATEGORY_ID', 'STAGE_ID', 'OPPORTUNITY', CAMPO_ID_PAI, CAMPO_DEAL_CPF, CAMPO_DEAL_NASC,
+        ...todosHerdados(camposHerdados)], // sem eles no select, o preenchido pareceria vazio
     })) || [];
   } catch (e) {
     out.erros.push({ nome: 'família', msg: `não consegui listar os cards filhos (${e?.message || 'erro'})` });
@@ -434,7 +458,7 @@ export async function espelharFamilia({ familia, titularNome, dealPai, para, lis
     }
   }
 
-  const acoes = planejarFamilia({ pessoas, titularNome, dealPai, para, lista, existentes, porPessoa, contatos, nomesContato });
+  const acoes = planejarFamilia({ pessoas, titularNome, dealPai, para, lista, existentes, porPessoa, contatos, nomesContato, camposHerdados });
   const marcar = (p, campos) => rest(`qs_venda_pessoas?id=eq.${p.id}`, {
     method: 'PATCH', prefer: 'return=minimal', body: { ...campos, bitrix_em: agora(), atualizado_em: agora() },
   }).catch((e) => console.warn('[closer-familia] marcar', p.id, e?.message));

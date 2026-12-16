@@ -37,6 +37,11 @@
 //     serve à venda subida por Operacional/Relacionamento (prop `venda`, sem cartão do
 //     closer) — mesmos botões, contrato por pessoa e modo manual. O contrato fica ligado
 //     à venda (qs_contratos.venda_id, 0502). "Adicionar quem vai junto" abre a venda.
+//   • 15/12 (time comercial: "toda vez que sair tenho que colocar de novo os mesmos campos"):
+//     "Salvar rascunho" na prévia (0526), um por contrato. Fechar com algo não salvo pergunta
+//     antes; ao abrir volta o que foi salvo. Enviar apaga o rascunho.
+//   • 15/12: na família, "Copiar os dados da viagem de: Fulano" puxa o contrato de outra pessoa
+//     (rascunho ou já enviado). Nunca leva dados pessoais nem o valor.
 // -----------------------------------------------------------------------------
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Aviso, Botao, Campo, Entrada, Etiqueta, Modal } from "@/rel/ui";
@@ -44,10 +49,11 @@ import { brl, dataHoraBr, nomeDoLead, useConfigDaArea, type Negocio } from "./li
 import { statusDosContratos } from "@/venda/passosDaVenda";
 import { rotuloVinculo } from "@/venda/familiaRegras";
 import EditarQuemVai from "@/venda/EditarQuemVai";
-import { comFaltaDeDado, quemRecebeAgora, resumoDoEnvio, rotuloEnviarTodos } from "./contratoFamiliaTela";
+import { comFaltaDeDado, copiarDadosDaViagem, quemRecebeAgora, resumoDoEnvio, rotuloEnviarTodos } from "./contratoFamiliaTela";
 import {
   NOME_STATUS_CONTRATO, ROTULOS, TOM_STATUS_CONTRATO, atualizarContrato, cancelarContrato, contratoManual, enviarContrato,
   enviarContratosDaFamilia, enviosDoCartao, errosDoContrato, familiaDoContrato, linkDoPdf, pdfDeTeste, previaDoContrato, textoDoCadastro,
+  camposDaPessoa, descartarRascunho, mudouDesde, salvarRascunho,
   type CamposContrato, type DonoContrato, type EnvioContrato, type FamiliaContrato, type PessoaContrato, type Previa, type ResultadoPessoa,
 } from "./contrato";
 
@@ -371,6 +377,7 @@ function ContratosDaFamilia({ dono, fam, automatico, perdido, onRecarregar }: {
                 <Etiqueta tom={p.comprador ? "rel" : "neutro"}>{rotuloVinculo(p)}</Etiqueta>
                 {p.menor && <Etiqueta tom="aviso">Menor{p.idade != null ? ` · ${p.idade} anos` : ""}</Etiqueta>}
                 <span className="text-[13px] font-semibold" style={{ color: "var(--ink)" }}>{p.valor != null ? brl(p.valor) : "sem valor"}</span>
+                {p.rascunho_em && !p.ativo && <Etiqueta tom="aviso">Rascunho salvo {dataHoraBr(p.rascunho_em)}</Etiqueta>}
               </div>
               <p className="text-[12px] mt-1" style={{ color: "var(--ink2)" }}>
                 Assina: {p.assina.proprio ? <b>o próprio</b> : <>responsável: <b>{p.assina.nome ?? "—"}</b></>}
@@ -441,7 +448,7 @@ function ContratosDaFamilia({ dono, fam, automatico, perdido, onRecarregar }: {
       )}
 
       {previaDe && (
-        <PreviaContrato dono={dono} statusContrato={null} pessoa={previaDe} jaTemAtivo={Boolean(previaDe.ativo)} onFechar={() => setPreviaDe(null)}
+        <PreviaContrato dono={dono} statusContrato={null} pessoa={previaDe} outras={pessoas.filter((p) => p.venda_pessoa_id !== previaDe.venda_pessoa_id)} jaTemAtivo={Boolean(previaDe.ativo)} onFechar={(salvou) => { setPreviaDe(null); if (salvou) void onRecarregar(); }}
           onEnviado={(msg, tom) => { setPreviaDe(null); setAviso({ tom, t: msg }); void onRecarregar(); }} />
       )}
 
@@ -475,10 +482,12 @@ function ContratosDaFamilia({ dono, fam, automatico, perdido, onRecarregar }: {
 // ═════════════════════════════════════════════════════════════════════════════
 // PRÉVIA E ENVIO
 // ═════════════════════════════════════════════════════════════════════════════
-function PreviaContrato({ dono, statusContrato, jaTemAtivo, onFechar, onEnviado, pessoa = null }: {
-  dono: DonoContrato; statusContrato: string | null; jaTemAtivo: boolean; onFechar: () => void; onEnviado: (msg: string, tom: "ok" | "aviso" | "erro") => void;
+function PreviaContrato({ dono, statusContrato, jaTemAtivo, onFechar, onEnviado, pessoa = null, outras = [] }: {
+  dono: DonoContrato; statusContrato: string | null; jaTemAtivo: boolean; onFechar: (salvouRascunho: boolean) => void; onEnviado: (msg: string, tom: "ok" | "aviso" | "erro") => void;
   /** 0352: o contrato DESTA pessoa da família (sem = o contrato do cartão). */
   pessoa?: PessoaContrato | null;
+  /** As outras pessoas da família (pra copiar os dados da viagem do contrato delas). */
+  outras?: PessoaContrato[];
 }) {
   const vpId = pessoa?.venda_pessoa_id ?? null;
   const [previa, setPrevia] = useState<Previa | null>(null);
@@ -490,14 +499,101 @@ function PreviaContrato({ dono, statusContrato, jaTemAtivo, onFechar, onEnviado,
   const [confirmarSubstituir, setConfirmarSubstituir] = useState(false);
   const [gerandoPdf, setGerandoPdf] = useState(false);
   const [cadastroMsg, setCadastroMsg] = useState<string | null>(null);
+  // 0526: rascunho. `base` = o que está salvo (ou veio na abertura); diferente dele = não salvo.
+  const [base, setBase] = useState<CamposContrato | null>(null);
+  const [rascunho, setRascunho] = useState<{ em: string; por: string | null } | null>(null);
+  const [conflitos, setConflitos] = useState<(keyof CamposContrato)[]>([]);
+  const [salvando, setSalvando] = useState(false);
+  const [mexeuNoRascunho, setMexeuNoRascunho] = useState(false);
+  const [perguntar, setPerguntar] = useState<null | "sair" | "descartar">(null);
+
+  function receber(p: Previa) {
+    const campos = p.rascunho?.campos ?? p.campos;
+    setPrevia(p);
+    setC(campos);
+    setBase(campos);
+    setRascunho(p.rascunho ? { em: p.rascunho.salvoEm, por: p.rascunho.salvoPor } : null);
+    setConflitos(p.rascunho?.conflitos ?? []);
+    setCopia(null);
+  }
 
   useEffect(() => {
     let vivo = true;
     previaDoContrato(dono, vpId)
-      .then((p) => { if (vivo) { setPrevia(p); setC(p.campos); } })
+      .then((p) => { if (vivo) receber(p); })
       .catch((e) => { if (vivo) setErroCarga((e as Error).message); });
     return () => { vivo = false; };
   }, [JSON.stringify(dono), vpId]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Copiar de outra pessoa: só quem tem rascunho ou contrato já feito. `antes` = pra desfazer.
+  const deQuemCopiar = outras.filter((p) => p.rascunho_em || (p.atual && p.atual.modo !== "manual"));
+  const [copiando, setCopiando] = useState(false);
+  const [copia, setCopia] = useState<{ de: string; mudou: string[]; antes: CamposContrato } | null>(null);
+  const nomeDoCampo = (k: string) => (k === "tipo" ? "Modelo" : ROTULOS.find((r) => r.k === k)?.rotulo ?? k);
+
+  async function copiarDe(p: PessoaContrato) {
+    if (!c || !previa) return;
+    setErro(null);
+    setCopiando(true);
+    try {
+      const de = await camposDaPessoa(dono, p);
+      if (!de) { setErro(`Não achei dados preenchidos no contrato de ${p.nome ?? "essa pessoa"}.`); return; }
+      // O aéreo que a venda define por pessoa continua o desta pessoa.
+      const r = copiarDadosDaViagem(de, c, previa.origem.passagem === "viajante" ? ["passagem"] : []);
+      setCopia({ de: p.nome ?? "outra pessoa", mudou: r.mudou, antes: c });
+      setC(r.campos);
+    } catch (e) {
+      setErro((e as Error).message);
+    } finally {
+      setCopiando(false);
+    }
+  }
+
+  const naoSalvo = mudouDesde(base, c);
+  const podeRascunho = previa?.rascunhoLigado === true;
+  const ocupado = enviando || salvando || copiando;
+
+  function tentarFechar() {
+    if (ocupado) return;
+    if (naoSalvo) setPerguntar("sair");
+    else onFechar(mexeuNoRascunho);
+  }
+
+  async function salvar(eFechar = false) {
+    if (!c || !previa) return;
+    setErro(null);
+    setSalvando(true);
+    try {
+      const r = await salvarRascunho(dono, c, previa, vpId);
+      if (eFechar) { onFechar(true); return; }
+      setBase(c);
+      setRascunho({ em: r.salvoEm, por: null });
+      setConflitos([]);
+      setCopia(null);
+      setMexeuNoRascunho(true);
+      setPerguntar(null);
+    } catch (e) {
+      setPerguntar(null);
+      setErro(`O rascunho NÃO foi salvo: ${(e as Error).message}`);
+    } finally {
+      setSalvando(false);
+    }
+  }
+
+  async function descartar() {
+    setErro(null);
+    setSalvando(true);
+    try {
+      await descartarRascunho(dono, vpId);
+      setMexeuNoRascunho(true);
+      receber(await previaDoContrato(dono, vpId));
+    } catch (e) {
+      setErro((e as Error).message);
+    } finally {
+      setPerguntar(null);
+      setSalvando(false);
+    }
+  }
 
   const erros = useMemo(() => (c ? errosDoContrato(c) : {}), [c]);
   const temErro = Object.keys(erros).length > 0;
@@ -548,21 +644,34 @@ function PreviaContrato({ dono, statusContrato, jaTemAtivo, onFechar, onEnviado,
   const mudar = (k: keyof CamposContrato, v: string) => setC((x) => (x ? { ...x, [k]: v } : x));
 
   return (
-    <Modal aberto titulo={`${previa && !automatico ? "Montar contrato" : "Enviar contrato"}${pessoa ? ` — ${pessoa.nome ?? "viajante"}` : ""}`} onFechar={onFechar} largura={820}
-      rodape={<>
-        <Botao variante="fantasma" onClick={onFechar} disabled={enviando}>Fechar</Botao>
-        <Botao variante={previa && !automatico ? "primario" : "secundario"} onClick={() => void verPdf()} disabled={enviando || gerandoPdf || !c}>
+    <Modal aberto titulo={`${previa && !automatico ? "Montar contrato" : "Enviar contrato"}${pessoa ? ` — ${pessoa.nome ?? "viajante"}` : ""}`} onFechar={tentarFechar} largura={820}
+      rodape={perguntar === "sair" ? (
+        <div className="flex flex-wrap items-center justify-end gap-2 w-full">
+          <span className="text-[13px] font-semibold flex-1 min-w-[200px]" style={{ color: "var(--ink)" }}>Você mudou o contrato e não salvou.</span>
+          <Botao variante="fantasma" disabled={salvando} onClick={() => setPerguntar(null)}>Continuar editando</Botao>
+          <Botao variante="perigo" disabled={salvando} onClick={() => onFechar(mexeuNoRascunho)}>Sair sem salvar</Botao>
+          {podeRascunho && <Botao variante="primario" disabled={salvando} onClick={() => void salvar(true)}>{salvando ? "Salvando…" : "Salvar rascunho e sair"}</Botao>}
+        </div>
+      ) : <div className="flex flex-wrap justify-end gap-2 w-full">
+        <Botao variante="fantasma" onClick={tentarFechar} disabled={ocupado}>Fechar</Botao>
+        {podeRascunho && (
+          <Botao variante="secundario" onClick={() => void salvar()} disabled={ocupado || !c || (!naoSalvo && Boolean(rascunho) && !conflitos.length)}
+            title="Guarda o que você digitou pra continuar depois. Não envia nada ao cliente.">
+            {salvando ? "Salvando…" : rascunho && !naoSalvo && !conflitos.length ? "Rascunho salvo" : "Salvar rascunho"}
+          </Botao>
+        )}
+        <Botao variante={previa && !automatico ? "primario" : "secundario"} onClick={() => void verPdf()} disabled={ocupado || gerandoPdf || !c}>
           {gerandoPdf ? "Montando o PDF…" : previa && !automatico ? "Gerar o PDF do contrato" : "Ver PDF"}
         </Botao>
         {previa && !automatico ? null : confirmarSubstituir ? (
-          <Botao variante="perigo" disabled={enviando} onClick={() => void enviar(true)}>{enviando ? "Gerando e enviando…" : "Sim, cancelar o anterior e enviar este"}</Botao>
+          <Botao variante="perigo" disabled={ocupado} onClick={() => void enviar(true)}>{enviando ? "Gerando e enviando…" : "Sim, cancelar o anterior e enviar este"}</Botao>
         ) : (
-          <Botao variante="primario" disabled={enviando || !c || !automatico} onClick={() => void enviar(false)}
+          <Botao variante="primario" disabled={ocupado || !c || !automatico} onClick={() => void enviar(false)}
             title={automatico ? undefined : "O envio automático não está configurado."}>
             {enviando ? "Gerando e enviando… (até 1 min)" : "Gerar e enviar pelo ZapSign"}
           </Botao>
         )}
-      </>}>
+      </div>}>
       {erroCarga && <Aviso tom="erro">{erroCarga}</Aviso>}
       {!c && !erroCarga && <p className="text-sm" style={{ color: "var(--ink3)" }}>Juntando os dados da venda, do cliente e do Bitrix…</p>}
       {c && previa && (
@@ -576,6 +685,24 @@ function PreviaContrato({ dono, statusContrato, jaTemAtivo, onFechar, onEnviado,
           {previa.avisoBitrix && <Aviso>{previa.avisoBitrix} Os campos do Bitrix ficaram de fora — preencha à mão.</Aviso>}
           {confirmarSubstituir && <Aviso tom="erro">Este cliente já tem um contrato {statusContrato === "assinado" ? "ASSINADO" : "aguardando assinatura"}. Enviar de novo cancela o anterior (no ZapSign também).</Aviso>}
           {erro && <Aviso tom="erro">{erro}</Aviso>}
+          {rascunho && (
+            <Aviso tom="ok">
+              <b>Rascunho salvo em {dataHoraBr(rascunho.em)}</b>{rascunho.por ? ` por ${rascunho.por}` : ""}. Ainda não foi enviado ao cliente.{" "}
+              {perguntar === "descartar" ? (
+                <>
+                  Apagar o que foi digitado e buscar tudo de novo da venda e do cadastro?{" "}
+                  <button type="button" className="underline font-semibold" disabled={ocupado} onClick={() => void descartar()}>Sim, descartar</button>{" · "}
+                  <button type="button" className="underline" disabled={ocupado} onClick={() => setPerguntar(null)}>Não</button>
+                </>
+              ) : <button type="button" className="underline" disabled={ocupado} onClick={() => setPerguntar("descartar")}>Descartar e puxar os dados de novo</button>}
+            </Aviso>
+          )}
+          {conflitos.length > 0 && (
+            <Aviso>
+              Depois que o rascunho foi salvo, a venda ou o cadastro mudou. Ficou o que está no rascunho — confira:{" "}
+              {conflitos.map((k) => `${ROTULOS.find((r) => r.k === k)?.rotulo ?? (k === "tipo" ? "Modelo" : k)} (agora: ${k === "tipo" ? (previa.campos.tipo === "expedicao" ? "expedição" : "pacote") : previa.campos[k].slice(0, 80)})`).join("; ")}.
+            </Aviso>
+          )}
           {cadastroMsg && <Aviso tom="ok">{cadastroMsg}</Aviso>}
           {!pessoa && (previa.viajantes?.length ?? 0) > 1 && (
             <Aviso>
@@ -594,6 +721,27 @@ function PreviaContrato({ dono, statusContrato, jaTemAtivo, onFechar, onEnviado,
           )}
           {(previa.bloqueios?.length ?? 0) > 0 && <Aviso tom="erro">{previa.bloqueios!.join(" ")}</Aviso>}
           {(previa.avisos?.length ?? 0) > 0 && <Aviso>{previa.avisos!.join(" ")}</Aviso>}
+
+          {deQuemCopiar.length > 0 && (
+            <div className="flex flex-wrap gap-2 items-center">
+              <span className="text-[13px] font-semibold" style={{ color: "var(--ink2)" }}>Copiar os dados da viagem de:</span>
+              {deQuemCopiar.map((p) => (
+                <Botao key={p.venda_pessoa_id} variante="secundario" disabled={ocupado} onClick={() => void copiarDe(p)}
+                  title="Copia destino, inclusos, datas, forma de pagamento e o resto da viagem. Não copia dados pessoais nem o valor.">
+                  {p.nome ?? "Sem nome"}
+                </Botao>
+              ))}
+              {copiando && <span className="text-[12px]" style={{ color: "var(--ink3)" }}>Copiando…</span>}
+            </div>
+          )}
+          {copia && (copia.mudou.length ? (
+            <Aviso>
+              Copiado de <b>{copia.de}</b>: {copia.mudou.map(nomeDoCampo).join(", ")}. Os dados pessoais e o valor continuam os
+              {pessoa?.nome ? ` de ${pessoa.nome.split(" ")[0]}` : " desta pessoa"}.
+              {copia.mudou.includes("forma_pagamento") ? " Confira a forma de pagamento se ela citar valores." : ""} Falta salvar ou enviar.{" "}
+              <button type="button" className="underline" disabled={ocupado} onClick={() => { setC(copia.antes); setCopia(null); }}>Desfazer a cópia</button>
+            </Aviso>
+          ) : <Aviso>Nada pra copiar de <b>{copia.de}</b>: os dados da viagem já estão iguais.</Aviso>)}
 
           <div className="flex flex-wrap gap-2 items-center">
             <span className="text-[13px] font-semibold" style={{ color: "var(--ink2)" }}>Modelo:</span>

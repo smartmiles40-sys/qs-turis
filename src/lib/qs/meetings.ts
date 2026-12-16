@@ -29,6 +29,7 @@ import { recarregarBloqueio } from "@/lib/qs/bloqueioDesfecho";
 import { chipDaTemperatura, normalizeTemperature } from "@/lib/leadScore";
 import { ehProdutoTipo, rotuloDoProduto } from "@/lib/qs/produtoGanho";
 import { fetchRotas } from "@/lib/qs/produtoGanhoDados";
+import { achaChoque, fimDaReuniao, reunioesQueAcompanham, STATUS_QUE_ACOMPANHAM, type ReuniaoDaTroca } from "@/lib/qs/trocaEspecialista";
 import type { ChannelType, Meeting, MeetingSal, MeetingStatus, MeetingTipo } from "@/components/sdr/types";
 
 // ── Configuração da atividade de confirmação ────────────────────────────────
@@ -406,6 +407,145 @@ export async function transferirLeadProCloser(
     }
   } catch (e) {
     console.warn("[meetings] transferência pro closer falhou:", e);
+  }
+}
+
+// ── Trocar o especialista (handover, 16/12/2026) ────────────────────────────
+// Mesmo horário, outro especialista: mexe na PRÓPRIA linha, então não conta como
+// reagendamento. Três tempos, nesta ordem: trocar → passar o lead → efeitos.
+// Se o lead não passar, `desfazer` devolve a reunião a quem estava.
+
+export interface TrocaDeEspecialista {
+  trocadas: { antes: Meeting; depois: Meeting }[];
+  desfazer: () => Promise<boolean>;
+}
+
+export async function trocarEspecialista(input: {
+  leadId: string;
+  closerId: string;
+  closerNome: string;
+  por?: string | null;
+}): Promise<{ ok: true; troca: TrocaDeEspecialista } | { ok: false; error: string }> {
+  // Lê do banco, não da tela: a ficha pode estar aberta há horas.
+  const { data, error } = await supabase
+    .from("qs_meetings")
+    .select("*, lead:qs_leads(*)")
+    .eq("lead_id", input.leadId)
+    .in("status", [...STATUS_QUE_ACOMPANHAM]);
+  if (error) return { ok: false, error: `Não deu para conferir as reuniões do lead: ${error.message}` };
+  const alvo = reunioesQueAcompanham((data ?? []) as Meeting[], input.closerId);
+
+  const trocadas: TrocaDeEspecialista["trocadas"] = [];
+  const desfazer = async () => {
+    let tudo = true;
+    for (const { antes } of trocadas) {
+      const { data: volta, error: erro } = await supabase
+        .from("qs_meetings")
+        .update({ closer_id: antes.closer_id ?? null, meeting_owner: antes.meeting_owner ?? null, notes: antes.notes ?? null })
+        .eq("id", antes.id)
+        .select("id");
+      if (erro || !volta?.length) tudo = false;
+    }
+    return tudo;
+  };
+  if (!alvo.length) return { ok: true, troca: { trocadas, desfazer } };
+
+  // Confere a agenda do novo especialista ANTES de mexer em qualquer coisa. A trava do banco segue valendo.
+  const { data: agenda, error: erroAgenda } = await supabase
+    .from("qs_meetings")
+    .select("id, status, scheduled_at, ends_at, duration_min, closer_id")
+    .eq("closer_id", input.closerId)
+    .in("status", ["agendada", "confirmada", "realizada", "aguardando_aprovacao"])
+    .lt("scheduled_at", new Date(Math.max(...alvo.map(fimDaReuniao))).toISOString())
+    .gt("ends_at", alvo[0].scheduled_at);
+  if (erroAgenda) return { ok: false, error: `Não deu para conferir a agenda de ${input.closerNome}: ${erroAgenda.message}` };
+  const ocupado = (quando: string) => `${input.closerNome} já tem reunião nesse horário (${formatDateTime(quando)}). Escolha outro especialista ou remarque a reunião.`;
+  for (const m of alvo) {
+    if (achaChoque(m, (agenda ?? []) as ReuniaoDaTroca[])) return { ok: false, error: ocupado(m.scheduled_at) };
+  }
+
+  const hoje = formatDateTime(new Date()).split(" ")[0];
+  for (const m of alvo) {
+    const rastro = `↻ Especialista trocado de ${m.meeting_owner ?? "ninguém"} para ${input.closerNome} (por ${input.por ?? "alguém"} em ${hoje})`;
+    const { data: linhas, error: erro } = await supabase
+      .from("qs_meetings")
+      .update({ closer_id: input.closerId, meeting_owner: input.closerNome, notes: m.notes ? `${rastro}\n${m.notes}` : rastro })
+      .eq("id", m.id)
+      .eq("scheduled_at", m.scheduled_at)
+      .in("status", [...STATUS_QUE_ACOMPANHAM])
+      .select();
+    const nova = (linhas ?? [])[0] as Meeting | undefined;
+    if (erro || !nova) {
+      const voltou = await desfazer();
+      const motivo = isConflict(erro)
+        ? ocupado(m.scheduled_at)
+        : erro?.message ?? "Você não pode trocar o especialista desta reunião, ou ela acabou de mudar. Atualize a página ou peça ao coordenador.";
+      return { ok: false, error: voltou ? motivo : `${motivo} Atenção: confira a Agenda, uma reunião deste lead ficou com ${input.closerNome}.` };
+    }
+    trocadas.push({ antes: m, depois: nova });
+  }
+  return { ok: true, troca: { trocadas, desfazer } };
+}
+
+/** Depois que o lead passou: convite do Google, tarefas e Bitrix. Falha aqui vira aviso, não desfaz a troca. */
+export async function efeitosDaTrocaDeEspecialista(
+  trocadas: TrocaDeEspecialista["trocadas"],
+  closerNome: string,
+  bitrixId?: string | null,
+): Promise<void> {
+  for (const { antes, depois } of trocadas) {
+    // Pedido ainda não aprovado não tem convite, tarefa nem Bitrix: nascem na aprovação, já com o novo.
+    if (depois.status === "aguardando_aprovacao") continue;
+
+    if (depois.calendar_event_id) {
+      const r = await reagendarEvento({
+        meetingId: depois.id,
+        eventId: depois.calendar_event_id,
+        inicio: depois.scheduled_at,
+        fim: depois.ends_at ?? undefined,
+        closerAnteriorId: antes.closer_id ?? depois.closer_id,
+      });
+      if (!r.ok && !r.desligado) {
+        notifyError(`A reunião passou para ${closerNome}, mas o convite do Google não mudou (${r.aviso}) — mande o link da sala para ${closerNome}.`);
+      }
+    }
+
+    // Só atualiza o texto da confirmação que já existe. Não usa ensureConfirmTask:
+    // a tarefa do SDR é invisível pro closer e ela criaria uma segunda.
+    const { error } = await supabase
+      .from("qs_tasks")
+      .update({ notes: confirmTaskNotes({ scheduled_at: depois.scheduled_at }, closerNome) })
+      .contains("tags", [meetingTag(depois.id), "confirmar"])
+      .in("status", ["pendente", "atrasada"]);
+    if (error) console.warn("[meetings] texto da confirmação não atualizado:", error.message);
+
+    await ensureOutcomeTask({
+      meetingId: depois.id,
+      leadId: depois.lead_id,
+      closerId: depois.closer_id,
+      ownerId: depois.owner_id,
+      scheduledAt: depois.scheduled_at,
+      endsAt: depois.ends_at,
+      durationMin: depois.duration_min,
+      leadName: depois.lead_name ?? antes.lead_name,
+    });
+
+    notifyBitrix("reuniao", {
+      lead_id: depois.lead_id,
+      meeting_id: depois.id,
+      bitrix_id: bitrixId ?? antes.lead?.bitrix_id,
+      full_name: depois.lead_name ?? antes.lead_name ?? null,
+      title: depois.title,
+      scheduled_at: depois.scheduled_at,
+      duration_min: depois.duration_min,
+      location: depois.location,
+      meeting_link: depois.meeting_link,
+      notes: depois.notes,
+      scheduled_by: depois.scheduled_by,
+      meeting_owner: depois.meeting_owner,
+      client_email: depois.client_email,
+      booking_date: depois.booking_date,
+    });
   }
 }
 

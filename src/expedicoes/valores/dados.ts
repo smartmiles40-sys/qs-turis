@@ -14,6 +14,7 @@ import { pagoEfetivo } from "./fontePago";
 export const CONDICOES: { id: CondicaoPagamento; rotulo: string; dica: string }[] = [
   { id: "padrao", rotulo: "Padrão", dica: "preço cheio, com aéreo" },
   { id: "sem_aereo", rotulo: "Sem aéreo", dica: "cliente comprou só o terrestre" },
+  { id: "sem_aereo_call", rotulo: "Sem aéreo + call", dica: "só o terrestre, fechado na call" },
   { id: "expedamigo", rotulo: "ExpedAmigo", dica: "condição de quem já viajou com a gente" },
   { id: "especial", rotulo: "Especial", dica: "descreva a condição" },
 ];
@@ -96,17 +97,18 @@ export async function salvarValores(paxId: string, patch: PatchValor) {
   return data;
 }
 
-/** Os 3 preços da expedição (0439): padrão = preco_venda_brl · em call = preco_call_brl · sem aéreo = preco_sem_aereo_brl. */
-export type CampoPreco = "preco_venda_brl" | "preco_call_brl" | "preco_sem_aereo_brl";
+/** Os preços da expedição (0439 + 0529): padrão = preco_venda_brl · em call = preco_call_brl · sem aéreo = preco_sem_aereo_brl · sem aéreo + call = preco_sem_aereo_call_brl. */
+export type CampoPreco = "preco_venda_brl" | "preco_call_brl" | "preco_sem_aereo_brl" | "preco_sem_aereo_call_brl";
 export async function salvarPrecoReferencia(expId: string, campo: CampoPreco, valor: number | null) {
   const patch = campo === "preco_venda_brl" ? { preco_venda_brl: valor ?? 0 } : { [campo]: valor };
   erroOuDados(await supabase.from("expedicoes").update(patch).eq("id", expId));
 }
 
 /** Referência sugerida pra condição (ExpedAmigo não tem preço de tabela). */
-export function precoSugerido(c: CondicaoPagamento | null | undefined, comAereo: number | null | undefined, semAereo: number | null | undefined, call?: number | null): number | null {
+export function precoSugerido(c: CondicaoPagamento | null | undefined, comAereo: number | null | undefined, semAereo: number | null | undefined, call?: number | null, semAereoCall?: number | null): number | null {
   if ((c ?? "padrao") === "padrao") return comAereo && comAereo > 0 ? comAereo : null;
   if (c === "sem_aereo") return semAereo && semAereo > 0 ? semAereo : null;
+  if (c === "sem_aereo_call") return semAereoCall && Number(semAereoCall) > 0 ? Number(semAereoCall) : null;
   if (c === "especial") return call && Number(call) > 0 ? Number(call) : null;
   return null;
 }
@@ -121,7 +123,7 @@ export function totais(pax: PaxValor[], planos?: Map<string, PlanoFin>) {
   const recebido = ativos.reduce((s, p) => s + pagoDe(p, planos), 0);
   const aReceber = ativos.reduce((s, p) => s + Math.max(0, Number(p.valor_contratado_brl || 0) - pagoDe(p, planos)), 0);
   const porStatus: Record<StatusFin, number> = { "Sem valor": 0, "Em aberto": 0, Parcial: 0, Quitado: 0 };
-  const porCondicao: Record<CondicaoPagamento, number> = { padrao: 0, sem_aereo: 0, expedamigo: 0, especial: 0 };
+  const porCondicao: Record<CondicaoPagamento, number> = { padrao: 0, sem_aereo: 0, sem_aereo_call: 0, expedamigo: 0, especial: 0 };
   for (const p of ativos) {
     porStatus[statusFin(Number(p.valor_contratado_brl || 0), pagoDe(p, planos))]++;
     porCondicao[p.condicao_pagamento ?? "padrao"]++;

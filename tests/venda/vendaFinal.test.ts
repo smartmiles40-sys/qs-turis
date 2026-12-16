@@ -116,7 +116,8 @@ test("12/11: a tela confere o mesmo que o banco (CPF, nascimento, contato, data 
   assert.ok(f.includes("TESTE CLAUDE: falta a data de nascimento."));
   assert.ok(f.includes("teste 1: falta a data de nascimento."));
   assert.ok(!f.some((x) => /teste 1: falta o CPF/.test(x)));
-  assert.ok(f.includes("Pagamento 1: falta a data.") && f.includes("Pagamento 2: falta a data."));
+  // 16/12: a data virou obrigatória na própria linha (diz que data: do pagamento / até quando paga o link).
+  assert.ok(f.some((x) => /^Pagamento 1: coloque a data do pagamento/.test(x)) && f.some((x) => /^Pagamento 2: coloque a data \(até quando o cliente paga o link\)/.test(x)), f.join(" | "));
   assert.ok(!f.some((x) => /telefone ou e-mail/.test(x)), "tem telefone");
   assert.equal(F.passoDaFalta("teste 1: falta a data de nascimento."), F.PASSO.quem);
   assert.equal(F.passoDaFalta("Pagamento 2: falta a data."), F.PASSO.pagamento);
@@ -188,8 +189,10 @@ test("quem sai de uma lista sai da outra (e solta quarto/responsável)", () => {
   assert.equal(r[1].responsavel, "");
 });
 
-test("01/12: só 6 formas de pagamento; antiga não passa; Pix entrada é 1 parcela", () => {
-  assert.deepEqual(Object.keys(F.FORMAS_LINHA), ["pix_entrada", "pix", "credito", "credito_recorrente", "link", "transferencia"]);
+test("16/12: só 5 formas (Crédito virou Link de pagamento); antiga não passa; Pix entrada é 1 parcela", () => {
+  assert.deepEqual(Object.keys(F.FORMAS_LINHA), ["pix_entrada", "pix", "credito", "credito_recorrente", "transferencia"]);
+  assert.equal(F.FORMAS_LINHA.credito, "Link de pagamento");
+  assert.match(F.problemaDaLinha(L({ forma: "link", valor: "100" }), 1) ?? "", /não é mais usada/);
   assert.equal(F.problemaDaLinha(L({ forma: "credito_recorrente", valor: "100", data: "2026-12-10", parcelas: "10" }), 1), null);
   assert.match(F.problemaDaLinha(L({ forma: "cartao", valor: "100" }), 1) ?? "", /não é mais usada/);
   assert.match(F.problemaDaLinha(L({ forma: "pix_entrada", valor: "100", parcelas: "3" }), 2) ?? "", /Pix entrada é sempre 1 parcela/);

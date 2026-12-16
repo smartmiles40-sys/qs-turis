@@ -7,6 +7,8 @@ import { lerValor } from "./vendaRegras";
 export interface LinkGerado {
   id: string; gateway: "pagarme" | "asaas"; modo: "parcelado" | "recorrente";
   valor: number; parcelas: number; status: string; pago_em: string | null; criado_em: string;
+  /** 16/12: até quando o cliente paga (vira a data da linha). */
+  vencimento?: string | null;
 }
 export const marcaDoLink = (id: string) => `Link QS ${id}`;
 const diaBr = (iso: string) => new Date(iso).toLocaleDateString("sv-SE", { timeZone: "America/Sao_Paulo" });
@@ -18,7 +20,7 @@ export function linhaDoLink(k: LinkGerado): Pick<LinhaPagamento, "forma" | "valo
   return {
     forma: k.modo === "recorrente" ? "credito_recorrente" : "credito",
     valor: br(total),
-    data: diaBr(k.pago_em ?? k.criado_em),
+    data: k.vencimento ? k.vencimento.slice(0, 10) : diaBr(k.pago_em ?? k.criado_em),
     parcelas: String(k.parcelas),
   };
 }
