@@ -933,6 +933,7 @@ export default function SubirVenda({ origem, aberto, onFechar, onSalvo, negocio,
       statusContrato: card.status_contrato,
       // sem resposta do Pix (fora do ar) não trava a venda
       temPixGerado: pix === null || pix.some((p) => p.status !== "cancelado" && p.status !== "expirado"),
+      temComprovante: comprovantesDaVenda.lista.some((c) => c.status !== "recusado"),
       temLinkOuPedido: !!card.pagamento_link || !!card.pagamento_solicitacao_id || lks.some((l) => l.status !== "cancelado" && l.status !== "expirado"),
     });
   }

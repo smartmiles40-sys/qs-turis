@@ -9,6 +9,12 @@ test("lançar: contrato enviado + Pix gerado basta (sem assinar nem pagar)", () 
 test("lançar: sem contrato enviado e sem Pix gerado → 2 faltas", () => {
   assert.equal(G({ linhas: [{ forma: "pix_entrada", valor: "1000" }], statusContrato: null, temPixGerado: false, temLinkOuPedido: false }).length, 2);
 });
+test("lançar: comprovante anexado vale no lugar do Pix gerado, e só para o Pix", () => {
+  const base = { statusContrato: "enviado", temPixGerado: false, temLinkOuPedido: false };
+  assert.deepEqual(G({ ...base, linhas: [{ forma: "pix_entrada", valor: "1000" }], temComprovante: true }), []);
+  assert.equal(G({ ...base, linhas: [{ forma: "pix_entrada", valor: "1000" }], temComprovante: false }).length, 1);
+  assert.equal(G({ ...base, linhas: [{ forma: "pix_entrada", valor: "1000" }, { forma: "credito", valor: "5000" }], temComprovante: true }).length, 1);
+});
 test("lançar: crédito recorrente pede link (ou pedido ao Financeiro)", () => {
   assert.equal(G({ linhas: [{ forma: "credito_recorrente", valor: "5000" }], statusContrato: "visualizado", temPixGerado: false, temLinkOuPedido: false }).length, 1);
   assert.deepEqual(G({ linhas: [{ forma: "credito_recorrente", valor: "5000" }], statusContrato: "visualizado", temPixGerado: false, temLinkOuPedido: true }), []);
