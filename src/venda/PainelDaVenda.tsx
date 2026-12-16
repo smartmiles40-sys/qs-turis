@@ -25,6 +25,7 @@ import { brl, dataHoraBr } from "@/closer/lib";
 import { nomeSugerido, type ResultadoPreVenda } from "@/closer/vendaItens";
 import { PassoAPasso } from "@/closer/PerfilPartes";
 import { usePixDoRef } from "./GerarPixVenda";
+import PixNoVencimento from "./PixNoVencimento";
 import GerarLinkVenda, { useLinksDoRef } from "./GerarLinkVenda";
 import ContratoBloco from "@/closer/ContratoBloco";
 import FichaFechamentoResumo from "@/closer/FichaFechamentoResumo";
@@ -212,6 +213,9 @@ export default function PainelDaVenda({ vendaId: vendaInicial, origem, onFechar,
                 <p className="text-[12px] font-semibold uppercase tracking-wider" style={{ color: "var(--ink3)" }}>Link de cartão · Pagar.me ou Asaas</p>
                 <GerarLinkVenda cadastro={{ clienteId: v.cliente_id }} refCard={v.id} setor={origem} cliente={v.titular} valorSugerido={Number(v.valor_total ?? 0) || totalItens || undefined} links={linksVenda} />
               </div>} />}
+
+            {/* 15/12 (0528): as parcelas em Pix que o QS cobra sozinho no dia do vencimento. */}
+            <PixNoVencimento vendaId={v.id} setor={origem} versao={`${v.estado}:${v.consolidada_em ?? ""}`} />
 
             {/* ── Passo 2: o mesmo bloco do contrato do cartão ── */}
             {(!encerrada || v.statusContrato) && (
