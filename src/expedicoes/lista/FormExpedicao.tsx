@@ -183,6 +183,9 @@ export function EditarExpedicao({ exp, onFechar, onSalva }: { exp: ExpedicaoRow 
     setF({
       nome: exp.nome, destino: exp.destino, data_embarque: exp.data_embarque, data_retorno: exp.data_retorno, status: exp.status,
       pax_planejados: String(exp.pax_planejados ?? 0), pax_cortesia: String(exp.pax_cortesia ?? 0), preco_venda_brl: String(exp.preco_venda_brl ?? 0),
+      preco_call_brl: (exp as { preco_call_brl?: number | null }).preco_call_brl != null ? String((exp as { preco_call_brl?: number | null }).preco_call_brl) : "",
+      preco_sem_aereo_brl: (exp as { preco_sem_aereo_brl?: number | null }).preco_sem_aereo_brl != null ? String((exp as { preco_sem_aereo_brl?: number | null }).preco_sem_aereo_brl) : "",
+      preco_sem_aereo_call_brl: (exp as { preco_sem_aereo_call_brl?: number | null }).preco_sem_aereo_call_brl != null ? String((exp as { preco_sem_aereo_call_brl?: number | null }).preco_sem_aereo_call_brl) : "",
       observacoes: exp.observacoes ?? "", op: exp.responsavel_operacional_id ?? "", com: exp.responsavel_comercial_id ?? "",
       etapa: exp.bitrix_stage_id ?? "",
       ano: String(anoDe(exp.data_embarque) ?? ""),
@@ -195,6 +198,11 @@ export function EditarExpedicao({ exp, onFechar, onSalva }: { exp: ExpedicaoRow 
   const erroAno = pedeAno && f.data_embarque ? erroAnoEmbarque(anoEd, f.data_embarque) : null;
   // 05/11: a coluna bitrix_stage_id (0317) só existe depois da migration — sem ela o campo some.
   const temEtapa = "bitrix_stage_id" in exp;
+  // 14/12 (Everton): os 3 preços por pessoa aqui também — a aba Financeiro está "Em breve" (Bruno, 08/12) e o
+  // preço de reunião (call) e o sem aéreo ficaram sem lugar pra preencher. Só aparece se a coluna existe (0444).
+  const temTresPrecos = "preco_call_brl" in exp;
+  const temSemAereoCall = "preco_sem_aereo_call_brl" in exp; // 0529
+  const opcional = (k: string) => { const t = String(f[k] ?? "").trim(); return t === "" ? null : Number(t.replace(",", ".")); };
   const salvar = async () => {
     if ((f.nome ?? "").trim().length < 3) return setErro("Nome: mínimo 3 caracteres.");
     if ((f.destino ?? "").trim().length < 2) return setErro("Informe o destino.");
@@ -202,6 +210,9 @@ export function EditarExpedicao({ exp, onFechar, onSalva }: { exp: ExpedicaoRow 
     if (f.data_retorno < f.data_embarque) return setErro("O retorno não pode ser antes do embarque.");
     const nums = ["pax_planejados", "pax_cortesia", "preco_venda_brl"].map((k) => Number(String(f[k]).replace(",", ".")));
     if (nums.some((n) => Number.isNaN(n) || n < 0)) return setErro("Números não podem ser negativos.");
+    const extras = temTresPrecos ? [opcional("preco_call_brl"), opcional("preco_sem_aereo_brl")] : [];
+    const semAereoCall = temSemAereoCall ? opcional("preco_sem_aereo_call_brl") : null;
+    if ([...extras, semAereoCall].some((n) => n != null && (Number.isNaN(n) || n < 0))) return setErro("Preços não podem ser negativos.");
     const etapa = (f.etapa ?? "").trim().toUpperCase();
     if (temEtapa && etapa && !/^C\d+:[A-Z0-9_]+$/.test(etapa)) return setErro("Etapa do Bitrix no formato C29:UC_XXXXXX (funil:etapa).");
     setErro(null); setSalvando(true);
@@ -211,6 +222,8 @@ export function EditarExpedicao({ exp, onFechar, onSalva }: { exp: ExpedicaoRow 
         pax_planejados: Math.trunc(nums[0]), pax_cortesia: Math.trunc(nums[1]), preco_venda_brl: nums[2],
         observacoes: f.observacoes.trim() || null, responsavel_operacional_id: f.op || null, responsavel_comercial_id: f.com || null,
         ...(temEtapa ? { bitrix_stage_id: etapa || null } : {}),
+        ...(temTresPrecos ? { preco_call_brl: extras[0], preco_sem_aereo_brl: extras[1] } : {}),
+        ...(temSemAereoCall ? { preco_sem_aereo_call_brl: semAereoCall } : {}),
       }).eq("id", exp.id);
       if (error) throw new Error(traduzirErro(error.message));
       if (f.status === "Concluída") await aoConcluir(exp.id);
@@ -240,7 +253,17 @@ export function EditarExpedicao({ exp, onFechar, onSalva }: { exp: ExpedicaoRow 
             {STATUS_EXPEDICAO.map((s) => <option key={s}>{s}</option>)}
           </select>
         </Campo>
-        <div className="grid grid-cols-3 gap-3">{campo("pax_planejados", "Pax planejados", "number")}{campo("pax_cortesia", "Cortesias", "number")}{campo("preco_venda_brl", "Preço (R$)", "number")}</div>
+        <div className="grid grid-cols-2 gap-3">{campo("pax_planejados", "Pax planejados", "number")}{campo("pax_cortesia", "Cortesias", "number")}</div>
+        <div>
+          <p className="text-[12.5px] font-semibold mb-1.5" style={{ color: "var(--ink2)" }}>Preços por pessoa (R$) <span className="font-normal" style={{ color: "var(--ink3)" }}>— o comercial só vende nestes valores</span></p>
+          <div className={`grid gap-3 ${temSemAereoCall ? "grid-cols-2" : temTresPrecos ? "grid-cols-3" : "grid-cols-1"}`}>
+            {campo("preco_venda_brl", "Padrão (com aéreo)", "number")}
+            {temTresPrecos && campo("preco_call_brl", "Reunião / call", "number")}
+            {temTresPrecos && campo("preco_sem_aereo_brl", "Sem aéreo", "number")}
+            {temSemAereoCall && campo("preco_sem_aereo_call_brl", "Sem aéreo + call", "number")}
+          </div>
+          {temTresPrecos && <p className="text-[12px] mt-1" style={{ color: "var(--ink3)" }}>Em branco = o closer fica sem preço nessa condição (não consegue vender por ela).</p>}
+        </div>
         <SelectResponsaveis op={f.op ?? ""} com={f.com ?? ""} onOp={(v) => setF({ ...f, op: v })} onCom={(v) => setF({ ...f, com: v })} />
         {temEtapa && (
           <Campo rotulo="Etapa do Bitrix" dica="A coluna do funil onde ficam os negócios desta viagem (ex.: C29:UC_F6M93I). O “Atualizar do Bitrix” e a sync das 09:00 puxam os passageiros dela.">

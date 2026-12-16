@@ -43,6 +43,8 @@ export interface ExpedicaoVaga {
   preco_sem_aereo_brl?: number | null;
   /** 0444: preço de fechamento em call (condição especial). */
   preco_call_brl?: number | null;
+  /** 0529: sem aéreo de quem fecha em call. */
+  preco_sem_aereo_call_brl?: number | null;
   pax_planejados: number;
   ocupados: number;
   vagas: number;
@@ -101,6 +103,7 @@ export async function listarExpedicoesParaVenda(vendaId?: string | null): Promis
     e.preco_venda_brl = e.preco_venda_brl != null ? Number(e.preco_venda_brl) : null;
     e.preco_sem_aereo_brl = e.preco_sem_aereo_brl != null ? Number(e.preco_sem_aereo_brl) : null;
     e.preco_call_brl = e.preco_call_brl != null ? Number(e.preco_call_brl) : null;
+    e.preco_sem_aereo_call_brl = e.preco_sem_aereo_call_brl != null ? Number(e.preco_sem_aereo_call_brl) : null;
   }
   return lista;
 }

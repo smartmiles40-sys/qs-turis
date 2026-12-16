@@ -105,7 +105,7 @@ export default function GerarPixVenda({ valor, contexto, descricao, onRecebido }
   async function gerar() {
     setErro(null);
     if (!(valorOk > 0)) { setErro("Coloque o valor primeiro."); return; }
-    if (!contexto.ref) { setErro("Abra a venda a partir do Card ou da ficha do cliente para gerar o Pix."); return; }
+    if (!contexto.ref) { setErro("Escolha o cliente da venda primeiro (ou abra a venda pelo Card/ficha) para gerar o Pix."); return; }
     setGerando(true);
     const r = await chamar({ acao: "gerar", valor: valorOk, ref: contexto.ref, setor: contexto.setor, cliente: contexto.cliente, pessoas: contexto.pessoas, descricao });
     setGerando(false);

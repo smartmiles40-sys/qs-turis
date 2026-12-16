@@ -70,7 +70,7 @@ const PESO = { baixo: 1, medio: 2, alto: 3 };
 // ── Subir venda final (11/11/2026): família, pagamento em linhas, datas da expedição ──
 export const VINCULOS = { conjuge: 'cônjuge', filho: 'filho(a)', pai_mae: 'pai/mãe', irmao: 'irmão(ã)', amigo: 'amigo(a)', outro: 'outro' };
 // 14/12: + as formas do Subir venda novo (src/venda/vendaFinal.ts FormaNova) — antes "credito" saía como "desconhecida".
-export const FORMAS_PAGAMENTO = { pix: 'Pix', pix_entrada: 'Pix entrada', cartao: 'Cartão', credito: 'Crédito', credito_recorrente: 'Crédito recorrente', boleto: 'Boleto', transferencia: 'Transferência', dinheiro: 'Dinheiro', link: 'Link de pagamento', outro: 'Outro' };
+export const FORMAS_PAGAMENTO = { pix: 'Pix', pix_entrada: 'Pix entrada', cartao: 'Cartão', credito: 'Link de pagamento', credito_recorrente: 'Crédito recorrente', boleto: 'Boleto', transferencia: 'Transferência', dinheiro: 'Dinheiro', link: 'Link pelo Financeiro (antigo)', outro: 'Outro' };
 const PARTICULAS = new Set(['DE', 'DA', 'DO', 'DAS', 'DOS', 'E']);
 
 /** CPF com 11 dígitos e dígitos verificadores certos. */
@@ -529,7 +529,7 @@ function riscosPorRegra({ ctx, base, vendido, evs, linhas, temProposta, inicio, 
   if (internacional && volta) {
     for (const p of pessoas) {
       const v = dataOk(p.passaporte_validade);
-      if (!v) { r('medio', 'passaporte', `Sem validade do passaporte de ${nomeLimpo(p.nome)} no cadastro (viagem internacional).`); continue; }
+      if (!v) { r('medio', 'passaporte', `Sem validade do passaporte de ${nomeLimpo(p.nome)} no cadastro (viagem internacional). Não trava a venda: o Relacionamento pede depois.`); continue; }
       if (v < volta) r('alto', 'passaporte', `Passaporte de ${nomeLimpo(p.nome)} vence ${BR(v)}, ANTES da volta (${BR(volta)}).`);
       else if (v < somaDias(volta, 183)) r('alto', 'passaporte', `Passaporte de ${nomeLimpo(p.nome)} vence ${BR(v)}: menos de 6 meses depois da volta (${BR(volta)}).`);
     }

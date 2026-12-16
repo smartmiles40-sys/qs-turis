@@ -21,7 +21,7 @@
 // reunião: só se conversa com o Google e se anota o resultado na linha que já
 // existe. Ordem invertida (Google primeiro) geraria Meet órfão sem reserva.
 //
-// Body: { access_token, acao, meeting_id, inicio?, fim?, titulo?, descricao?, convidados?, event_id? }
+// Body: { access_token, acao, meeting_id, inicio?, fim?, titulo?, descricao?, convidados?, event_id?, closer_anterior_id? }
 // -----------------------------------------------------------------------------
 import { rest } from './_supabaseAdmin.js';
 import { getSupabaseUserId, assertCanAccessLead } from './_wa.js';
@@ -141,6 +141,19 @@ async function handler(req, res) {
       });
     }
     payload.event_id = eventId;
+  }
+
+  // Troca de especialista no handover (16/12): sai o convite do anterior, entra o do atual.
+  // O e-mail vem do banco, não do navegador.
+  if (acao === 'reagendar' && UUID_RE.test(String(body.closer_anterior_id || ''))) {
+    let sai = null;
+    try {
+      const antes = await rest(`qs_users?select=email&id=eq.${encodeURIComponent(body.closer_anterior_id)}&limit=1`);
+      sai = (Array.isArray(antes) && antes[0]?.email) || null;
+    } catch (e) {
+      console.warn('[agenda-meet] e-mail do especialista anterior:', e?.message);
+    }
+    payload.trocar_convidado = { sai, entra: meeting.closer?.email || null };
   }
 
   // Atalho de idempotência: criar de novo uma reunião que já tem evento devolve

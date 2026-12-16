@@ -64,6 +64,7 @@ import BlocoDeNotas from "./BlocoDeNotas";
 import EditorFoto from "./EditorFoto";
 import DadosContato from "./DadosContato";
 import PainelAtendimento, { ConcluirModal } from "./PainelAtendimento";
+import VendaDaConversa from "./VendaDaConversa";
 import MenuContexto, { ICO, posicaoDoEvento, type ItemMenu, type PosicaoMenu } from "./MenuContexto";
 import { AtalhosModal, atalhoDoEvento, envolver, marcaDoEvento, type AcaoAtalho } from "./atalhos";
 import { EncaminharModal, EtiquetasModal, ListasModal, NovaConversaModal } from "./Organizar";
@@ -914,6 +915,11 @@ function Painel({ setor, extraCabecalho, id, meuId, meuNome, carregarTodas, onVo
               <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M9 11l3 3L22 4" /><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11" /></svg>
             </Icone>
           )}
+          {ehRel && (
+            <Icone rotulo="Venda deste cliente (subir venda, Pix, link) — abre no painel à direita" ativo={lateral} onClick={() => mudarLateral(true)}>
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><rect x="2" y="7" width="20" height="14" rx="2" /><path d="M16 21V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v16" /></svg>
+            </Icone>
+          )}
           <Icone rotulo={c.cliente_id ? "Pedir a outro setor (Operações, Financeiro…) — já vai amarrado a este cliente" : "Pedir a outro setor (Operações, Financeiro…)"} onClick={() => setPedirSetor(true)}>
             <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M7 17L17 7" /><polyline points="8 7 17 7 17 16" /><path d="M4 21h16" /></svg>
           </Icone>
@@ -1190,12 +1196,15 @@ function Painel({ setor, extraCabecalho, id, meuId, meuNome, carregarTodas, onVo
           <PainelAtendimento c={c} meuId={meuId} onConcluir={() => setConcluindo(true)} onFechar={() => mudarLateral(false)}
             onMudou={() => { void recarregar(); onMudou(); }}
             extra={
+              <>
+              {ehRel && <VendaDaConversa clienteId={c.cliente_id ?? null} nome={c.cliente_nome || nome} onLigarFicha={() => onLigarFicha(c)} />}
               <section className="px-4 py-3 space-y-2" style={{ borderBottom: "8px solid var(--wa-head)" }}>
                 <PedidosSobre alvo={{ conversaId: c.id, clienteId: c.cliente_id ?? null }} recarregar={sinalPedidos}
                   links={{ onAbrirCliente: setor === "financeiro" ? undefined : onAbrirCliente, onAbrirViagem }} />
                 <button onClick={() => setPedirSetor(true)} className="h-8 px-3 rounded-full text-[13px] font-semibold border"
                   style={{ borderColor: "var(--wa-line)", color: "var(--wa-txt)" }}>↗ Pedir a outro setor</button>
               </section>
+              </>
             } />
         </aside>
       )}

@@ -38,6 +38,7 @@ O botão "Ver PDF" da prévia funciona também no modo manual.
 2. `0180_closer_contrato.sql`: tabelas `qs_contratos`, `qs_contrato_config`, `qs_contrato_webhooks` e as funções do status. A tabela `qs_contrato_google` ficou sem uso.
 3. `0181_closer_pagamento_manual.sql`: link e pagamento no cartão.
 4. `0212_contratos_storage.sql`: cria o bucket privado `contratos`, onde ficam o PDF enviado e o assinado. Sem ela o envio funciona igual, mas não fica cópia no QS.
+5. `0526_contrato_rascunho.sql`: rascunho do contrato (botão "Salvar rascunho").
 
 ## 2. Envs na Vercel (projeto do QS)
 
@@ -96,6 +97,12 @@ A prévia busca cada campo na primeira fonte que tiver valor, nesta ordem:
 5. o nome do closer e a data de hoje.
 
 Cada campo mostra de onde veio. O closer corrige o que precisar antes de enviar.
+
+**Rascunho (0526):** "Salvar rascunho" guarda a tela como está, mesmo incompleta, em `qs_contrato_rascunhos`
+(um por cartão/venda e pessoa). Não envia, não muda etapa e não mexe no cadastro. Ao reabrir, o que foi
+mudado à mão volta; o que não foi mudado acompanha a venda. Se os dois mudaram, a tela avisa, e o "Enviar para
+todos" não manda o contrato daquela pessoa até alguém conferir. Enviado o contrato, o rascunho é apagado.
+Sem a 0526 no banco, o botão não aparece e o resto funciona como antes.
 
 Campos obrigatórios:
 - nome;

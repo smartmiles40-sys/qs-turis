@@ -98,7 +98,7 @@ export type CambioRow = {
   atualizado_em: string;
 }
 
-export type CondicaoPagamento = "padrao" | "sem_aereo" | "expedamigo" | "especial";
+export type CondicaoPagamento = "padrao" | "sem_aereo" | "sem_aereo_call" | "expedamigo" | "especial";
 
 export type ExpedicaoRow = {
   id: string;
@@ -118,6 +118,8 @@ export type ExpedicaoRow = {
   preco_sem_aereo_brl?: number | null;
   /** 0439: preço de fechamento em call (condição especial). */
   preco_call_brl?: number | null;
+  /** 0529: sem aéreo de quem fecha em call. */
+  preco_sem_aereo_call_brl?: number | null;
   bitrix_pipeline_id: string | null;
   /** Etapa (coluna) do Bitrix desta expedição, ex. "C29:UC_F6M93I" (0317). Alimenta a sync de passageiros. */
   bitrix_stage_id?: string | null;

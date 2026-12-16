@@ -16,6 +16,7 @@ import { statusDoNumero, type NumeroRel } from "@/rel/lib/whatsapp";
 import { podeGerirArea } from "@/rel/equipe/permissao";
 import ModelosDoNumero from "@/rel/whatsapp/ModelosDoNumero";
 import { Aviso } from "../ui";
+import PixVencimentoAdmin from "./PixVencimentoAdmin";
 
 export default function ModelosPage() {
   const { currentUser } = useQsAuth();
@@ -35,6 +36,7 @@ export default function ModelosPage() {
         <p><b>Campos que mudam</b> (nome, valor, data, link): escreva {"{{1}}"}, {"{{2}}"}… no texto e diga o que é cada um. Não termine a mensagem com um campo — a Meta recusa.</p>
         <p><b>Utilidade</b> = cobrança, pagamento, contrato da viagem que o cliente comprou. A Meta analisa em minutos ou algumas horas.</p>
       </div>
+      {currentUser?.role === "admin" && <PixVencimentoAdmin />}
       {numero === undefined ? <div className="rel-card h-32 animate-pulse" /> :
         !numero?.conectado ? <Aviso>O número de WhatsApp do Relacionamento não está conectado — peça ao admin pra conectar antes de criar modelos.</Aviso> : (
           <ModelosDoNumero n={{ phoneId: "", numero: numero.numero || "" }} area="financeiro"

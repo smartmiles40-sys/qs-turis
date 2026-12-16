@@ -28,26 +28,29 @@ const txt = (v: unknown): string => (v == null ? "" : String(v));
 // 01/12 (Bruno, 0438): "Pix entrada, Pix, Crédito, Crédito recorrente, Link de pagamento,
 // Transferência bancária e só!". As antigas (cartão, boleto, dinheiro, outro) só aparecem
 // em venda já gravada com elas — a pessoa troca pra uma das 6.
-export type FormaNova = "pix_entrada" | "pix" | "credito" | "credito_recorrente" | "link" | "transferencia";
-export type FormaLegado = "cartao" | "boleto" | "dinheiro" | "outro";
+// 16/12 (Everton: "tira o crédito e deixa só link de pagamento… quanto mais simples, melhor"): a forma
+// gravada "credito" (link Pagar.me, 1 cobrança do valor cheio) passa a se chamar "Link de pagamento" na
+// tela; o antigo "link" (o Financeiro gerava) sai das opções e vira forma antiga.
+export type FormaNova = "pix_entrada" | "pix" | "credito" | "credito_recorrente" | "transferencia";
+export type FormaLegado = "cartao" | "boleto" | "dinheiro" | "outro" | "link";
 export type FormaLinha = FormaNova | FormaLegado;
-/** As 6 que a tela oferece, nesta ordem. */
+/** As 5 que a tela oferece, nesta ordem. */
 export const FORMAS_LINHA: Record<FormaNova, string> = {
-  pix_entrada: "Pix entrada", pix: "Pix", credito: "Crédito", credito_recorrente: "Crédito recorrente",
-  link: "Link de pagamento", transferencia: "Transferência bancária",
+  pix_entrada: "Pix de entrada", pix: "Pix à vista", credito: "Link de pagamento", credito_recorrente: "Crédito recorrente",
+  transferencia: "Transferência bancária",
 };
 /** Nome de qualquer forma (inclusive as antigas), pra mostrar. */
 export const ROTULO_FORMA: Record<FormaLinha, string> = {
   ...FORMAS_LINHA, cartao: "Cartão (antigo)", boleto: "Boleto (antigo)", dinheiro: "Dinheiro (antigo)", outro: "Outro (antigo)",
+  link: "Link pelo Financeiro (antigo)",
 };
-export const formaLegada = (f: string): f is FormaLegado => f === "cartao" || f === "boleto" || f === "dinheiro" || f === "outro";
+export const formaLegada = (f: string): f is FormaLegado => f === "cartao" || f === "boleto" || f === "dinheiro" || f === "outro" || f === "link";
 /** Explica pro Financeiro o que cada forma pede (link a criar, cobrança recorrente…). */
 export const AJUDA_FORMA: Record<FormaNova, string> = {
   pix_entrada: "Sinal no Pix — sempre 1 parcela.",
-  pix: "Pix à vista ou em parcelas mensais.",
-  credito: "Parcelado no cartão (link Pagar.me): vira 1 cobrança só do valor cheio (a operadora cobra as parcelas do cliente).",
+  pix: "Pix à vista (ou em parcelas mensais, uma por mês).",
+  credito: "Link de cartão (Pagar.me): o cliente parcela no cartão em até N vezes. Gere aqui e mande pro cliente.",
   credito_recorrente: "Cobrança todo mês no cartão (link Asaas recorrente): Valor = total, Parcelas = nº de meses.",
-  link: "O Financeiro gera o link e manda pro cliente.",
   transferencia: "TED/DOC na conta da agência.",
 };
 const FORMAS_OK = new Set(Object.keys(ROTULO_FORMA));
@@ -85,13 +88,15 @@ export function conferirPagamento(ls: LinhaPagamento[], total: number): Conferen
 /** Problema de uma linha (null = ok). `n` começa em 1. Linha em branco não tem problema (é ignorada). */
 export function problemaDaLinha(l: LinhaPagamento, n: number): string | null {
   if (linhaEmBranco(l)) return null;
-  if (!l.forma) return `Pagamento ${n}: escolha a forma (Pix entrada, Pix, Crédito, Crédito recorrente, Link ou Transferência).`;
-  if (formaLegada(l.forma)) return `Pagamento ${n}: "${ROTULO_FORMA[l.forma]}" não é mais usada — escolha uma das 6 formas.`;
+  if (!l.forma) return `Pagamento ${n}: escolha a forma (Pix de entrada, Pix à vista, Link de pagamento, Crédito recorrente ou Transferência).`;
+  if (formaLegada(l.forma)) return `Pagamento ${n}: "${ROTULO_FORMA[l.forma]}" não é mais usada — escolha uma das 5 formas.`;
   const v = lerValor(l.valor);
   if (v == null || v <= 0) return `Pagamento ${n}: coloque o valor (só números, ex.: 2.500,00).`;
   const p = Number(l.parcelas || "1");
   if (!Number.isInteger(p) || p < 1 || p > 48) return `Pagamento ${n}: nº de parcelas de 1 a 48.`;
   if (l.forma === "pix_entrada" && p !== 1) return `Pagamento ${n}: Pix entrada é sempre 1 parcela.`;
+  // 16/12 (Everton): data obrigatória — é por ela que o Financeiro sabe se está no prazo ou em atraso.
+  if (!l.data) return `Pagamento ${n}: coloque a data ${l.forma === "credito" ? "(até quando o cliente paga o link)" : Number(l.parcelas) > 1 ? "da 1ª parcela" : "do pagamento"} — é por ela que o Financeiro vê o que está no prazo e o que está em atraso.`;
   return null;
 }
 
@@ -249,7 +254,7 @@ export function mensagemDoCancelamento(r: ResultadoCancelamento): string {
   return partes.join(" ");
 }
 
-// ── Viagem internacional + passaporte (30/11) ────────────────────────────────
+// ── Viagem internacional (30/11; o passaporte é com o Relacionamento, 16/12) ──
 /**
  * Internacional = expedição com destino fora do Brasil (mesma regra do banco,
  * _destino_nacional) OU aéreo com algum aeroporto fora do Brasil (src/venda/iata.ts).
@@ -258,22 +263,6 @@ export function mensagemDoCancelamento(r: ResultadoCancelamento): string {
 export function vendaInternacional(p: { destinosExpedicao: (string | null | undefined)[]; aeroportos: (string | null | undefined)[] }): boolean {
   if (p.destinosExpedicao.some((d) => !!String(d ?? "").trim() && !destinoNacional(d))) return true;
   return p.aeroportos.some((c) => { const pais = paisDoAeroporto(String(c ?? "").toUpperCase()); return !!pais && pais !== "Brasil"; });
-}
-
-/** Faltas de passaporte das pessoas DA TELA (antes de reservar/consolidar). O texto leva ao passo 1. */
-export function faltasDePassaporteNaTela(
-  pessoas: { nome: string; passaporte?: string | null; passaporte_validade?: string | null }[],
-  internacional: boolean, hoje: string = new Date().toISOString().slice(0, 10),
-): string[] {
-  if (!internacional) return [];
-  const f: string[] = [];
-  for (const [i, p] of pessoas.entries()) {
-    const quem = p.nome.trim() || `Pessoa ${i + 1}`;
-    if (!String(p.passaporte ?? "").trim()) f.push(`${quem}: falta o passaporte (viagem internacional).`);
-    else if (!String(p.passaporte_validade ?? "").trim()) f.push(`${quem}: falta a validade do passaporte.`);
-    else if (String(p.passaporte_validade).slice(0, 10) < hoje) f.push(`${quem}: passaporte vencido.`);
-  }
-  return f;
 }
 
 // ── Tipo da venda pro Bitrix (mesma regra da 0424) ──────────────────────────

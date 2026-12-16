@@ -68,6 +68,10 @@
   },
   "crons": [
     {
+      "path": "/api/pix-agendado",
+      "schedule": "*/10 * * * *"
+    },
+    {
       "path": "/api/kanban?acao=cron",
       "schedule": "*/2 * * * *"
     },
@@ -301,6 +305,10 @@
     }
   ],
   "rewrites": [
+    {
+      "source": "/pix/:token",
+      "destination": "/api/pix-agendado?t=:token"
+    },
     {
       "source": "/l/f/:exec/:no",
       "destination": "/api/disparos?lf=:exec&n=:no"

@@ -80,7 +80,7 @@ export const CLOSER: SetorFluxo = {
         {
           id: "clo-quem-vai", titulo: "Quem vai junto", quem: "Closer", tela: "cartão › Mais detalhes › Quem vai",
           oque: "Cadastra acompanhantes com vínculo (busca no QS e no Bitrix). Cada um ganha um card filho no Bitrix, na mesma coluna do principal.",
-          regras: ["O pai fica só com o valor que sobra (o Dashboard não conta em dobro).", "Pai muda de etapa → filhos mudam juntos.", "Quem sai da venda libera a vaga."],
+          regras: ["O pai fica só com o valor que sobra (o Dashboard não conta em dobro).", "Pai muda de etapa → filhos mudam juntos.", "O card filho copia do titular vendedor, SDR, responsável pela reunião, expedição e data da venda (só o que estiver vazio).", "Quem sai da venda libera a vaga."],
           status: "no-ar", arquivos: ["src/venda/EditarQuemVai.tsx", "api/_closerBitrixFamilia.js"],
         },
         {
@@ -120,15 +120,15 @@ export const CLOSER: SetorFluxo = {
         {
           id: "clo-contrato", titulo: "2. Enviar o contrato", quem: "Closer", tela: "cartão › Contrato › Enviar para todos",
           oque: "O QS gera o PDF e manda pelo ZapSign, um por pessoa. O cliente assina no celular e o ZapSign avisa o QS.",
-          regras: ["Menor: o responsável assina.", "Contrato assinado não pode ser cancelado.", "Dados corrigidos no contrato voltam pra ficha.", "Modo manual pra contrato feito por fora.", "Rel e Ops também mandam contrato."],
+          regras: ["Menor: o responsável assina.", "Contrato assinado não pode ser cancelado.", "Dados corrigidos no contrato voltam pra ficha.", "Salvar rascunho guarda o que foi digitado (um por pessoa), sem enviar nada nem mudar a etapa; some quando o contrato é enviado.", "\"Enviar para todos\" usa o rascunho de quem tem.", "Na família dá pra copiar os dados da viagem do contrato de outra pessoa; dados pessoais e valor nunca são copiados.", "Modo manual pra contrato feito por fora.", "Rel e Ops também mandam contrato."],
           proximos: [{ id: "clo-consolidar" }],
           status: "no-ar", obs: "Precisa de ZAPSIGN_API_TOKEN na Vercel; sem ele, só modo manual.",
-          arquivos: ["src/closer/ContratoBloco.tsx", "api/_contrato.js"],
+          arquivos: ["src/closer/ContratoBloco.tsx", "api/_contrato.js", "api/_contratoRascunho.js"],
         },
         {
           id: "clo-consolidar", titulo: "3. Lançar venda", quem: "Closer", tela: "Card › Lançar venda",
           oque: "O sistema confere tudo. Completo: a viagem nasce no Rel, as contas a receber nascem no Financeiro e o cartão vai pra Aguardando emissão.",
-          regras: ["Bloqueia sem: CPF e nascimento de todos, telefone ou e-mail do comprador, passaporte em viagem internacional, valor em cada item, vaga reservada (expedição).", "Soma dos pagamentos tem que fechar com o total (até R$ 0,05).", "Contrato assinado NÃO é exigido.", "Crédito parcelado (ex.: R$ 5.000 em 5x) vira UMA conta a receber do valor cheio, \"Crédito em 5x\": a operadora é quem cobra as parcelas. Pix/link/transferência parcelados seguem 1 conta por mês.", "Consolidar de novo é seguro.", "Bitrix: Em Emissão com valor e resumo."],
+          regras: ["Bloqueia sem: CPF e nascimento de todos, telefone ou e-mail do comprador, valor em cada item, vaga reservada (expedição).", "Soma dos pagamentos tem que fechar com o total (até R$ 0,05).", "Contrato assinado NÃO é exigido.", "Passaporte não trava: quem coleta é o Relacionamento, depois da venda (a viagem no Rel avisa o que falta).", "Crédito parcelado (ex.: R$ 5.000 em 5x) vira UMA conta a receber do valor cheio, \"Crédito em 5x\": a operadora é quem cobra as parcelas. Pix/link/transferência parcelados seguem 1 conta por mês.", "Consolidar de novo é seguro.", "Bitrix: Em Emissão com valor e resumo."],
           proximos: [{ id: "clo-passagem" }, { id: "fin-contas-receber" }, { id: "clo-venda-realizada", quando: "depois de emitir" }],
           status: "nao-testado", obs: "Nunca consolidada de verdade até 04/12.",
           arquivos: ["src/venda/SubirVenda.tsx", "src/venda/vendaFinal.ts"],
@@ -189,8 +189,15 @@ export const FIN: SetorFluxo = {
           id: "fin-contas-receber", titulo: "Contas a receber e baixa", quem: "Financeiro", tela: "Financeiro › Contas a receber",
           oque: "Parcelas de cada venda consolidada por vencimento. O Financeiro dá baixa com data, valor e observação.",
           regras: ["\"Atrasado\" = vencido e não pago.", "Só o Financeiro dá ou desfaz baixa.", "Parcelas pagas aparecem no cartão do closer."],
-          proximos: [{ id: "fin-planos-divergentes" }],
+          proximos: [{ id: "fin-planos-divergentes" }, { id: "fin-pix-vencimento", quando: "parcela em Pix agendada" }],
           status: "no-ar", arquivos: ["src/fin/receber/ContasReceberPage.tsx"],
+        },
+        {
+          id: "fin-pix-vencimento", titulo: "Pix no dia do vencimento", quem: "Sistema", tela: "Card ou venda lançada › Pix no dia do vencimento",
+          oque: "O vendedor escolhe quais parcelas em Pix o QS cobra sozinho. Às 9h do dia, o QS gera o Pix e manda pelo WhatsApp do Relacionamento, com um link que tem o botão Copiar Pix. Quem não pagou recebe um lembrete no dia seguinte.",
+          regras: ["O Pix vale 48 h a partir do envio.", "Antes de mandar, confere: venda cancelada, parcela paga ou mudada, Pix do mesmo valor já recebido, cliente que pediu para não receber.", "Na dúvida não manda: pausa e avisa quem agendou, o closer e o Financeiro.", "Nunca reenvia sozinho uma mensagem que pode ter saído.", "Não baixa a parcela: a baixa continua com o Financeiro.", "Liga em Financeiro › Modelos de mensagem (só admin)."],
+          status: "desligado", obs: "Espera a função pix-qs aceitar o servidor do QS (FIN_PIX_QS_SECRET), os modelos fin_pix_vencimento e fin_pix_lembrete aprovados na Meta e o SQL 0528.",
+          arquivos: ["api/pix-agendado.js", "api/_pixAgendado.js", "src/venda/PixNoVencimento.tsx", "src/fin/modelos/PixVencimentoAdmin.tsx", "supabase/migrations/0528_pix_agendado.sql"],
         },
         {
           id: "fin-planos-divergentes", titulo: "Planos que não batem", quem: "Financeiro", tela: "Contas a receber › Planos divergentes",

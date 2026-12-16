@@ -238,8 +238,15 @@ export const COMERCIAL: SetorFluxo = {
           id: "sdr-aprovacao", titulo: "Fora do horário: gestor aprova", quem: "Gestor", tela: "faixa amarela na Agenda",
           oque: "Reunião 1h+ fora de 09:00–19:30 ou no fim de semana vira pedido; o horário fica segurado até o gestor aprovar ou recusar.",
           regras: ["Pendente: nada acontece (sem Bitrix, sem Meet).", "Recusa libera o horário e avisa o SDR."],
-          proximos: [{ id: "sdr-reuniao-efeitos", quando: "aprovou" }, { id: "sdr-agendar", quando: "recusou" }],
+          proximos: [{ id: "sdr-reuniao-efeitos", quando: "aprovou" }, { id: "sdr-trocar-especialista", quando: "precisa de outro especialista" }, { id: "sdr-agendar", quando: "recusou" }],
           status: "nao-testado",
+        },
+        {
+          id: "sdr-trocar-especialista", titulo: "Trocar o especialista (handover)", quem: "Gestor", tela: "ficha do lead › Enviar para Closer",
+          oque: "O especialista não pode mais atender: o lead e a reunião passam pra outro, no mesmo horário.",
+          regras: ["Novo especialista ocupado na hora: avisa e nada muda.", "Não conta como reagendamento.", "Pedido fora do horário continua esperando a aprovação."],
+          proximos: [{ id: "clo-agenda" }, { id: "sdr-aprovacao", quando: "ainda não foi aprovada" }],
+          status: "nao-testado", arquivos: ["src/lib/qs/trocaEspecialista.ts", "src/lib/qs/meetings.ts"],
         },
         {
           id: "sdr-auto-closer", titulo: "Cliente marca com o closer", quem: "Cliente", tela: "página /agendar",

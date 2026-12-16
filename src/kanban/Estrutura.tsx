@@ -32,7 +32,7 @@ function Cores({ valor, onEscolher }: { valor: string; onEscolher: (c: string) =
 }
 
 // ── "⋯" no cabeçalho da coluna ──────────────────────────────────────────────
-export function MenuColuna({ etapa, primeira, ultima, motivoNaoApaga, onEditar, onApagar }: {
+export function MenuColuna({ etapa, primeira, ultima, motivoNaoApaga, onEditar, onApagar, simples }: {
   etapa: KbEtapa;
   primeira: boolean;
   ultima: boolean;
@@ -40,6 +40,8 @@ export function MenuColuna({ etapa, primeira, ultima, motivoNaoApaga, onEditar, 
   motivoNaoApaga: string | null;
   onEditar: (m: { nome?: string; cor?: string; ordem?: "esquerda" | "direita" }) => Promise<void>;
   onApagar: () => Promise<void>;
+  /** 14/12: quadros de etapas fixas (Pipeline do closer / do Rel): só renomear e cor, salva no QS. */
+  simples?: boolean;
 }) {
   const [aberto, setAberto] = useState<null | "menu" | "nome" | "cor" | "apagar">(null);
   const [nome, setNome] = useState(etapa.nome);
@@ -74,7 +76,7 @@ export function MenuColuna({ etapa, primeira, ultima, motivoNaoApaga, onEditar, 
             <>
               <button type="button" role="menuitem" onClick={() => setAberto("nome")}>Renomear</button>
               <button type="button" role="menuitem" onClick={() => setAberto("cor")}>Cor</button>
-              {aberta && (
+              {aberta && !simples && (
                 <>
                   <button type="button" role="menuitem" disabled={primeira || ocupado} onClick={() => void fazer(() => onEditar({ ordem: "esquerda" }))}>← Mover pra esquerda</button>
                   <button type="button" role="menuitem" disabled={ultima || ocupado} onClick={() => void fazer(() => onEditar({ ordem: "direita" }))}>Mover pra direita →</button>
@@ -82,7 +84,8 @@ export function MenuColuna({ etapa, primeira, ultima, motivoNaoApaga, onEditar, 
                   {motivoNaoApaga && <p className="kb-colmenu__dica">{motivoNaoApaga}</p>}
                 </>
               )}
-              {!aberta && <p className="kb-colmenu__dica">Colunas de ganho/perdido ficam sempre no fim: dá pra renomear e mudar a cor, mas não mover nem apagar.</p>}
+              {simples && <p className="kb-colmenu__dica">Muda só o nome e a cor que aparecem no quadro (vale pra todos). A etapa continua a mesma.</p>}
+              {!aberta && !simples && <p className="kb-colmenu__dica">Colunas de ganho/perdido ficam sempre no fim: dá pra renomear e mudar a cor, mas não mover nem apagar.</p>}
             </>
           )}
           {aberto === "nome" && (
@@ -90,7 +93,7 @@ export function MenuColuna({ etapa, primeira, ultima, motivoNaoApaga, onEditar, 
               <label>Nome da coluna<input className="kb-in" autoFocus maxLength={60} value={nome} onChange={(e) => setNome(e.target.value)} /></label>
               <div className="kb-form__acoes">
                 <Btn size="sm" variant="ghost" onClick={() => setAberto("menu")} disabled={ocupado}>Voltar</Btn>
-                <Btn size="sm" variant="primary" type="submit" disabled={ocupado || !nome.trim() || nome.trim() === etapa.nome}>{ocupado ? "Salvando no Bitrix…" : "Salvar"}</Btn>
+                <Btn size="sm" variant="primary" type="submit" disabled={ocupado || !nome.trim() || nome.trim() === etapa.nome}>{ocupado ? (simples ? "Salvando…" : "Salvando no Bitrix…") : "Salvar"}</Btn>
               </div>
             </form>
           )}

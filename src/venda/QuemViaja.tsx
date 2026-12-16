@@ -23,7 +23,7 @@ import { BuscaNoCartao } from "./BuscaPessoa";
 import { acompanhanteDaSugestao } from "./buscaPessoaRegras";
 
 export default function QuemViaja({ viajantes, nomeComprador, dataViagem, totalVenda, onViajantes, modo = "tudo", daFicha = [], internacional = false }: {
-  /** 30/11: viagem internacional → passaporte de cada um conta como falta. */
+  /** 30/11: viagem internacional → avisa que o passaporte é com o Relacionamento. */
   internacional?: boolean;
   viajantes: Viajante[];
   nomeComprador: string;

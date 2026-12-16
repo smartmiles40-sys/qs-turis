@@ -62,12 +62,14 @@ export default function VisaoGeral() {
   const [abertas, setAbertas] = useState<ParcelaV[] | null>(null);
   const [erro, setErro] = useState<string | null>(null);
   const [baixa, setBaixa] = useState<ParcelaV | null>(null);
+  // 15/12 (Everton): "o período todo para frente, para saber o quanto tem a receber e a pagar".
+  const [tudo, setTudo] = useState(false);
 
   // Fixos (não dependem do mês escolhido)
   useEffect(() => {
     const de12 = `${somaMeses(h, -11).slice(0, 7)}-01`;
     // 12/12: totais por mês e só as parcelas em aberto vêm prontos do banco (antes ~50 s baixando ~26 mil linhas).
-    Promise.all([saldos(), fluxoDiario(somaDias(h, -30), somaDias(h, 30), [], h), resumoCaixaMensal(de12, periodoDoMes(h).ate), abertasAte(somaDias(h, 7))])
+    Promise.all([saldos(), fluxoDiario(somaDias(h, -30), somaDias(h, 30), [], h), resumoCaixaMensal(de12, periodoDoMes(h).ate), abertasAte("2999-12-31")])
       .then(([s, f, c, a]) => { setSal(s); setFluxo(f.dias); setCaixa12(c); setAbertas(a); })
       .catch((e) => setErro(msgErro(e)));
   }, [h, rodada]);
@@ -127,6 +129,36 @@ export default function VisaoGeral() {
   const projetado30 = fluxo?.at(-1)?.saldo ?? null;
   const menorFuturo = fluxo && hojeIdx >= 0 ? fluxo.slice(hojeIdx).reduce((m, d) => (d.saldo < m.saldo ? d : m), fluxo[hojeIdx]) : null;
 
+  // Em aberto, todas as datas (vencido + a vencer)
+  const emAberto = useMemo(() => {
+    const l = abertas ?? [];
+    const de = (t: "pagar" | "receber") => l.filter((p) => p.tipo === t);
+    const tot = (ps: ParcelaV[]) => ps.reduce((s, p) => s + p.saldo, 0);
+    const rec = de("receber"), pag = de("pagar");
+    const porMes = new Map<string, { rec: number; desp: number }>();
+    for (const p of l) {
+      const m = p.vencimento < h ? "vencido" : p.vencimento.slice(0, 7);
+      const x = porMes.get(m) ?? { rec: 0, desp: 0 };
+      if (p.tipo === "receber") x.rec += p.saldo; else x.desp += p.saldo;
+      porMes.set(m, x);
+    }
+    const meses = [...porMes.entries()].sort(([a], [b]) => (a === "vencido" ? -1 : b === "vencido" ? 1 : a.localeCompare(b)))
+      .map(([m, v]) => ({ m, rot: m === "vencido" ? "Vencido" : `${MES[Number(m.slice(5, 7)) - 1]}/${m.slice(2, 4)}`, ...v }));
+    const porConta = (t: "pagar" | "receber") => {
+      const mm = new Map<string, { v: number; n: number }>();
+      for (const p of de(t)) {
+        const k = p.conta_id ? idx.conta[p.conta_id]?.nome ?? "Conta removida" : "Sem conta definida";
+        const x = mm.get(k) ?? { v: 0, n: 0 }; x.v += p.saldo; x.n++; mm.set(k, x);
+      }
+      return [...mm.entries()].map(([nome, x]) => ({ nome, ...x })).sort((a, b) => b.v - a.v);
+    };
+    return {
+      rec: tot(rec), pag: tot(pag), recVenc: tot(rec.filter((p) => p.vencimento < h)), pagVenc: tot(pag.filter((p) => p.vencimento < h)),
+      nRec: rec.length, nPag: pag.length, ultimo: l.reduce((u, p) => (p.vencimento > u ? p.vencimento : u), ""),
+      meses, contaRec: porConta("receber"), contaPag: porConta("pagar"),
+    };
+  }, [abertas, h, idx]);
+
   const kpi = (rot: string, val: ReactNode, rod: ReactNode, extra?: ReactNode) => (
     <div className="stfv-kpi">
       <span className="rot">{rot}</span>
@@ -144,11 +176,17 @@ export default function VisaoGeral() {
 
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 10 }}>
         <div style={{ display: "inline-flex", alignItems: "center", gap: 4, border: "1px solid var(--line)", borderRadius: 12, padding: 3, background: "var(--card)" }}>
-          <button type="button" className="qs-btn qs-btn--ghost qs-btn--sm" aria-label="Mês anterior" onClick={() => setMes(moverPeriodo(mes, -1))}>‹</button>
-          <b style={{ minWidth: 150, textAlign: "center", fontSize: 14 }}>{rotuloPeriodo(mes)}</b>
-          <button type="button" className="qs-btn qs-btn--ghost qs-btn--sm" aria-label="Próximo mês" onClick={() => setMes(moverPeriodo(mes, 1))}>›</button>
+          <button type="button" className="qs-btn qs-btn--ghost qs-btn--sm" aria-label="Mês anterior" disabled={tudo} onClick={() => setMes(moverPeriodo(mes, -1))}>‹</button>
+          <b style={{ minWidth: 150, textAlign: "center", fontSize: 14 }}>{tudo ? "Todo o período" : rotuloPeriodo(mes)}</b>
+          <button type="button" className="qs-btn qs-btn--ghost qs-btn--sm" aria-label="Próximo mês" disabled={tudo} onClick={() => setMes(moverPeriodo(mes, 1))}>›</button>
         </div>
-        {mm !== h.slice(0, 7) && <button type="button" className="qs-btn qs-btn--sm" onClick={() => setMes(periodoDoMes(h))}>Voltar para este mês</button>}
+        <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
+          {!tudo && mm !== h.slice(0, 7) && <button type="button" className="qs-btn qs-btn--sm" onClick={() => setMes(periodoDoMes(h))}>Voltar para este mês</button>}
+          <div className="qs-seg" role="tablist" aria-label="Período da visão geral">
+            <button type="button" role="tab" aria-selected={!tudo} onClick={() => setTudo(false)}>Por mês</button>
+            <button type="button" role="tab" aria-selected={tudo} onClick={() => setTudo(true)}>Todo o período (em aberto)</button>
+          </div>
+        </div>
       </div>
 
       {vazio && (
@@ -158,7 +196,66 @@ export default function VisaoGeral() {
         </div>
       )}
 
-      <div className="stfv-dash-kpis">
+      {tudo && (() => {
+        const e = emAberto, liq = e.rec - e.pag;
+        const tabela = (titulo: string, linhas: { nome: string; v: number; n: number }[], total: number) => (
+          <div className="stfv-painel">
+            <h3>{titulo}</h3><div className="sub" style={{ marginBottom: 10 }}>Por conta financeira (onde vai cair / de onde vai sair) · total R$ {brl(total)}</div>
+            <table style={{ width: "100%", fontSize: 13, borderCollapse: "collapse" }}>
+              <tbody>
+                {linhas.map((x) => (
+                  <tr key={x.nome} style={{ borderTop: "1px solid var(--line)" }}>
+                    <td style={{ padding: "6px 0" }}>{x.nome} <span style={{ color: "var(--ink3)" }}>({x.n})</span></td>
+                    <td style={{ textAlign: "right", fontWeight: 600 }}>R$ {brl(x.v)}</td>
+                    <td style={{ textAlign: "right", color: "var(--ink3)", width: 54 }}>{total ? Math.round((x.v / total) * 100) : 0}%</td>
+                  </tr>
+                ))}
+                {!linhas.length && <tr><td style={{ color: "var(--ink3)", padding: 8 }}>Nada em aberto.</td></tr>}
+              </tbody>
+            </table>
+          </div>
+        );
+        return (
+          <>
+            <div className="stfv-dash-kpis">
+              {kpi("A receber em aberto", abertas == null ? carregando : curto(e.rec),
+                <>{e.nRec} parcela(s) · vencido <b style={{ color: e.recVenc ? "var(--err-ink)" : undefined }}>{curto(e.recVenc)}</b> · a vencer {curto(e.rec - e.recVenc)}</>)}
+              {kpi("A pagar em aberto", abertas == null ? carregando : curto(e.pag),
+                <>{e.nPag} parcela(s) · vencido <b style={{ color: e.pagVenc ? "var(--err-ink)" : undefined }}>{curto(e.pagVenc)}</b> · a vencer {curto(e.pag - e.pagVenc)}</>)}
+              {kpi("A receber − a pagar", abertas == null ? carregando : <span style={{ color: liq < 0 ? "var(--err-ink)" : undefined }}>{curto(liq)}</span>,
+                e.ultimo ? `Tudo o que está lançado, até ${dataBR(e.ultimo)}` : "—")}
+              {kpi("Saldo em contas + a receber − a pagar", abertas == null || saldoTotal == null ? carregando : <span style={{ color: saldoTotal + liq < 0 ? "var(--err-ink)" : undefined }}>{curto(saldoTotal + liq)}</span>,
+                saldoTotal == null ? "—" : `Hoje em contas ${curto(saldoTotal)}`)}
+            </div>
+            <div className="stfv-painel">
+              <h3>A receber × a pagar em aberto, por mês de vencimento</h3>
+              <div className="sub" style={{ marginBottom: 10 }}>O que já venceu e não foi baixado aparece em "Vencido"</div>
+              {abertas ? <BarrasMes grupos={e.meses.map((m) => ({ rot: m.rot, rec: m.rec, desp: m.desp }))} /> : <div style={{ height: 240 }} />}
+              <div style={{ overflowX: "auto", marginTop: 8 }}>
+                <table style={{ width: "100%", fontSize: 12.5, borderCollapse: "collapse", minWidth: 520 }}>
+                  <thead><tr style={{ color: "var(--ink3)", textAlign: "right" }}><th style={{ textAlign: "left" }}>Mês</th><th>A receber</th><th>A pagar</th><th>Diferença</th><th>Acumulado</th></tr></thead>
+                  <tbody>
+                    {e.meses.reduce<{ rows: JSX.Element[]; ac: number }>((o, m) => {
+                      o.ac += m.rec - m.desp;
+                      o.rows.push(<tr key={m.m} style={{ borderTop: "1px solid var(--line)", textAlign: "right" }}>
+                        <td style={{ textAlign: "left", padding: "5px 0" }}>{m.rot}</td><td>R$ {brl(m.rec)}</td><td>R$ {brl(m.desp)}</td>
+                        <td style={{ color: m.rec - m.desp < 0 ? "var(--err-ink)" : undefined }}>R$ {brl(m.rec - m.desp)}</td>
+                        <td style={{ color: o.ac < 0 ? "var(--err-ink)" : undefined }}>R$ {brl(o.ac)}</td></tr>);
+                      return o;
+                    }, { rows: [], ac: 0 }).rows}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+            <div className="stfv-dash-2" style={{ gridTemplateColumns: "minmax(0,1fr) minmax(0,1fr)" }}>
+              {tabela("A receber em aberto", e.contaRec, e.rec)}
+              {tabela("A pagar em aberto", e.contaPag, e.pag)}
+            </div>
+          </>
+        );
+      })()}
+
+      {!tudo && <div className="stfv-dash-kpis">
         {kpi("Saldo em contas", saldoTotal == null ? carregando : <span style={{ color: saldoTotal < 0 ? "var(--err-ink)" : undefined }}>{curto(saldoTotal)}</span>,
           projetado30 != null ? <>Em 30 dias: <b style={{ color: projetado30 < 0 ? "var(--err-ink)" : "var(--ink2)" }}>{curto(projetado30)}</b> (projeção)</> : "—",
           fluxo && hojeIdx > 0 ? <Sparkline valores={fluxo.slice(0, hojeIdx + 1).map((d) => d.saldo)} /> : null)}
@@ -170,7 +267,7 @@ export default function VisaoGeral() {
           delta == null || resAnt == null ? "Recebido − pago no mês" : <>
             <span className="stfv-delta" style={{ background: delta >= 0 ? "var(--ok-bg, #E7F6EC)" : "var(--err-bg)", color: delta >= 0 ? "var(--green, #15803D)" : "var(--err-ink)" }}>{delta >= 0 ? "▲" : "▼"} {Math.abs(delta).toFixed(0)}%</span> vs mês anterior ({curto(resAnt)})
           </>)}
-      </div>
+      </div>}
 
       <div className="stfv-atencao">
         <button type="button" onClick={() => ir("receber")}><span>A receber vencido <span style={{ color: "var(--ink3)" }}>({vencidos("receber").length})</span></span><b style={{ color: vencidos("receber").length ? "var(--err-ink)" : undefined }}>R$ {brl(soma(vencidos("receber")))}</b></button>
