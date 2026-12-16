@@ -122,6 +122,14 @@ export default function PainelDaVenda({ vendaId: vendaInicial, origem, onFechar,
   const abrirVenda = (etapa?: Etapa) => setSubindo({ etapa });
   const irParaContrato = () => document.getElementById("bloco-contrato-venda")?.scrollIntoView({ behavior: "smooth", block: "start" });
 
+  // 16/12: venda nova salva → o painel abre já rolado no contrato (o próximo passo).
+  const [focoContrato, setFocoContrato] = useState(false);
+  useEffect(() => {
+    if (!focoContrato || !v || subindo) return;
+    const t = setTimeout(() => { irParaContrato(); setFocoContrato(false); }, 350);
+    return () => clearTimeout(t);
+  }, [focoContrato, v, subindo]); // eslint-disable-line react-hooks/exhaustive-deps
+
   const pixVenda = usePixDoRef(v?.id ?? null);   // 13/12: Pix gerados nesta venda
   const linksVenda = useLinksDoRef(v?.id ?? null); // 14/12: links de cartão (Pagar.me/Asaas) desta venda
   // Venda nova: só o Subir venda, até salvar.
@@ -132,7 +140,7 @@ export default function PainelDaVenda({ vendaId: vendaInicial, origem, onFechar,
         onSalvo={(r) => {
           setSubindo(null);
           onMudou?.(r);
-          if (r.vendaId) { setVendaId(r.vendaId); setAviso({ tom: r.tom, t: `${r.mensagem} Agora o passo 2: envie o contrato.` }); }
+          if (r.vendaId) { setVendaId(r.vendaId); setFocoContrato(true); setAviso({ tom: r.tom, t: `${r.mensagem} Agora o passo 2: envie o contrato.` }); }
           else onFechar();
         }} />
     ) : null;

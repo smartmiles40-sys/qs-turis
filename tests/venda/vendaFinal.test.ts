@@ -188,8 +188,10 @@ test("quem sai de uma lista sai da outra (e solta quarto/responsável)", () => {
   assert.equal(r[1].responsavel, "");
 });
 
-test("01/12: só 6 formas de pagamento; antiga não passa; Pix entrada é 1 parcela", () => {
-  assert.deepEqual(Object.keys(F.FORMAS_LINHA), ["pix_entrada", "pix", "credito", "credito_recorrente", "link", "transferencia"]);
+test("16/12: só 5 formas (Crédito virou Link de pagamento); antiga não passa; Pix entrada é 1 parcela", () => {
+  assert.deepEqual(Object.keys(F.FORMAS_LINHA), ["pix_entrada", "pix", "credito", "credito_recorrente", "transferencia"]);
+  assert.equal(F.FORMAS_LINHA.credito, "Link de pagamento");
+  assert.match(F.problemaDaLinha(L({ forma: "link", valor: "100" }), 1) ?? "", /não é mais usada/);
   assert.equal(F.problemaDaLinha(L({ forma: "credito_recorrente", valor: "100", data: "2026-12-10", parcelas: "10" }), 1), null);
   assert.match(F.problemaDaLinha(L({ forma: "cartao", valor: "100" }), 1) ?? "", /não é mais usada/);
   assert.match(F.problemaDaLinha(L({ forma: "pix_entrada", valor: "100", parcelas: "3" }), 2) ?? "", /Pix entrada é sempre 1 parcela/);
