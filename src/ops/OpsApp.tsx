@@ -114,12 +114,15 @@ export default function OpsApp() {
       { id: "pacotes", rotulo: "Pacotes", icone: Icon.mapa },
       { id: "vendas-novas", rotulo: "Vendas novas", badge: somaVendas || undefined, icone: Icon.dinheiro },
       { id: "solicitacoes", rotulo: "Solicitações", ...bolinhaDaCentral(central) },
-      // 15/12 (Everton): pedir e acompanhar pagamentos ao Financeiro (no lugar de mensagem).
-      { id: "pagamentos", rotulo: "Pedir pagamento", icone: Icon.dinheiro },
-      // 16/12 (Everton): toda compra no cartão da empresa registrada (cartão, centro de custo, venda).
-      { id: "cartao", rotulo: "Compras no cartão", icone: Icon.carteira },
       { id: "fichas", rotulo: "Clientes" },
       // 16/11 (Bruno, limpeza): "Arrumar cadastros" e "Prioridades" saíram do menu; #ops/arrumar e #ops/prioridades seguem abrindo.
+    ] },
+    // 16/12 (Everton): tudo o que é com o Financeiro num grupo só.
+    { id: "financeiro", rotulo: "Financeiro", icone: ICONES_AREA.dinheiro, itens: [
+      // 15/12: pedir e acompanhar pagamentos ao Financeiro (no lugar de mensagem).
+      { id: "pagamentos", rotulo: "Pedir pagamento", icone: Icon.dinheiro },
+      // 16/12: toda compra no cartão da empresa registrada (cartão, centro de custo, venda).
+      { id: "cartao", rotulo: "Compras no cartão", icone: Icon.carteira },
     ] },
     { id: "mais", rotulo: "Mais", icone: ICONES_AREA.pedidos, itens: [
       { id: "subir-venda", rotulo: "Subir venda", icone: Icon.mais },
