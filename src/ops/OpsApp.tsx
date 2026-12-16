@@ -33,7 +33,7 @@ import { useQsAuth } from "@/contexts/QsAuthContext";
 import CascaDeArea, { ICONES_AREA, hashDaArea, lerHashDaArea, type GrupoDoMenu } from "@/area/CascaDeArea";
 import EquipePage from "@/rel/equipe/EquipePage";
 import { podeGerirTime } from "@/rel/equipe/permissao";
-import { REL_CSS } from "@/rel/ui";
+import { Botao, REL_CSS } from "@/rel/ui";
 import SolicitacoesPage from "@/solicitacoes/SolicitacoesPage";
 import { bolinhaDaCentral, useContagemSolicitacoes } from "@/solicitacoes/useContagem";
 import PropostasPage from "@/propostas/PropostasPage";
@@ -149,6 +149,19 @@ export default function OpsApp() {
   return (
     <CascaDeArea setor="operacional" nome="Operações" subtitulo="expedições e embarques" css={OPS_CSS}
       grupos={grupos} inicioId="expedicoes" rotuloInicio="Expedições" iconeInicio={Icon.aviao} ativo={ativo} onIr={onIr} chaveMenu="qs_ops_menu_aberto">
+      {/* 15/12 (0516): aviso grande de vendas a revisar — some ao abrir a aba "Para revisar". */}
+      {semRevisao > 0 && rota.tela !== "revisar-vendas" && (
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl px-4 py-3"
+          style={{ background: "var(--rel-soft)", border: "1px solid var(--rel)" }}>
+          <div className="flex items-center gap-2 min-w-0">
+            <span style={{ color: "var(--rel-ink)" }}>{Icon.alerta}</span>
+            <span className="text-[14px] font-semibold" style={{ color: "var(--rel-ink)" }}>
+              Você tem {semRevisao} {semRevisao === 1 ? "venda para revisar" : "vendas para revisar"}
+            </span>
+          </div>
+          <Botao variante="primario" onClick={() => ir({ tela: "revisar-vendas" })}>Revisar agora</Botao>
+        </div>
+      )}
       {/* 03/12: #ops sem rota = Expedições em colunas por fase. */}
       {rota.tela === "inicio" && (
         <Suspense fallback={null}>
