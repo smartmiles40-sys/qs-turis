@@ -8,7 +8,7 @@ import { periodoDoOfx, ultimoPeriodo,
   lerOfx, linhasDoBanco, pendenciasPorConta, sugerir, type LinhaBanco,
   abertosDoTipo, conciliarComVarias, valorFinalItem,
 } from "./conciliacao";
-import { Botao, CategoriaSelect, CentroSelect, ContaSelect, Entrada, PessoaPicker, Sel, msgErro, useAviso, useCad, useIndices } from "./comp";
+import { Botao, Campo, CategoriaSelect, CentroSelect, ContaSelect, Entrada, PessoaPicker, Sel, msgErro, useAviso, useCad, useIndices } from "./comp";
 import { PessoaModal } from "./CadastrosPages";
 
 const DIAS = ["dom", "seg", "ter", "qua", "qui", "sex", "sáb"];
@@ -214,17 +214,18 @@ function LinhaConc({ l, abertos, onFeito, onErro }: { l: LinhaBanco; abertos: Pa
         )))}
         {aba === "novo" && (
           <div style={{ display: "grid", gap: 8 }}>
-            <div className="stfv-grid">
-              <Entrada placeholder="Descrição *" value={desc} onChange={(e) => setDesc(e.target.value)} />
-              <CategoriaSelect tipo={saida ? "despesa" : "receita"} value={cat} onChange={setCat} />
-              <PessoaPicker papel={saida ? "fornecedor" : "cliente"} value={pessoa} onChange={setPessoa}
-                onNova={(nome) => setCadastrando(nome)} />
+            {/* 16/12 (Milena): campos com nome, 2 por linha (igual Conta Azul) — a descrição aparece inteira. */}
+            <div style={{ display: "grid", gap: 10, gridTemplateColumns: "repeat(auto-fit, minmax(240px, 1fr))" }}>
+              <Campo rotulo="Descrição *"><Entrada value={desc} onChange={(e) => setDesc(e.target.value)} /></Campo>
+              <Campo rotulo="Categoria *"><CategoriaSelect tipo={saida ? "despesa" : "receita"} value={cat} onChange={setCat} /></Campo>
+              <Campo rotulo={saida ? "Fornecedor" : "Cliente"}><PessoaPicker papel={saida ? "fornecedor" : "cliente"} value={pessoa} onChange={setPessoa}
+                onNova={(nome) => setCadastrando(nome)} /></Campo>
               {cadastrando !== null && (
                 <PessoaModal pessoa={null} papel={saida ? "fornecedor" : "cliente"} nomeInicial={cadastrando}
                   onFechar={() => setCadastrando(null)} onSalvo={() => undefined}
                   onCriada={(id) => { void cadL.recarregar().then(() => setPessoa(id)); }} />
               )}
-              <CentroSelect value={centro} onChange={setCentro} />
+              <Campo rotulo="Centro de custo"><CentroSelect value={centro} onChange={setCentro} /></Campo>
             </div>
             <div><Botao variante="primario" disabled={ocupado || !desc.trim() || !cat} onClick={() => rodar(() => conciliarComNovo(l, { descricao: desc.trim(), categoria_id: cat!, pessoa_id: pessoa, centro_custo_id: centro }), "Lançamento criado e conciliado.")}>Conciliar</Botao>
               <span style={{ fontSize: 12, color: "var(--ink3)", marginLeft: 8 }}>Cria a {saida ? "despesa já paga" : "receita já recebida"} na data do banco.</span></div>
@@ -232,8 +233,8 @@ function LinhaConc({ l, abertos, onFeito, onErro }: { l: LinhaBanco; abertos: Pa
         )}
         {aba === "transf" && (
           <div style={{ display: "grid", gap: 8 }}>
-            <div className="stfv-grid">
-              <Entrada placeholder="Descrição *" value={desc} onChange={(e) => setDesc(e.target.value)} />
+            <div style={{ display: "grid", gap: 10, gridTemplateColumns: "repeat(auto-fit, minmax(240px, 1fr))" }}>
+              <Campo rotulo="Descrição *"><Entrada value={desc} onChange={(e) => setDesc(e.target.value)} /></Campo>
               <ContaSelect value={destino} onChange={setDestino} vazio={saida ? "Conta de destino *" : "Conta de origem *"} />
             </div>
             <div><Botao variante="primario" disabled={ocupado || !desc.trim() || !destino || destino === l.conta_id} onClick={() => rodar(() => conciliarComTransferencia(l, destino!, desc.trim()), "Transferência criada e conciliada.")}>Conciliar</Botao></div>
@@ -267,12 +268,21 @@ function BuscarVarios({ l, ocupado, rodar }: { l: LinhaBanco; ocupado: boolean; 
   const d0 = new Date(`${l.data}T12:00:00`).getTime();
   const lista = useMemo(() => {
     const t = semAcento(q.trim());
+    // 16/12 (Milena): valor digitado de qualquer jeito acha — "4.333,38", "4333,38", "4333.38" ou só "4333".
+    const num = /^[\d.,\s]+$/.test(t) ? t.replace(/\D/g, "") : "";
+    const bateValor = (p: ParcelaV) => !!num && p.saldo.toFixed(2).replace(/\D/g, "").startsWith(num);
     return (todosAbertos ?? [])
-      .filter((p) => !marcados[p.id] && doBanco(p) && (!t || semAcento(`${p.descricao} ${nomeDe(p)} ${brl(p.saldo)} ${p.saldo.toFixed(2)}`).includes(t)))
+      .filter((p) => !marcados[p.id] && doBanco(p) && (!t || bateValor(p) || semAcento(`${p.descricao} ${nomeDe(p)} ${brl(p.saldo)} ${p.saldo.toFixed(2)}`).includes(t)))
       .sort((a, b) => Math.abs(new Date(`${a.vencimento}T12:00:00`).getTime() - d0) - Math.abs(new Date(`${b.vencimento}T12:00:00`).getTime() - d0))
       .slice(0, 12);
   }, [todosAbertos, q, marcados]); // eslint-disable-line react-hooks/exhaustive-deps
-  function marcar(p: ParcelaV) { setMarcados((m) => ({ ...m, [p.id]: { valor: brl(p.saldo), juros: "0,00", multa: "0,00", desconto: "0,00" } })); }
+  // 16/12 (Milena): vai marcando até preencher o valor do banco. Se o lançamento é maior do que falta, já vem
+  // com "valor a baixar" = o que falta (baixa parcial) — dá pra mudar na tabela.
+  function marcar(p: ParcelaV) {
+    const falta = dif > 0.004 ? dif : 0;
+    const valor = falta > 0 && p.saldo > falta + 0.004 ? falta : p.saldo;
+    setMarcados((m) => ({ ...m, [p.id]: { valor: brl(valor), juros: "0,00", multa: "0,00", desconto: "0,00" } }));
+  }
   function tirar(id: string) { setMarcados((m) => { const n = { ...m }; delete n[id]; return n; }); }
   const mudar = (id: string, k: keyof SelItem, v: string) => setMarcados((m) => ({ ...m, [id]: { ...m[id], [k]: v } }));
   const fmt = (id: string, k: keyof SelItem) => setMarcados((m) => ({ ...m, [id]: { ...m[id], [k]: brl(lerValor(m[id][k])) } }));
