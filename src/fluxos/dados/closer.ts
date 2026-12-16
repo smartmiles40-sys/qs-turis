@@ -108,7 +108,7 @@ export const CLOSER: SetorFluxo = {
           regras: ["Pix gerado no QS é conferido no extrato da Conta Simples (valor + horário; empate → nome de quem pagou × quem está na venda). Sem certeza: a Milena confere no Financeiro.", "A chave Pix da empresa nunca aparece na tela.", "Pagou direto na chave Pix: anexe o comprovante na linha (em vez de gerar o Pix). Entra como \"a conferir\": o Financeiro confere em Contas a receber e, conferido, conta como pago (soma no 1º pagamento que libera o Finalizar).", "Todos os Pix que caíram entram sozinhos nas linhas de pagamento da venda, sem repetir.", "Ainda não: reservar a vaga sozinho com o Card fechado (precisa de função nova no banco do QS) e cartão Pagar.me/Asaas.", "Faltou algo pra reservar: salva e avisa \"vaga ainda NÃO reservada\".", "Bitrix: comentário \"⚡ VAGA RESERVADA\"."],
           proximos: [{ id: "clo-reserva", quando: "expedição" }, { id: "clo-contrato" }, { id: "fin-comprovante-conferir", quando: "comprovante anexado" }, { id: "clo-pix-nao-caiu", quando: "dinheiro não entrou" }],
           status: "nao-testado", obs: "Pagamentos no Card (Pix) no ar desde 13/12; falta testar com Pix real pelo Card. Comprovante (16/12) não testado logado.",
-          arquivos: ["src/venda/SubirVenda.tsx", "src/venda/passosDaVenda.ts", "src/venda/GerarPixVenda.tsx", "src/venda/GerarComprovanteVenda.tsx", "src/venda/juntarPix.ts", "supabase/migrations/0524_venda_comprovante_pix.sql"],
+          arquivos: ["src/venda/SubirVenda.tsx", "src/venda/passosDaVenda.ts", "src/venda/GerarPixVenda.tsx", "src/venda/GerarComprovanteVenda.tsx", "src/venda/juntarPix.ts", "supabase/migrations/0532_venda_comprovante_pix.sql"],
         },
         {
           id: "clo-reserva", titulo: "Reserva: expedição × pacote", quem: "Sistema", tela: "automático (Ops › Vendas novas)",
@@ -190,8 +190,8 @@ export const FIN: SetorFluxo = {
           oque: "Pix pago direto na chave, com comprovante anexado no Subir venda. O Financeiro abre o comprovante e confere (conta como pago) ou recusa (volta pro vendedor com o motivo).",
           regras: ["Conferido conta como pago na hora — soma no 1º pagamento que libera o Finalizar (pelo ref da venda, igual Pix/links).", "Só o Financeiro confere.", "Recusado volta pro vendedor anexar o certo."],
           proximos: [{ id: "fin-contas-receber" }],
-          status: "nao-testado", obs: "Migration 0524 (não testada logada).",
-          arquivos: ["src/fin/receber/ComprovantesAConferir.tsx", "src/venda/GerarComprovanteVenda.tsx", "supabase/migrations/0524_venda_comprovante_pix.sql"],
+          status: "nao-testado", obs: "Migration 0532 (não testada logada).",
+          arquivos: ["src/fin/receber/ComprovantesAConferir.tsx", "src/venda/GerarComprovanteVenda.tsx", "supabase/migrations/0532_venda_comprovante_pix.sql"],
         },
         {
           id: "fin-contas-receber", titulo: "Contas a receber e baixa", quem: "Financeiro", tela: "Financeiro › Contas a receber",

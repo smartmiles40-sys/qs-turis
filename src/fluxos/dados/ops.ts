@@ -39,8 +39,8 @@ export const OPS: SetorFluxo = {
           oque: "O Ops vê todas as vendas (closer, Rel e Ops): quem vai, CPF, nascimento, passaporte, valores e se já está na expedição. Marca \"Revisado\" — e aí os passageiros daquela venda, que estavam como Vaga reservada (Pré-reserva), viram Confirmado e passam a contar no card de vendidos.",
           regras: ["Revisar CONFIRMA os passageiros da venda (Vaga reservada → Confirmado) e conta no card de vendidos. Desfazer a revisão não volta pra Pré-reserva.", "Um banner no topo do Operacional e o número no menu avisam quantas vendas faltam revisar, somando todas as origens (closer, Rel e Ops).", "Mostra em vermelho o que falta de cada pessoa.", "O atalho \"valor errado\" cai na aba Financeiro da expedição, que hoje é \"Em breve\"."],
           proximos: [{ id: "ops-cockpit" }],
-          status: "nao-testado", obs: "Revisar→confirma: migration 0516 (não testada logada). Atalho de valor errado ainda leva pra tela vazia.",
-          arquivos: ["src/ops/VendasParaRevisar.tsx", "src/ops/OpsApp.tsx", "src/ops/useVendasSemRevisao.ts", "supabase/migrations/0516_revisar_confirma_passageiro.sql"],
+          status: "nao-testado", obs: "Revisar→confirma: migration 0531 (não testada logada). Atalho de valor errado ainda leva pra tela vazia.",
+          arquivos: ["src/ops/VendasParaRevisar.tsx", "src/ops/OpsApp.tsx", "src/ops/useVendasSemRevisao.ts", "supabase/migrations/0531_revisar_confirma_passageiro.sql"],
         },
         {
           id: "ops-acesso-app-automatico", titulo: "Venda consolidada libera o app", quem: "Sistema", tela: "automático (aparece no perfil do passageiro)",

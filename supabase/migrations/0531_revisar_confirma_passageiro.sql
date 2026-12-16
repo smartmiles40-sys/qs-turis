@@ -1,4 +1,4 @@
--- 0516_revisar_confirma_passageiro.sql
+-- 0531_revisar_confirma_passageiro.sql (renumerada de 0516: o nº 0516 já era de outra migration na main)
 -- -----------------------------------------------------------------------------
 -- A REVISÃO DO OPERACIONAL CONFIRMA OS PASSAGEIROS DA VENDA (15/12/2026, Bruno).
 --

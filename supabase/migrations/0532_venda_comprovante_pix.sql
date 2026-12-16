@@ -1,4 +1,4 @@
--- 0524_venda_comprovante_pix.sql
+-- 0532_venda_comprovante_pix.sql (renumerada de 0524: o nº 0524 já era de outra migration na main)
 -- -----------------------------------------------------------------------------
 -- COMPROVANTE DE PIX JÁ PAGO NA CHAVE (16/12/2026, Bruno).
 --
