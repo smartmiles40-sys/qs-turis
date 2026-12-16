@@ -60,12 +60,12 @@ export default function PainelValores({ exp, onMudou }: { exp: ExpedicaoComAgreg
 
   /** Lança o preço de referência em quem está sem valor — só com clique + confirmação. */
   async function definirPrecoPadrao() {
-    const alvo = semValor.map((p) => ({ p, v: precoSugerido(p.condicao_pagamento, n(exp.preco_venda_brl), exp.preco_sem_aereo_brl, exp.preco_call_brl) }));
+    const alvo = semValor.map((p) => ({ p, v: precoSugerido(p.condicao_pagamento, n(exp.preco_venda_brl), exp.preco_sem_aereo_brl, exp.preco_call_brl, exp.preco_sem_aereo_call_brl) }));
     const comPreco = alvo.filter((a): a is { p: PaxValor; v: number } => a.v != null);
     if (!comPreco.length) { avisar("Defina antes o preço por pessoa (com aéreo e, se precisar, sem aéreo) no cartão ao lado.", "erro"); return; }
     const pulados = alvo.length - comPreco.length;
     const msg = `Lançar o preço de referência em ${comPreco.length} passageiro${comPreco.length === 1 ? "" : "s"} sem valor?`
-      + `\n\nPadrão: ${formatBRL(n(exp.preco_venda_brl))} · Em call: ${exp.preco_call_brl ? formatBRL(n(exp.preco_call_brl)) : "—"} · Sem aéreo: ${exp.preco_sem_aereo_brl ? formatBRL(n(exp.preco_sem_aereo_brl)) : "—"}`
+      + `\n\nPadrão: ${formatBRL(n(exp.preco_venda_brl))} · Em call: ${exp.preco_call_brl ? formatBRL(n(exp.preco_call_brl)) : "—"} · Sem aéreo: ${exp.preco_sem_aereo_brl ? formatBRL(n(exp.preco_sem_aereo_brl)) : "—"} · Sem aéreo + call: ${exp.preco_sem_aereo_call_brl ? formatBRL(n(exp.preco_sem_aereo_call_brl)) : "—"}`
       + (pulados ? `\n${pulados} fica${pulados === 1 ? "" : "m"} de fora (ExpedAmigo/especial ou sem preço pra condição) — lance à mão.` : "")
       + "\n\nCada mudança fica no histórico com o seu nome.";
     if (!window.confirm(msg)) return;
@@ -121,6 +121,7 @@ export default function PainelValores({ exp, onMudou }: { exp: ExpedicaoComAgreg
             ["preco_venda_brl", "Preço padrão", "com aéreo"],
             ["preco_call_brl", "Fechamento em call", "condição especial"],
             ["preco_sem_aereo_brl", "Sem aéreo", "só terrestre"],
+            ...("preco_sem_aereo_call_brl" in exp ? [["preco_sem_aereo_call_brl", "Sem aéreo + call", "só terrestre, fechado na call"]] : []),
           ] as [CampoPreco, string, string][]).map(([campo, rotulo, sub]) => (
             <div key={campo}>
               <div className="text-[12px] font-semibold" style={{ color: "var(--ink2)" }}>{rotulo} <span className="font-normal" style={{ color: "var(--ink3)" }}>· {sub}</span></div>
@@ -224,7 +225,7 @@ function EditoresValor({ p, exp, plano, editavel, onSalvo, modo }: {
   const ef = pagoEfetivo(p.valor_pago_brl, plano);
   const contratado = n(p.valor_contratado_brl), pago = ef.valor;
   const st = statusFin(contratado, pago);
-  const sugerido = precoSugerido(p.condicao_pagamento, n(exp.preco_venda_brl), exp.preco_sem_aereo_brl, exp.preco_call_brl);
+  const sugerido = precoSugerido(p.condicao_pagamento, n(exp.preco_venda_brl), exp.preco_sem_aereo_brl, exp.preco_call_brl, exp.preco_sem_aereo_call_brl);
 
   const salvar = async (patch: Parameters<typeof salvarValores>[1]) => {
     await salvarValores(p.id, patch);
