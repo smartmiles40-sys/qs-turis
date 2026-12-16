@@ -46,6 +46,8 @@ interface Entrada {
   inicio?: string;
   fim?: string;
   convidados?: string[];
+  /** Só no reagendar: troca o convite deste especialista pelo do atual da reunião. */
+  closerAnteriorId?: string | null;
 }
 
 async function chamar(acao: Acao, dados: Entrada): Promise<RespostaAgenda> {
@@ -79,6 +81,7 @@ async function chamar(acao: Acao, dados: Entrada): Promise<RespostaAgenda> {
     if (dados.inicio != null) corpo.inicio = dados.inicio;
     if (dados.fim != null) corpo.fim = dados.fim;
     if (dados.convidados != null) corpo.convidados = dados.convidados;
+    if (dados.closerAnteriorId) corpo.closer_anterior_id = dados.closerAnteriorId;
 
     const r = await fetch("/api/agenda-meet", {
       method: "POST",
