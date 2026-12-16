@@ -50,6 +50,7 @@ import SubirVenda from "@/venda/SubirVenda";
 import { usePixDoRef } from "@/venda/GerarPixVenda";
 import PixNoVencimento from "@/venda/PixNoVencimento";
 import GerarLinkVenda, { useLinksDoRef } from "@/venda/GerarLinkVenda";
+import { useComprovantesDoRef } from "@/venda/GerarComprovanteVenda";
 import { pagamentoLimpar, pagamentoLink } from "./contrato";
 import { ListaPropostasAnexadas } from "@/venda/PropostasAnexadas";
 import FamiliaDaVenda from "@/venda/FamiliaDaVenda";
@@ -183,6 +184,8 @@ export default function NegocioPainel({ id, onVoltar, links }: { id: string; onV
   const pixCard = usePixDoRef(n?.id ?? null);
   // 14/12: links de cartão (Pagar.me/Asaas) gerados no Card — pago conta como 1º pagamento.
   const linksCard = useLinksDoRef(n?.id ?? null);
+  // 16/12: comprovantes de Pix pago direto na chave — conferido pelo Financeiro conta como 1º pagamento.
+  const comprovantesCard = useComprovantesDoRef(n?.id ?? null);
   // 14/12 (Everton): FINALIZAR a venda = contrato assinado + 1º pagamento confirmado, revisado no botão.
   const [fin, setFin] = useState<{ parcelasPagas: number; familia: { assinados: number; total: number } | null } | null>(null);
   const [revisando, setRevisando] = useState(false);
@@ -207,7 +210,7 @@ export default function NegocioPainel({ id, onVoltar, links }: { id: string; onV
   const encerrado = n.etapa === "perdido" || n.etapa === "venda_cancelada";
   const faltasFinalizar = faltasParaFinalizar({
     consolidada, statusContrato: n.status_contrato, contratosFamilia: fin?.familia ?? null,
-    pagoNoQs: pixCard.pago + linksCard.pago, parcelasPagasNoFinanceiro: fin?.parcelasPagas ?? 0, marcadoPago: n.status_pagamento === "pago",
+    pagoNoQs: pixCard.pago + linksCard.pago + comprovantesCard.pago, parcelasPagasNoFinanceiro: fin?.parcelasPagas ?? 0, marcadoPago: n.status_pagamento === "pago",
   });
   const aFinalizar = consolidada && n.etapa === "aguardando_emissao";
   const preVenda = emPreVenda(n);
@@ -301,7 +304,7 @@ export default function NegocioPainel({ id, onVoltar, links }: { id: string; onV
   function abrirVenda(e?: "entrada" | "consolidar") { setEtapaVenda(e); setRegistrarAberto(true); }
   const totalDoCard = Number(n.valor_previsto ?? 0) || 0;
   const passos = passosDoFechamento({
-    n, vendaEstado: vendaAtiva?.estado ?? null, temEntrada, pagoNoQs: pixCard.pago,
+    n, vendaEstado: vendaAtiva?.estado ?? null, temEntrada, pagoNoQs: pixCard.pago + comprovantesCard.pago,
     abrirEntrada: () => abrirVenda("entrada"), abrirConsolidar: () => abrirVenda("consolidar"), irPara,
   });
   const propostaEnviadaEm = extras?.proposta_anexada_em
