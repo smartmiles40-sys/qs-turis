@@ -49,7 +49,8 @@ import WhatsAppModal from "@/components/sdr/whatsapp/WhatsAppModal";
 import InstagramDoLead, { conversaIgDoLead, type ConversaIg } from "@/components/sdr/instagram/InstagramDoLead";
 import ScheduleMeetingModal from "@/components/sdr/agenda/ScheduleMeetingModal";
 import MeetingDetailModal from "@/components/sdr/agenda/MeetingDetailModal";
-import { setMeetingStatus, desfechoDaOportunidadeFutura } from "@/lib/qs/meetings";
+import { setMeetingStatus, desfechoDaOportunidadeFutura, trocarEspecialista, efeitosDaTrocaDeEspecialista } from "@/lib/qs/meetings";
+import { reunioesQueAcompanham } from "@/lib/qs/trocaEspecialista";
 import RespostasDoFormulario from "@/components/sdr/leads/RespostasDoFormulario";
 import FichaSpin from "@/components/sdr/leads/FichaSpin";
 import FaixaClienteDaCasa from "@/clientes/FaixaClienteDaCasa";
@@ -854,10 +855,19 @@ export default function LeadDetailPage({ leadId, onBack, papel: papelDaProp }: L
     // dada como feita — as atividades do SDR eram encerradas e o Bitrix avisado —
     // com o lead ainda no nome do SDR antigo: sumia da fila dele e nunca chegava
     // no closer.
+    const closerName = closers.find((c) => c.id === selectedCloser)?.name ?? "closer";
+    // 16/12: a reunião que ainda vai acontecer passa junto, no mesmo horário. Vem primeiro porque é ela
+    // que pode bater na agenda do novo especialista — e aí nada muda.
+    const reuniao = await trocarEspecialista({ leadId: lead.id, closerId: selectedCloser, closerNome: closerName, por: currentUser?.name });
+    if (!reuniao.ok) {
+      notifyError(`O handover NÃO foi concluído. ${reuniao.error}`);
+      await reloadMeetings();
+      return;
+    }
     // 08/12: a prospecção é encerrada ANTES da troca de dono. Depois da troca as atividades já são do
     // closer e a RLS devolvia 0 linhas sem erro — elas ficavam abertas na fila dele. Se a troca falhar,
     // as atividades voltam a "pendente" (abaixo).
-    const { data: encerradas } = await supabase
+    const { data: encerradas } = lead.owner_id === selectedCloser ? { data: [] } : await supabase
       .from("qs_tasks")
       .update({ status: "ignorada", skip_reason: "Handover para closer" })
       .eq("lead_id", lead.id)
@@ -875,13 +885,14 @@ export default function LeadDetailPage({ leadId, onBack, papel: papelDaProp }: L
     if (upError || !donoRows) {
       console.warn("Erro ao atualizar lead após handover:", upError);
       if (idsEncerradas.length) await supabase.from("qs_tasks").update({ status: "pendente", skip_reason: null }).in("id", idsEncerradas);
-      notifyError(`O handover NÃO foi concluído — o lead continua com o dono atual.${upError?.message ? ` ${upError.message}` : " Tente de novo."}`);
+      const voltou = await reuniao.troca.desfazer();
+      notifyError(`O handover NÃO foi concluído — o lead continua com o dono atual.${upError?.message ? ` ${upError.message}` : " Tente de novo."}${voltou ? "" : ` Atenção: a reunião ficou com ${closerName} — confira na Agenda.`}`);
+      await reloadMeetings();
       return;
     }
-
+    await efeitosDaTrocaDeEspecialista(reuniao.troca.trocadas, closerName, lead.bitrix_id);
 
     // Registra o handover na timeline do Bitrix (sem mover coluna).
-    const closerName = closers.find((c) => c.id === selectedCloser)?.name ?? "closer";
     notifyBitrix("nota", {
       lead_id: lead.id,
       bitrix_id: lead.bitrix_id,
@@ -892,7 +903,7 @@ export default function LeadDetailPage({ leadId, onBack, papel: papelDaProp }: L
     setHandoverSuccess(true);
     setTimeout(() => setHandoverSuccess(false), 3000);
     await fetchLead();
-    await reloadTasks();
+    await Promise.all([reloadTasks(), reloadMeetings()]);
     } finally {
       setSavingHandover(false);
     }
@@ -2104,6 +2115,13 @@ export default function LeadDetailPage({ leadId, onBack, papel: papelDaProp }: L
                     <option key={c.id} value={c.id}>{c.name} - Closer</option>
                   ))}
                 </select>
+                {reunioesQueAcompanham(meetings, selectedCloser).map((m) => (
+                  <p key={m.id} className="mt-2 px-3 py-2.5 rounded-lg bg-[#2563EB]/10 text-xs text-gray-700 leading-relaxed">
+                    A reunião de <strong>{formatDateTime(m.scheduled_at)}</strong> vai junto, no mesmo horário:{" "}
+                    {m.meeting_owner ?? "sem especialista"} → <strong>{closers.find((c) => c.id === selectedCloser)?.name}</strong>.
+                    {m.status === "aguardando_aprovacao" && " Ela continua esperando a aprovação na Agenda."}
+                  </p>
+                ))}
               </div>
             </div>
 

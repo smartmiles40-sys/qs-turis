@@ -125,6 +125,8 @@ export function validarEntrada(b = {}, env = process.env) {
     descricao: b.descricao || '',
     convidados,
     convidados_descartados: descartados,
+    // Só no reagendar (16/12): troca o especialista no convite. { sai, entra }
+    trocar_convidado: b.trocar_convidado || null,
     de: b.de || null,
     ate: b.ate || null,
     // Um endereço torto faz o freeBusy inteiro voltar 400.
@@ -169,6 +171,18 @@ export function montarPatchReagendar(d) {
     start: { dateTime: d.inicio, timeZone: d.timezone },
     end: { dateTime: d.fim, timeZone: d.timezone },
   };
+}
+
+/**
+ * Lista de convidados com o especialista trocado. O PATCH do Google SUBSTITUI
+ * `attendees` inteiro, por isso parte da lista atual: cliente e acompanhantes
+ * ficam, com a resposta que já deram.
+ */
+export function trocarConvidado(atuais, { sai, entra } = {}) {
+  const igual = (a, b) => String(a || '').trim().toLowerCase() === String(b || '').trim().toLowerCase();
+  const lista = (Array.isArray(atuais) ? atuais : []).filter((c) => !sai || !igual(c.email, sai));
+  if (entra && EMAIL.test(String(entra).trim()) && !lista.some((c) => igual(c.email, entra))) lista.push({ email: String(entra).trim() });
+  return lista;
 }
 
 export function urlInserir(calendarId) {
@@ -331,9 +345,15 @@ async function criar(d, op) {
 }
 
 async function reagendar(d, op) {
+  const patch = montarPatchReagendar(d);
+  if (d.trocar_convidado) {
+    const atual = await chamarGoogle(urlEvento(d.calendar_id, d.event_id), { method: 'GET' }, op);
+    if (atual.status >= 400) return respostaReagendar(d, atual.status, atual.body);
+    patch.attendees = trocarConvidado(atual.body?.attendees, d.trocar_convidado);
+  }
   const r = await chamarGoogle(
     urlEvento(d.calendar_id, d.event_id, { sendUpdates: true }),
-    { method: 'PATCH', body: JSON.stringify(montarPatchReagendar(d)) }, op,
+    { method: 'PATCH', body: JSON.stringify(patch) }, op,
   );
   return respostaReagendar(d, r.status, r.body);
 }
