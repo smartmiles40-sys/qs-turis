@@ -40,6 +40,10 @@ interface Linha {
   atraso: number; atrasoDesde: string | null;
   /** O próximo vencimento ainda não pago (link/Pix programado para daqui a 30, 40 dias…). */
   proximo: { data: string; valor: number } | null;
+  /** Linhas com data muito antes da venda (ano digitado errado): não viram atraso, viram aviso. */
+  datasEstranhas: number;
+  /** Coluna manual para onde a Milena moveu o card (sem = regra automática). */
+  posicao: string | null;
 }
 
 const ESTADOS = ["reservada", "consolidada"];
@@ -65,13 +69,15 @@ async function carregarTudo(desde: string): Promise<Linha[]> {
   const clientes = [...new Set(vendas.map((v) => v.cliente_id).filter(Boolean) as string[])];
   const refs = [...new Set([...ids, ...clientes, ...vendas.map((v) => v.negocio_id).filter(Boolean) as string[]])];
 
-  const [pgs, cls, links, pix, confs] = await Promise.all([
+  const [pgs, cls, links, pix, confs, poss] = await Promise.all([
     emLotes<LinhaPg>(ids, (l) => supabase.from("qs_venda_pagamentos").select("venda_id,ordem,forma,valor,data,parcelas,obs").in("venda_id", l)).catch(() => [] as LinhaPg[]),
     emLotes<{ id: string; nome: string }>(clientes, (l) => supabase.from("rel_clientes").select("id,nome").in("id", l)).catch(() => []),
     emLotes<LinkFin>(refs, (l) => fin.from("stfv_links_qs").select("id,gateway,valor,parcelas,url,status,pago_em,pago_valor,qs_ref,criado_em,cliente_cpf,vencimento").in("qs_ref", l)),
     emLotes<PixFin>(refs, (l) => fin.from("stfv_pix_cobrancas").select("id,valor,status,recebido_em,copia_e_cola,qs_ref,criado_em").in("qs_ref", l)),
     emLotes<Conf>(ids, (l) => fin.from("stfv_conferencia_vendas").select("venda_id,status,motivo,por_email,em").in("venda_id", l)),
+    emLotes<{ venda_id: string; coluna_id: string }>(ids, (l) => fin.from("stfv_conferencia_posicao").select("venda_id,coluna_id").in("venda_id", l)).catch(() => []),
   ]);
+  const posicao = new Map(poss.map((p) => [p.venda_id, p.coluna_id]));
   const nome = new Map(cls.map((c) => [c.id, c.nome]));
   const conf = new Map(confs.map((c) => [c.venda_id, c]));
   return vendas.map((v) => {
@@ -84,7 +90,11 @@ async function carregarTudo(desde: string): Promise<Linha[]> {
     return {
       v, cliente: (v.cliente_id && nome.get(v.cliente_id)) || "—", linhas: ln, links: lk, pix: px, conf: conf.get(v.id) ?? null,
       total: r2(Number(v.valor_total) || 0), declarado: r2(ln.reduce((s, p) => s + p.valor, 0)), recebido,
-      ...cronograma(ln, recebido, hoje()),
+      ...cronograma(ln, recebido, hoje(), {
+        inicioVenda: v.criado_em,
+        vencLink: new Map(lk.filter((k) => k.vencimento).map((k) => [k.id, k.vencimento!.slice(0, 10)])),
+      }),
+      posicao: posicao.get(v.id) ?? null,
     };
   });
 }
@@ -108,34 +118,49 @@ function copiar(t: string, avisar: (m: string) => void) {
   void navigator.clipboard.writeText(t).then(() => avisar("Copiado."));
 }
 
-// ── Kanban (Everton, 15/12 → 16/12 "mais simples"): Em aberto · Em atraso · Pagos · Com divergência ──
-// A conferência da Milena virou etiqueta ("✓ Conferida") no cartão; a divergência é coluna própria.
-type Coluna = "aberto" | "atraso" | "pago" | "divergencia";
-const COLUNAS: { id: Coluna; nome: string; cor: string; dica: string }[] = [
-  { id: "aberto", nome: "Em aberto · programados", cor: "#2563EB", dica: "Falta receber, mas nada venceu: links e Pix programados (ex.: o cliente paga daqui a 30, 40 dias)." },
-  { id: "atraso", nome: "Em atraso", cor: "#EA580C", dica: "Uma parcela já venceu (data da linha de pagamento) e não caiu pelo QS." },
-  { id: "pago", nome: "Pagos", cor: "#16A34A", dica: "O que caiu pelo QS já cobre o total da venda." },
-  { id: "divergencia", nome: "Com divergência", cor: "#DC2626", dica: "Marcada com problema: valor, link ou pagamento. Volta para o setor ajustar." },
+// ── Kanban (Everton, 16/12, 3ª volta): colunas pelo que aconteceu com os links/Pix, editáveis ──────────
+// As colunas vêm de stfv_conferencia_colunas (nome, cor e ordem editáveis; dá pra criar colunas novas).
+// Cada coluna automática tem uma REGRA; as novas são "manuais": só entra quem a Milena arrasta pra lá.
+//   Com divergência → Conferida → (coluna manual) → Em atraso · cobrar → Aguardando pagamento · no prazo
+//   → Pago · conferir → Sem link/Pix gerado
+type Regra = "sem_cobranca" | "aguardando" | "atraso" | "pago_conferir" | "conferida" | "divergencia" | "manual";
+interface ColunaCfg { id: string; nome: string; cor: string; ordem: number; regra: Regra; ativa: boolean }
+const DICA: Record<Regra, string> = {
+  sem_cobranca: "Nenhum link nem Pix gerado pelo QS: conferir se o cliente pagou por fora (transferência, link manual).",
+  aguardando: "Tem link ou Pix gerado, ainda não pago, e nada venceu: o cliente paga na data combinada (ex.: janeiro).",
+  atraso: "Passou a data combinada e não caiu: cobrar o cliente.",
+  pago_conferir: "Tudo o que foi gerado pelo QS já foi pago: falta a Milena conferir (o que vence depois aparece no cartão).",
+  conferida: "Conferida pelo Financeiro.",
+  divergencia: "Marcada com problema: valor, link ou pagamento. Volta para o setor ajustar.",
+  manual: "Coluna criada por vocês: entra quem for arrastado pra cá.",
+};
+const PADRAO: ColunaCfg[] = [
+  { id: "sem_cobranca", nome: "Sem link/Pix gerado", cor: "#64748B", ordem: 10, regra: "sem_cobranca", ativa: true },
+  { id: "aguardando", nome: "Aguardando pagamento · no prazo", cor: "#2563EB", ordem: 20, regra: "aguardando", ativa: true },
+  { id: "atraso", nome: "Em atraso · cobrar", cor: "#EA580C", ordem: 30, regra: "atraso", ativa: true },
+  { id: "pago_conferir", nome: "Pago · conferir", cor: "#7C3AED", ordem: 40, regra: "pago_conferir", ativa: true },
+  { id: "conferida", nome: "Conferida", cor: "#16A34A", ordem: 50, regra: "conferida", ativa: true },
+  { id: "divergencia", nome: "Com divergência", cor: "#DC2626", ordem: 60, regra: "divergencia", ativa: true },
 ];
 const abertoCob = (x: Linha) => x.links.filter((l) => l.status === "aberto").length + x.pix.filter((p) => p.status === "pendente" || p.status === "conferir").length;
 const pago = (x: Linha) => x.total > 0 && x.recebido >= x.total - 0.01;
-function colunaDe(x: Linha): Coluna {
+/** A situação automática da venda. */
+export function regraDe(x: Pick<Linha, "conf" | "atraso" | "recebido" | "links" | "pix">): Exclude<Regra, "manual"> {
   if (x.conf?.status === "divergencia") return "divergencia";
-  if (pago(x)) return "pago";
-  return x.atraso > 0 ? "atraso" : "aberto";
+  if (x.conf?.status === "conferido") return "conferida";
+  if (x.atraso > 0) return "atraso";
+  if (abertoCob(x as Linha) > 0) return "aguardando";
+  if (x.recebido > 0) return "pago_conferir";
+  return "sem_cobranca";
+}
+function colunaDe(x: Linha, cols: ColunaCfg[]): string {
+  const r = regraDe(x);
+  // Conferida e divergência mandam; depois, a coluna para onde a Milena moveu; depois, a regra.
+  if (r !== "conferida" && r !== "divergencia" && x.posicao && cols.some((c) => c.id === x.posicao && c.ativa)) return x.posicao;
+  return cols.find((c) => c.regra === r && c.ativa)?.id ?? cols.find((c) => c.ativa)?.id ?? r;
 }
 const falta = (x: Linha) => Math.max(0, r2(x.total - x.recebido));
 const valorBate = (x: Linha) => x.total > 0 && Math.abs(x.declarado - x.total) < 0.01;
-
-type Filtro = "todos" | "pendentes" | Coluna;
-const FILTROS: { id: Filtro; nome: string; teste: (x: Linha) => boolean }[] = [
-  { id: "pendentes", nome: "Pendentes de conferência", teste: (x) => !x.conf },
-  { id: "aberto", nome: "Em aberto", teste: (x) => colunaDe(x) === "aberto" },
-  { id: "atraso", nome: "Em atraso", teste: (x) => colunaDe(x) === "atraso" },
-  { id: "pago", nome: "Pagos", teste: (x) => colunaDe(x) === "pago" },
-  { id: "divergencia", nome: "Com divergência", teste: (x) => colunaDe(x) === "divergencia" },
-  { id: "todos", nome: "Todas", teste: () => true },
-];
 const ORIGENS: { id: string; nome: string }[] = [{ id: "", nome: "Todas as áreas" }, { id: "closer", nome: "Comercial" }, { id: "rel", nome: "Relacionamento" }, { id: "ops", nome: "Operacional" }];
 const nomeOrigem = (o: string) => ORIGENS.find((x) => x.id === o)?.nome ?? ROTULO_ORIGEM[o] ?? o;
 
@@ -147,7 +172,10 @@ export default function ConferenciaVendas({ onMudou }: { onMudou?: () => void })
   const [aviso, avisar] = useAviso();
   const [desde, setDesde] = useState(() => somaDias(hoje(), -30));
   const [lista, setLista] = useState<Linha[] | null>(null);
-  const [filtro, setFiltro] = useState<Filtro>("todos");
+  const [filtro, setFiltro] = useState<string>("todos");
+  const [cols, setCols] = useState<ColunaCfg[]>(PADRAO);
+  const [editando, setEditando] = useState<ColunaCfg[] | null>(null);
+  const [arrastando, setArrastando] = useState<string | null>(null);
   const [origem, setOrigem] = useState("");
   const [busca, setBusca] = useState("");
   const [aberta, setAberta] = useState<string | null>(null);
@@ -156,16 +184,58 @@ export default function ConferenciaVendas({ onMudou }: { onMudou?: () => void })
   const [motivo, setMotivo] = useState("");
   const [salvando, setSalvando] = useState(false);
 
+  const carregarCols = useCallback(async () => {
+    const { data } = await fin.from("stfv_conferencia_colunas").select("id,nome,cor,ordem,regra,ativa").order("ordem");
+    if (data?.length) setCols(data as ColunaCfg[]);
+  }, []);
   const carregar = useCallback(async () => {
     try { setLista(await carregarTudo(desde)); } catch (e) { avisar(msgErro(e), true); setLista([]); }
   }, [desde, avisar]);
+  useEffect(() => { void carregarCols(); }, [carregarCols]);
+  const ativas = useMemo(() => cols.filter((c) => c.ativa).sort((a, b) => a.ordem - b.ordem), [cols]);
+  const FILTROS = useMemo(() => [
+    { id: "pendentes", nome: "Pendentes de conferência", teste: (x: Linha) => !x.conf },
+    ...ativas.map((c) => ({ id: c.id, nome: c.nome, teste: (x: Linha) => colunaDe(x, cols) === c.id })),
+    { id: "todos", nome: "Todas", teste: () => true },
+  ], [ativas, cols]);
   useEffect(() => { void carregar(); }, [carregar]);
 
   const base = useMemo(() => {
     const t = semAcento(busca.trim());
     return (lista ?? []).filter((x) => (!origem || x.v.origem === origem) && (!t || semAcento(`${x.cliente} ${nomeOrigem(x.v.origem)}`).includes(t)));
   }, [lista, busca, origem]);
-  const filtrada = useMemo(() => base.filter(FILTROS.find((f) => f.id === filtro)!.teste), [base, filtro]);
+  const filtrada = useMemo(() => base.filter((FILTROS.find((f) => f.id === filtro) ?? FILTROS[FILTROS.length - 1]).teste), [base, filtro, FILTROS]);
+
+  /** Mover o card: conferida/divergência marcam; coluna manual guarda a posição; outra automática volta pra regra. */
+  async function mover(l: Linha, colunaId: string) {
+    const c = cols.find((k) => k.id === colunaId);
+    if (!c) return;
+    if (c.regra === "conferida") return void marcar(l, "conferido");
+    if (c.regra === "divergencia") { setMotivo(""); setDivergindo(l); return; }
+    try {
+      if (c.regra === "manual") {
+        const { data } = await fin.auth.getUser();
+        ok(await fin.from("stfv_conferencia_posicao").upsert({ venda_id: l.v.id, coluna_id: c.id, por_email: data.user?.email ?? null, em: new Date().toISOString() }).select("venda_id"));
+      } else {
+        ok(await fin.from("stfv_conferencia_posicao").delete().eq("venda_id", l.v.id).select("venda_id"));
+        if (l.conf) ok(await fin.from("stfv_conferencia_vendas").delete().eq("venda_id", l.v.id).select("venda_id"));
+      }
+      await carregar(); onMudou?.();
+    } catch (e) { avisar(msgErro(e), true); }
+  }
+
+  async function salvarColunas(lista: ColunaCfg[]) {
+    try {
+      if (lista.some((c) => !c.nome.trim())) { avisar("Toda coluna precisa de um nome.", true); return; }
+      const ids = new Set(lista.map((c) => c.id));
+      const sumiram = cols.filter((c) => c.regra === "manual" && !ids.has(c.id)).map((c) => c.id);
+      if (sumiram.length) ok(await fin.from("stfv_conferencia_colunas").delete().in("id", sumiram).select("id"));
+      ok(await fin.from("stfv_conferencia_colunas").upsert(lista.map((c, i) => ({
+        id: c.id.startsWith("novo_") ? `col_${crypto.randomUUID().replace(/-/g, "").slice(0, 10)}` : c.id, nome: c.nome.trim(), cor: c.cor, ordem: (i + 1) * 10, regra: c.regra, ativa: c.ativa,
+      }))).select("id"));
+      setEditando(null); avisar("Colunas salvas."); await carregarCols(); await carregar();
+    } catch (e) { avisar(msgErro(e), true); }
+  }
   const x = aberta ? (lista ?? []).find((l) => l.v.id === aberta) ?? null : null;
 
   async function marcar(l: Linha, status: "conferido" | "divergencia" | null, mot?: string) {
@@ -187,20 +257,23 @@ export default function ConferenciaVendas({ onMudou }: { onMudou?: () => void })
   }
 
   const cartao = (l: Linha) => {
-    const cor = COLUNAS.find((c) => c.id === colunaDe(l))!.cor;
+    const cor = cols.find((c) => c.id === colunaDe(l, cols))?.cor ?? "#64748B";
     const pend = abertoCob(l);
     const nCob = l.links.length + l.pix.length;
     return (
-      <button key={l.v.id} type="button" className="kb-cartao" style={{ borderLeftColor: cor, textAlign: "left" }} onClick={() => setAberta(l.v.id)}>
+      <button key={l.v.id} type="button" className="kb-cartao" style={{ borderLeftColor: cor, textAlign: "left", opacity: arrastando === l.v.id ? 0.5 : 1 }} onClick={() => setAberta(l.v.id)}
+        draggable onDragStart={(e) => { e.dataTransfer.setData("text/plain", l.v.id); setArrastando(l.v.id); }} onDragEnd={() => setArrastando(null)}>
         <span className="kb-cartao__t">{l.cliente}</span>
         <span className="kb-cartao__valor">{brlR(l.total)}</span>
         <span className="kb-cartao__quando">{nomeOrigem(l.v.origem)} · {l.v.estado === "consolidada" ? "Consolidada" : "Reservada"} · {dataBR(l.v.criado_em.slice(0, 10))}</span>
         <span style={{ display: "flex", flexWrap: "wrap", gap: 4 }}>
           {l.conf?.status === "conferido" && <Etq cor="#15803D">✓ Conferida</Etq>}
           {l.atraso > 0 && <Etq cor="#C2410C">{brlR(l.atraso)} em atraso desde {dataBR(l.atrasoDesde)}</Etq>}
-          {l.atraso <= 0 && l.proximo && !pago(l) && <Etq cor="#1D4ED8">Próximo: {dataBR(l.proximo.data)} · {brlR(l.proximo.valor)}</Etq>}
+          {l.atraso <= 0 && l.proximo && !pago(l) && <Etq cor="#1D4ED8">{abertoCob(l) > 0 ? "Paga até" : "Próximo"}: {dataBR(l.proximo.data)} · {brlR(l.proximo.valor)}</Etq>}
+          {l.datasEstranhas > 0 && <Etq cor="#B91C1C">Data do pagamento antes da venda: conferir</Etq>}
           {!valorBate(l) && <Etq cor="#DC2626">Valor não bate</Etq>}
-          {pend > 0 && <Etq cor="#B45309">{pend} link/Pix aguardando</Etq>}
+          {pend > 0 && <Etq cor="#B45309">{pend} link/Pix aguardando pagamento</Etq>}
+          {pend === 0 && l.recebido > 0 && !l.conf && <Etq cor="#7C3AED">Links/Pix pagos: conferir</Etq>}
           {!nCob && !pago(l) && <Etq cor="#475569">Falta link/Pix</Etq>}
         </span>
         <span className="kb-cartao__campo"><span>Recebido pelo QS</span><span>{brlR(l.recebido)} de {brlR(l.total)}</span></span>
@@ -218,6 +291,7 @@ export default function ConferenciaVendas({ onMudou }: { onMudou?: () => void })
     <div>
       {aviso}
       <div style={{ display: "flex", flexWrap: "wrap", gap: 8, alignItems: "center", marginBottom: 10 }}>
+        <Botao variante="secundario" onClick={() => setEditando(cols.map((c) => ({ ...c })).sort((a, b) => a.ordem - b.ordem))}>✎ Editar colunas</Botao>
         <div className="kb-seg" role="group" aria-label="Filtro">
           {FILTROS.map((f) => (
             <button key={f.id} type="button" aria-pressed={filtro === f.id} onClick={() => setFiltro(f.id)}>
@@ -236,13 +310,15 @@ export default function ConferenciaVendas({ onMudou }: { onMudou?: () => void })
 
       {lista === null ? <p style={{ color: "var(--ink3)" }}>Carregando…</p> : (
         <div className="kb-quadro" style={{ padding: "4px 0 12px", minHeight: 460 }}>
-          {COLUNAS.map((c) => {
-            const col = filtrada.filter((l) => colunaDe(l) === c.id);
-            // Em aberto / em atraso: o que falta receber; Pagos / divergência: o total das vendas.
-            const soma = col.reduce((s, l) => s + (c.id === "aberto" ? falta(l) : c.id === "atraso" ? l.atraso : l.total), 0);
+          {ativas.map((c) => {
+            const col = filtrada.filter((l) => colunaDe(l, cols) === c.id);
+            // Aguardando: o que falta receber; em atraso: o atrasado; as outras: o total das vendas.
+            const soma = col.reduce((s, l) => s + (c.regra === "aguardando" ? falta(l) : c.regra === "atraso" ? l.atraso : l.total), 0);
             return (
-              <section key={c.id} aria-label={`Coluna ${c.nome}`} className="kb-col">
-                <div className="kb-col__cab" title={c.dica}>
+              <section key={c.id} aria-label={`Coluna ${c.nome}`} className="kb-col"
+                onDragOver={(e) => e.preventDefault()}
+                onDrop={(e) => { e.preventDefault(); const id = e.dataTransfer.getData("text/plain"); const l = (lista ?? []).find((k) => k.v.id === id); setArrastando(null); if (l && colunaDe(l, cols) !== c.id) void mover(l, c.id); }}>
+                <div className="kb-col__cab" title={DICA[c.regra]}>
                   <div className="kb-faixa" style={{ background: c.cor, color: corDoTextoSobre(c.cor) }}>
                     <span className="kb-faixa__nome">{c.nome}</span>
                     <span className="kb-faixa__n">{col.length}</span>
@@ -263,6 +339,10 @@ export default function ConferenciaVendas({ onMudou }: { onMudou?: () => void })
         <Modal aberto titulo={`${x.cliente} · ${brlR(x.total)}`} onFechar={() => setAberta(null)} largura={760}
           rodape={<>
             <Botao variante="secundario" onClick={() => setVendaAberta(x.v)}>Abrir venda (contrato e links)</Botao>
+            <select className="kb-sel" aria-label="Mover para a coluna" value="" onChange={(e) => { const id = e.target.value; if (id) { setAberta(null); void mover(x, id); } }}>
+              <option value="">Mover para…</option>
+              {ativas.filter((c) => c.id !== colunaDe(x, cols)).map((c) => <option key={c.id} value={c.id}>{c.nome}</option>)}
+            </select>
             <div style={{ flex: 1 }} />
             {x.conf && <Botao variante="secundario" disabled={salvando} onClick={() => void marcar(x, null)}>Voltar para conferência</Botao>}
             {x.conf?.status !== "divergencia" && <Botao variante="secundario" disabled={salvando} onClick={() => { setMotivo(""); setDivergindo(x); }}>Divergência</Botao>}
@@ -331,6 +411,33 @@ export default function ConferenciaVendas({ onMudou }: { onMudou?: () => void })
         </Modal>
       )}
 
+      {editando && (
+        <Modal aberto titulo="Editar colunas" onFechar={() => setEditando(null)} largura={720}
+          rodape={<>
+            <Botao variante="secundario" onClick={() => setEditando([...editando, { id: `novo_${Date.now()}`, nome: "Nova coluna", cor: "#0EA5E9", ordem: 999, regra: "manual", ativa: true }])}>+ Nova coluna</Botao>
+            <div style={{ flex: 1 }} />
+            <Botao variante="secundario" onClick={() => setEditando(null)}>Cancelar</Botao>
+            <Botao variante="primario" onClick={() => void salvarColunas(editando)}>Salvar colunas</Botao>
+          </>}>
+          <p style={{ margin: "0 0 10px", fontSize: 12.5, color: "var(--ink2)" }}>
+            Mude o nome, a cor e a ordem. As colunas automáticas recebem as vendas sozinhas (pela situação dos links/Pix); as novas são manuais: arraste o card até elas (ou use "Mover para…").
+          </p>
+          <div style={{ display: "grid", gap: 6 }}>
+            {editando.map((c, i) => (
+              <div key={c.id} style={{ display: "flex", flexWrap: "wrap", gap: 8, alignItems: "center", padding: 8, border: "1px solid var(--line)", borderRadius: 10, opacity: c.ativa ? 1 : 0.55 }}>
+                <input type="color" value={c.cor} aria-label="Cor" onChange={(e) => setEditando(editando.map((k) => (k.id === c.id ? { ...k, cor: e.target.value } : k)))} style={{ width: 34, height: 30, border: 0, background: "none" }} />
+                <input className="kb-in" style={{ flex: 1, minWidth: 180 }} value={c.nome} aria-label="Nome da coluna" onChange={(e) => setEditando(editando.map((k) => (k.id === c.id ? { ...k, nome: e.target.value } : k)))} />
+                <span style={{ fontSize: 11.5, color: "var(--ink3)", minWidth: 120 }} title={DICA[c.regra]}>{c.regra === "manual" ? "manual" : "automática"}</span>
+                <button type="button" disabled={i === 0} onClick={() => { const n = [...editando]; [n[i - 1], n[i]] = [n[i], n[i - 1]]; setEditando(n); }} aria-label="Subir">↑</button>
+                <button type="button" disabled={i === editando.length - 1} onClick={() => { const n = [...editando]; [n[i + 1], n[i]] = [n[i], n[i + 1]]; setEditando(n); }} aria-label="Descer">↓</button>
+                {c.regra === "manual"
+                  ? <button type="button" onClick={() => setEditando(editando.filter((k) => k.id !== c.id))} style={{ textDecoration: "underline", color: "var(--err-ink)" }}>excluir</button>
+                  : <button type="button" onClick={() => setEditando(editando.map((k) => (k.id === c.id ? { ...k, ativa: !k.ativa } : k)))} style={{ textDecoration: "underline", color: "var(--ink2)" }}>{c.ativa ? "esconder" : "mostrar"}</button>}
+              </div>
+            ))}
+          </div>
+        </Modal>
+      )}
       {divergindo && (
         <Modal aberto titulo={`Divergência · ${divergindo.cliente}`} onFechar={() => setDivergindo(null)}
           rodape={<>

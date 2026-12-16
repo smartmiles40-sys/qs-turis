@@ -1,5 +1,6 @@
 // src/fin-stfv/cronogramaVenda.ts — regra pura (testada em tests/fin/cronogramaVenda.test.ts).
 import { r2, somaMeses } from "./fmt";
+const somaDiasIso = (d: string, n: number) => new Date(new Date(`${d}T12:00:00Z`).getTime() + n * 86400_000).toISOString().slice(0, 10);
 
 // ── 16/12 (Everton): "em aberto ≠ em atraso" ─────────────────────────────────
 // O vencimento vem das linhas de pagamento da venda: Link de pagamento = 1 cobrança
@@ -8,11 +9,24 @@ import { r2, somaMeses } from "./fmt";
 // Transferência e formas antigas não passam pelo QS: não entram no atraso.
 const FORMAS_UMA = new Set(["credito", "link", "cartao"]);
 const FORMAS_MES = new Set(["pix", "pix_entrada", "credito_recorrente"]);
-export function cronograma(linhas: { forma: string; valor: number; data: string | null; parcelas: number | null }[], recebido: number, dia: string) {
+//
+// 16/12 (2ª volta): (a) linha ligada a um link ("Link QS <id>" na obs) usa o "paga até" do link, se houver;
+// (b) data mais de 30 dias ANTES da venda é erro de digitação (ex.: 2025 no lugar de 2026): não vira atraso,
+// vira aviso "datasEstranhas" para conferir.
+const MARCA_LINK = /Link QS ([0-9a-f-]{36})/i;
+export function cronograma(
+  linhas: { forma: string; valor: number; data: string | null; parcelas: number | null; obs?: string | null }[],
+  recebido: number, dia: string,
+  opts: { inicioVenda?: string; vencLink?: Map<string, string> } = {},
+) {
   const itens: { data: string; valor: number }[] = [];
+  const limite = opts.inicioVenda ? somaDiasIso(opts.inicioVenda.slice(0, 10), -30) : null;
+  let datasEstranhas = 0;
   for (const l of linhas) {
     if (!l.data || !(l.valor > 0)) continue;
-    const d = l.data.slice(0, 10);
+    const idLink = l.obs?.match(MARCA_LINK)?.[1];
+    const d = (idLink && opts.vencLink?.get(idLink)) || l.data.slice(0, 10);
+    if (limite && d < limite) { datasEstranhas++; continue; }
     if (FORMAS_UMA.has(l.forma)) { itens.push({ data: d, valor: l.valor }); continue; }
     if (!FORMAS_MES.has(l.forma)) continue;
     const n = l.forma === "pix_entrada" ? 1 : Math.max(1, Math.min(48, Number(l.parcelas) || 1));
@@ -29,5 +43,5 @@ export function cronograma(linhas: { forma: string; valor: number; data: string 
     if (it.data < dia) { atraso = r2(atraso + falta); atrasoDesde ??= it.data; }
     else if (!proximo) proximo = { data: it.data, valor: falta };
   }
-  return { atraso, atrasoDesde, proximo };
+  return { atraso, atrasoDesde, proximo, datasEstranhas };
 }
