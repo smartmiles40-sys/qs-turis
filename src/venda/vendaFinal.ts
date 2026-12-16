@@ -254,7 +254,7 @@ export function mensagemDoCancelamento(r: ResultadoCancelamento): string {
   return partes.join(" ");
 }
 
-// ── Viagem internacional + passaporte (30/11) ────────────────────────────────
+// ── Viagem internacional (30/11; o passaporte é com o Relacionamento, 16/12) ──
 /**
  * Internacional = expedição com destino fora do Brasil (mesma regra do banco,
  * _destino_nacional) OU aéreo com algum aeroporto fora do Brasil (src/venda/iata.ts).
@@ -263,22 +263,6 @@ export function mensagemDoCancelamento(r: ResultadoCancelamento): string {
 export function vendaInternacional(p: { destinosExpedicao: (string | null | undefined)[]; aeroportos: (string | null | undefined)[] }): boolean {
   if (p.destinosExpedicao.some((d) => !!String(d ?? "").trim() && !destinoNacional(d))) return true;
   return p.aeroportos.some((c) => { const pais = paisDoAeroporto(String(c ?? "").toUpperCase()); return !!pais && pais !== "Brasil"; });
-}
-
-/** Faltas de passaporte das pessoas DA TELA (antes de reservar/consolidar). O texto leva ao passo 1. */
-export function faltasDePassaporteNaTela(
-  pessoas: { nome: string; passaporte?: string | null; passaporte_validade?: string | null }[],
-  internacional: boolean, hoje: string = new Date().toISOString().slice(0, 10),
-): string[] {
-  if (!internacional) return [];
-  const f: string[] = [];
-  for (const [i, p] of pessoas.entries()) {
-    const quem = p.nome.trim() || `Pessoa ${i + 1}`;
-    if (!String(p.passaporte ?? "").trim()) f.push(`${quem}: falta o passaporte (viagem internacional).`);
-    else if (!String(p.passaporte_validade ?? "").trim()) f.push(`${quem}: falta a validade do passaporte.`);
-    else if (String(p.passaporte_validade).slice(0, 10) < hoje) f.push(`${quem}: passaporte vencido.`);
-  }
-  return f;
 }
 
 // ── Tipo da venda pro Bitrix (mesma regra da 0424) ──────────────────────────

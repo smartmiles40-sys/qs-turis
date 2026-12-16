@@ -67,10 +67,10 @@ import {
   vendaDoContrato, vendaDoNegocio, vendaPorId, viajanteNovo, contratosDoCartao, copiarContratoParaFicha,
   type CartaoParaLigar, type ExpedicaoVaga, type OrigemVenda, type PessoaVenda, type ResultadoVenda, type Viajante,
 } from "./api";
-import { completarPessoa, faltaQuarto, normNome, restaurarViajantes, viajantesParaJson, type AcompFicha, type PaxJson } from "./vendaRegras";
+import { completarPessoa, faltaQuarto, restaurarViajantes, viajantesParaJson, type AcompFicha, type PaxJson } from "./vendaRegras";
 import {
   conferirPagamento, linhaEmBranco, passoDaFalta, somaLinhas,
-  ESTADOS_VENDA, PASSO, VERSAO_RASCUNHO, chaveRascunho, escolherRascunho, estadoDaVenda, faltasDePassaporteNaTela, faltasDoGeradoParaLancar, faltasParaConsolidar, faltasParaReservar, juntarPessoas,
+  ESTADOS_VENDA, PASSO, VERSAO_RASCUNHO, chaveRascunho, escolherRascunho, estadoDaVenda, faltasDoGeradoParaLancar, faltasParaConsolidar, faltasParaReservar, juntarPessoas,
   lerRascunho, linhaVazia, linhasDoBanco, linhasDoLegado, linhasParaPayload, pagamentoLegadoDasLinhas, pessoasQueOcupamVaga, primeiroPassoDasFaltas,
   problemaDaLinha, problemaParaSalvar, quemSaiu, tirarPessoas, vagasParaEstaVenda, vendaInternacional,
   contratoMaisNovo, dadosDoContrato, itemPeloContrato, pessoaComContrato,
@@ -587,7 +587,7 @@ export default function SubirVenda({ origem, aberto, onFechar, onSalvo, negocio,
     setPasso(destino);
     if (destino === PASSO_ANALISE) void rodarAnalise();
   }
-  /** O que falta pra consolidar, ao vivo (o passaporte o botão confere ao clicar). */
+  /** O que falta pra consolidar, ao vivo. */
   const faltasAoVivo = modo === "consolidar" ? faltasParaConsolidar({
     comprador: pessoa, acompanhantes: todosAcompanhantes(), total, linhas,
     itens: itens.map((i) => ({
@@ -916,11 +916,6 @@ export default function SubirVenda({ origem, aberto, onFechar, onSalvo, negocio,
     });
   }
 
-  /**
-   * 30/11: passaporte de TODOS, conferido nas pessoas DA TELA (todas as origens), antes de
-   * gravar: senão o "Consolidar" reservava a vaga e só o banco barrava. Completa com a pasta
-   * do cartão (passaporte editado em "Quem vai") e, com a ficha travada, relê a ficha do comprador.
-   */
   /** 14/12 (Everton): closer só lança com tudo GERADO (contrato enviado, Pix/link gerado). Lê o Card na hora. */
   async function faltasDoGeradoAgora(): Promise<string[]> {
     if (!ehCloser || !negocio?.id) return [];
@@ -937,24 +932,6 @@ export default function SubirVenda({ origem, aberto, onFechar, onSalvo, negocio,
       temPixGerado: pix === null || pix.some((p) => p.status !== "cancelado" && p.status !== "expirado"),
       temLinkOuPedido: !!card.pagamento_link || !!card.pagamento_solicitacao_id || lks.some((l) => l.status !== "cancelado" && l.status !== "expirado"),
     });
-  }
-
-  async function faltasDePassaporteAgora(): Promise<string[]> {
-    if (!internacional) return [];
-    const daPasta = (cid: string | null | undefined, nome: string) => pasta?.pessoas.find((p) => !p.removida_em
-      && ((!!cid && p.cliente_id === cid) || (!!nome.trim() && normNome(p.nome) === normNome(nome))));
-    let comp = { nome: pessoa.nome, passaporte: pessoa.passaporte, passaporte_validade: pessoa.passaporte_validade };
-    if (pessoaTravada && pessoa.id) {
-      const f = await fichaDoComprador({ clienteId: pessoa.id }).catch(() => null);
-      if (f) comp = { nome: pessoa.nome, passaporte: f.passaporte ?? "", passaporte_validade: (f.passaporte_validade ?? "").slice(0, 10) };
-    }
-    const tit = pasta?.pessoas.find((p) => p.comprador && !p.removida_em);
-    comp = { ...comp, passaporte: comp.passaporte.trim() || tit?.passaporte || "", passaporte_validade: comp.passaporte_validade || tit?.passaporte_validade || "" };
-    const acomps = todosAcompanhantes().map((v) => {
-      const p = daPasta(v.cliente_id, v.nome);
-      return { nome: v.nome, passaporte: (v.passaporte ?? "").trim() || p?.passaporte || "", passaporte_validade: v.passaporte_validade || p?.passaporte_validade || "" };
-    });
-    return faltasDePassaporteNaTela([comp, ...acomps], true);
   }
 
   /**
@@ -1031,8 +1008,7 @@ export default function SubirVenda({ origem, aberto, onFechar, onSalvo, negocio,
             trechos: precisaDeTrechos(i) ? lerTrechos(i.dados) : null,
           })),
         });
-        // 0362 → 30/11: viagem internacional (expedição fora ou aéreo pra fora) → passaporte + validade de todos.
-        f.push(...await faltasDePassaporteAgora());
+        // 16/12 (0530): passaporte não trava a venda — quem coleta é o Relacionamento, depois.
         if (f.length) { setFaltasDe("consolidar"); setFaltas(f); irPara(primeiroPassoDasFaltas(f)); return; }
         // 14/12: contrato enviado + Pix/link gerado (só na 1ª vez; corrigir venda já lançada não trava).
         if (!reconsolidar) {
@@ -1462,7 +1438,7 @@ A regra é subir a venda com a maior parte já emitida. Consolidar mesmo assim? 
         {modo === "completo" && passo === 0 && (
           <div className="space-y-4">
             {internacional && (
-              <Aviso>Viagem <b>internacional</b>: pra consolidar, todos precisam de passaporte e validade (o que falta fica em vermelho).</Aviso>
+              <Aviso>Viagem <b>internacional</b>: o passaporte de cada um quem pede é o <b>Relacionamento</b>, depois da venda. Se você já tiver, pode preencher.</Aviso>
             )}
             <DadosDaPessoaNaVenda pessoa={pessoa} onMudar={setPessoa} travada={pessoaTravada} daFicha={daFicha} internacional={internacional}
               doContrato={doContrato} />

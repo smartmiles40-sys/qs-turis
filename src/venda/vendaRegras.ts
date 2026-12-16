@@ -94,7 +94,7 @@ export interface Viajante {
   responsavel?: string;
   /** 0426: turma (grupos_expedicao) SÓ desta pessoa; "" / ausente = a mesma do item (item.dados.grupo_id). */
   grupo_id?: string;
-  /** 30/11: passaporte e validade (yyyy-mm-dd) — obrigatórios pra consolidar viagem internacional. */
+  /** 30/11: passaporte e validade (yyyy-mm-dd) — opcionais na venda; quem coleta é o Relacionamento (0530). */
   passaporte?: string;
   passaporte_validade?: string;
   /** Ficha (rel_clientes) e linha de `passageiros`, quando já gravado. */

@@ -529,7 +529,7 @@ function riscosPorRegra({ ctx, base, vendido, evs, linhas, temProposta, inicio, 
   if (internacional && volta) {
     for (const p of pessoas) {
       const v = dataOk(p.passaporte_validade);
-      if (!v) { r('medio', 'passaporte', `Sem validade do passaporte de ${nomeLimpo(p.nome)} no cadastro (viagem internacional).`); continue; }
+      if (!v) { r('medio', 'passaporte', `Sem validade do passaporte de ${nomeLimpo(p.nome)} no cadastro (viagem internacional). Não trava a venda: o Relacionamento pede depois.`); continue; }
       if (v < volta) r('alto', 'passaporte', `Passaporte de ${nomeLimpo(p.nome)} vence ${BR(v)}, ANTES da volta (${BR(volta)}).`);
       else if (v < somaDias(volta, 183)) r('alto', 'passaporte', `Passaporte de ${nomeLimpo(p.nome)} vence ${BR(v)}: menos de 6 meses depois da volta (${BR(volta)}).`);
     }
