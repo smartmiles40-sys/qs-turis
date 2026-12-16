@@ -29,7 +29,7 @@ interface VendaQs {
   reservada_em: string | null; consolidada_em: string | null; negocio_id: string | null; cliente_id: string | null;
 }
 interface LinhaPg { venda_id: string; ordem: number; forma: string; valor: number; data: string | null; parcelas: number | null; obs: string | null }
-interface LinkFin { id: string; gateway: string; valor: number; parcelas: number | null; url: string | null; status: string; pago_em: string | null; pago_valor: number | null; qs_ref: string | null; criado_em: string; cliente_cpf: string | null; vencimento: string | null }
+interface LinkFin { id: string; gateway: string; valor: number; parcelas: number | null; url: string | null; status: string; pago_em: string | null; pago_valor: number | null; qs_ref: string | null; criado_em: string; cliente_cpf: string | null; vencimento: string | null; pagador_tipo?: string | null; cliente_nome?: string | null }
 interface PixFin { id: string; valor: number; status: string; recebido_em: string | null; copia_e_cola: string; qs_ref: string | null; criado_em: string }
 interface Conf { venda_id: string; status: "conferido" | "divergencia"; motivo: string | null; por_email: string | null; em: string }
 
@@ -72,7 +72,7 @@ async function carregarTudo(desde: string): Promise<Linha[]> {
   const [pgs, cls, links, pix, confs, poss] = await Promise.all([
     emLotes<LinhaPg>(ids, (l) => supabase.from("qs_venda_pagamentos").select("venda_id,ordem,forma,valor,data,parcelas,obs").in("venda_id", l)).catch(() => [] as LinhaPg[]),
     emLotes<{ id: string; nome: string }>(clientes, (l) => supabase.from("rel_clientes").select("id,nome").in("id", l)).catch(() => []),
-    emLotes<LinkFin>(refs, (l) => fin.from("stfv_links_qs").select("id,gateway,valor,parcelas,url,status,pago_em,pago_valor,qs_ref,criado_em,cliente_cpf,vencimento").in("qs_ref", l)),
+    emLotes<LinkFin>(refs, (l) => fin.from("stfv_links_qs").select("id,gateway,valor,parcelas,url,status,pago_em,pago_valor,qs_ref,criado_em,cliente_cpf,vencimento,pagador_tipo,cliente_nome").in("qs_ref", l)),
     emLotes<PixFin>(refs, (l) => fin.from("stfv_pix_cobrancas").select("id,valor,status,recebido_em,copia_e_cola,qs_ref,criado_em").in("qs_ref", l)),
     emLotes<Conf>(ids, (l) => fin.from("stfv_conferencia_vendas").select("venda_id,status,motivo,por_email,em").in("venda_id", l)),
     emLotes<{ venda_id: string; coluna_id: string }>(ids, (l) => fin.from("stfv_conferencia_posicao").select("venda_id,coluna_id").in("venda_id", l)).catch(() => []),
@@ -392,7 +392,7 @@ export default function ConferenciaVendas({ onMudou }: { onMudou?: () => void })
                       <span style={{ fontWeight: 600 }}>{brlR(l.valor)}{(l.parcelas ?? 1) > 1 ? ` em ${l.parcelas}x` : ""}</span>
                       <span style={{ color: corStatus(l.status) }}>{ROT_LINK[l.status] ?? l.status}{l.pago_em ? ` em ${dataBR(l.pago_em.slice(0, 10))}` : ""}{l.pago_valor != null && l.status === "pago" ? ` · ${brlR(l.pago_valor)}` : ""}</span>
                       {l.vencimento && <span style={{ color: l.status === "aberto" && l.vencimento < hoje() ? "var(--err-ink)" : "var(--ink2)" }}>{l.status === "aberto" && l.vencimento < hoje() ? `venceu ${dataBR(l.vencimento)} · em atraso` : `paga até ${dataBR(l.vencimento)}`}</span>}
-                      <span style={{ color: "var(--ink3)" }}>{l.cliente_cpf ? "CPF travado" : "sem CPF"}</span>
+                      <span style={{ color: "var(--ink3)" }}>{l.pagador_tipo === "PJ" ? `PJ · ${l.cliente_nome ?? "empresa"} (CNPJ)` : l.cliente_cpf ? "CPF travado" : "sem CPF"}</span>
                       {l.url && <button type="button" onClick={() => copiar(l.url!, avisar)} style={{ textDecoration: "underline", color: "var(--ink2)" }}>Copiar link</button>}
                     </div>
                   ))}
