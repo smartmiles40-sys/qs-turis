@@ -1233,6 +1233,14 @@ A regra é subir a venda com a maior parte já emitida. Consolidar mesmo assim? 
         <Botao variante="fantasma" onClick={onFechar} disabled={ocupado} title="Nada se perde: o que você preencheu fica guardado">Fechar</Botao>
         <Botao variante="fantasma" onClick={() => corrigirNaTelaCompleta()} disabled={ocupado || carregando}
           title="Os 5 passos completos: voucher, aéreo, dados de cada pessoa, condição especial…">Abrir a venda completa</Botao>
+        {/* 16/12 (Everton): "o contrato tem que ser logo após selecionar a expedição". Ops/Rel: guarda a venda
+            (sem exigir o pagamento) e cai no painel já no contrato — gera, manda por e-mail (ZapSign) e dá o link. */}
+        {modo === "entrada" && !ehCloser && itens.length > 0 && (
+          <Botao variante="secundario" onClick={() => void executar("salvar")} disabled={ocupado || carregando}
+            title="Guarda a venda e abre o contrato: o cliente recebe por e-mail e você copia o link de assinatura.">
+            {salvando === "salvar" ? "Salvando…" : "Salvar e enviar o contrato"}
+          </Botao>
+        )}
         {modo === "entrada" ? (
           <Botao variante="primario" onClick={confirmarEntrada} disabled={ocupado || carregando}>
             {salvando ? "Gravando…" : temExpedicaoNaVenda && estado === "negociacao" ? "Confirmar pagamento e reservar a vaga" : "Confirmar pagamento"}
