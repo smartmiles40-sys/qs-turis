@@ -12,6 +12,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { supabase } from "@/lib/supabase";
 import { Aviso, Botao, Campo, Entrada, Etiqueta, Modal } from "@/rel/ui";
+import { codigoDaVenda, faixaDoCodigo, pareceCodigo } from "@/venda/codigoVenda";
 
 const URL_CARTAO = "https://nymdzxjcucdjsxrmazzx.supabase.co/functions/v1/cartao-qs";
 
@@ -47,19 +48,43 @@ export const ROT_STATUS: Record<CompraCartao["status"], { t: string; tom: "neutr
   divergencia: { t: "Divergência", tom: "erro" }, cancelada: { t: "Cancelada", tom: "neutro" },
 };
 
-interface VendaAchada { id: string; nome: string; valor: number | null; criado_em: string; estado: string }
-/** Procura a venda/Card pelo nome do cliente (vendas do QS que este usuário enxerga). */
+interface VendaAchada { id: string; nome: string; valor: number | null; criado_em: string; estado: string; codigo: string }
+type VendaRow = { id: string; negocio_id: string | null; cliente_id: string | null; valor_total: number | null; criado_em: string; estado: string };
+const CAMPOS_VENDA = "id,negocio_id,cliente_id,valor_total,criado_em,estado";
+async function comNomes(vs: VendaRow[]): Promise<VendaAchada[]> {
+  const ids = [...new Set(vs.map((v) => v.cliente_id).filter(Boolean) as string[])];
+  const { data } = ids.length ? await supabase.from("rel_clientes").select("id,nome").in("id", ids) : { data: [] };
+  const nomes = new Map((data ?? []).map((c: { id: string; nome: string }) => [c.id, c.nome]));
+  return vs.map((v) => ({ id: v.id, nome: (v.cliente_id && nomes.get(v.cliente_id)) || "—", valor: v.valor_total, criado_em: v.criado_em, estado: v.estado,
+    codigo: codigoDaVenda(v.negocio_id ?? v.id) }));
+}
+/**
+ * 16/12 (Everton: "o mais importante é o Card da venda"): acha a venda pelo CÓDIGO da venda (Cód. no Card/venda),
+ * pelo nº do Bitrix ou pelo nome do cliente.
+ */
 async function buscarVendas(termo: string): Promise<VendaAchada[]> {
-  const t = termo.trim();
+  const t = termo.trim().replace(/^#/, "");
   if (t.length < 3) return [];
-  const { data: cls } = await supabase.from("rel_clientes").select("id,nome").ilike("nome", `%${t}%`).is("mesclado_em_id", null).limit(30);
-  const nomes = new Map((cls ?? []).map((c: { id: string; nome: string }) => [c.id, c.nome]));
-  if (!nomes.size) return [];
-  const { data: vs } = await supabase.from("qs_vendas").select("id,cliente_id,valor_total,criado_em,estado")
-    .in("cliente_id", [...nomes.keys()]).neq("estado", "cancelada").order("criado_em", { ascending: false }).limit(30);
-  return (vs ?? []).map((v: { id: string; cliente_id: string; valor_total: number | null; criado_em: string; estado: string }) => ({
-    id: v.id, nome: nomes.get(v.cliente_id) ?? "—", valor: v.valor_total, criado_em: v.criado_em, estado: v.estado,
-  }));
+  const base = () => supabase.from("qs_vendas").select(CAMPOS_VENDA).neq("estado", "cancelada").order("criado_em", { ascending: false }).limit(30);
+  if (pareceCodigo(t)) {
+    const [de, ate] = faixaDoCodigo(t);
+    const { data } = await base().or(`and(id.gte.${de},id.lte.${ate}),and(negocio_id.gte.${de},negocio_id.lte.${ate})`);
+    if (data?.length) return comNomes(data as VendaRow[]);
+  }
+  if (/^\d{3,}$/.test(t)) {
+    const { data: leads } = await supabase.from("qs_leads").select("id").eq("bitrix_id", t).limit(5);
+    const lids = (leads ?? []).map((l: { id: string }) => l.id);
+    if (lids.length) {
+      const { data: ngs } = await supabase.from("qs_closer_negocios").select("id").in("lead_id", lids).limit(10);
+      const nids = (ngs ?? []).map((x: { id: string }) => x.id);
+      if (nids.length) { const { data } = await base().in("negocio_id", nids); if (data?.length) return comNomes(data as VendaRow[]); }
+    }
+  }
+  const { data: cls } = await supabase.from("rel_clientes").select("id").ilike("nome", `%${t}%`).is("mesclado_em_id", null).limit(30);
+  const cids = (cls ?? []).map((c: { id: string }) => c.id);
+  if (!cids.length) return [];
+  const { data } = await base().in("cliente_id", cids);
+  return comNomes((data ?? []) as VendaRow[]);
 }
 
 const vazio = () => ({ cartao_id: "", data_compra: hojeSp(), descricao: "", fornecedor: "", valor: "", parcelas: "1", centro_custo_id: "", deVenda: true });
@@ -138,7 +163,7 @@ export default function ComprasCartaoSetor({ setor }: { setor: "operacional" | "
       await chamar({
         acao: "lancar", setor, cartao_id: f.cartao_id, data_compra: f.data_compra, descricao: f.descricao, fornecedor: f.fornecedor,
         valor, parcelas: Number(f.parcelas) || 1, centro_custo_id: f.centro_custo_id,
-        qs_ref: f.deVenda ? venda?.id : null, qs_ref_nome: f.deVenda && venda ? `${venda.nome} · venda de ${dataBr(venda.criado_em)}${venda.valor ? ` · ${brl(venda.valor)}` : ""}` : null,
+        qs_ref: f.deVenda ? venda?.id : null, qs_ref_nome: f.deVenda && venda ? `Cód. ${venda.codigo} · ${venda.nome} · venda de ${dataBr(venda.criado_em)}${venda.valor ? ` · ${brl(venda.valor)}` : ""}` : null,
       });
       setAbrindo(false); setAviso("Compra registrada. O Financeiro confere e o status aparece aqui.");
       await carregar();
@@ -254,24 +279,24 @@ export default function ComprasCartaoSetor({ setor }: { setor: "operacional" | "
             </label>
             {f.deVenda && !venda && (
               <p className="text-[12px]" style={{ color: "var(--ink2)" }}>
-                <b style={{ color: "var(--err-ink)" }}>Obrigatório:</b> ligue a compra ao Card da venda. Digite o nome do cliente e <b>clique na venda</b> que aparecer abaixo.
+                <b style={{ color: "var(--err-ink)" }}>Obrigatório:</b> ligue a compra ao Card da venda. Digite o <b>código da venda</b> (o "Cód." que aparece no Card/venda) — ou o nº do Bitrix ou o nome do cliente — e <b>clique na venda</b> que aparecer abaixo.
               </p>
             )}
             {f.deVenda && (venda ? (
               <div className="flex flex-wrap items-center gap-2 text-[13px]">
                 <span aria-hidden>🔗</span><b style={{ color: "var(--ink)" }}>Venda ligada:</b>
-                <Etiqueta tom="rel">{venda.nome}</Etiqueta>
+                <Etiqueta tom="rel">Cód. {venda.codigo} · {venda.nome}</Etiqueta>
                 <span style={{ color: "var(--ink2)" }}>venda de {dataBr(venda.criado_em)}{venda.valor ? ` · ${brl(venda.valor)}` : ""}</span>
                 <button type="button" className="underline text-[12px]" style={{ color: "var(--ink3)" }} onClick={() => { setVenda(null); setBusca(""); }}>trocar</button>
               </div>
             ) : (
               <div className="space-y-1.5">
-                <Entrada value={busca} placeholder="Buscar a venda: digite o nome do cliente (mín. 3 letras)" onChange={(e) => setBusca(e.target.value)} aria-label="Buscar venda pelo cliente" />
-                {busca.trim().length >= 3 && !achadas.length && <p className="text-[12px]" style={{ color: "var(--ink3)" }}>Nenhuma venda achada com esse nome.</p>}
+                <Entrada value={busca} placeholder="Código da venda (Cód. no Card), nº do Bitrix ou nome do cliente" onChange={(e) => setBusca(e.target.value)} aria-label="Buscar venda pelo cliente" />
+                {busca.trim().length >= 3 && !achadas.length && <p className="text-[12px]" style={{ color: "var(--ink3)" }}>Nenhuma venda achada. Confira o código no Card da venda.</p>}
                 {achadas.map((v) => (
                   <button key={v.id} type="button" onClick={() => setVenda(v)} className="w-full text-left rounded-lg px-3 py-1.5 text-[13px]"
                     style={{ border: "1px solid var(--line)", background: "var(--card)" }}>
-                    <b>{v.nome}</b> <span style={{ color: "var(--ink3)" }}>· venda de {dataBr(v.criado_em)}{v.valor ? ` · ${brl(v.valor)}` : ""} · {v.estado}</span>
+                    <b>Cód. {v.codigo}</b> · <b>{v.nome}</b> <span style={{ color: "var(--ink3)" }}>· venda de {dataBr(v.criado_em)}{v.valor ? ` · ${brl(v.valor)}` : ""} · {v.estado}</span>
                   </button>
                 ))}
               </div>

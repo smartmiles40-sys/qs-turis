@@ -16,6 +16,7 @@
 // Uso: <PainelDaVenda vendaId origem onFechar/> (modal). Venda nova: <PainelDaVenda
 // vendaId={null} …/> abre direto o passo 1 (o Subir venda) e, salvo, cai no painel.
 // -----------------------------------------------------------------------------
+import { codigoDaVenda } from "./codigoVenda";
 import { useCallback, useEffect, useState } from "react";
 import { Aviso, Botao, Etiqueta, Modal } from "@/rel/ui";
 import { garantirCartaoDaVenda } from "@/rel/lib/vendas";
@@ -193,7 +194,7 @@ export default function PainelDaVenda({ vendaId: vendaInicial, origem, onFechar,
             <div className="flex flex-wrap items-center gap-2">
               <Etiqueta tom={TOM_ESTADO[v.estado ?? ""] ?? "neutro"}>{ROTULO_ESTADO[v.estado ?? ""] ?? v.estado ?? "—"}</Etiqueta>
               <span className="text-[13px]" style={{ color: "var(--ink2)" }}>
-                {ROTULO_ORIGEM[v.origem] ?? v.origem} · subida em {dataHoraBr(v.criado_em)}
+                <b style={{ color: "var(--ink)" }} title="Código da venda: vai nos links e acha a venda nas compras no cartão">Cód. {codigoDaVenda(v.id)}</b> · {ROTULO_ORIGEM[v.origem] ?? v.origem} · subida em {dataHoraBr(v.criado_em)}
                 {v.valor_total ? <> · <b style={{ color: "var(--ink)" }}>{brl(v.valor_total)}</b></> : null}
                 {v.telefone ? ` · ${v.telefone}` : ""}{v.email ? ` · ${v.email}` : ""}
               </span>

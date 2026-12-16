@@ -27,6 +27,7 @@
 // e o bloco do contrato. Quem vai, itens, link de pagamento e cadastro ficam recolhidos
 // em "Mais detalhes da venda". O Subir venda abre guiado na etapa clicada.
 // -----------------------------------------------------------------------------
+import { codigoDaVenda } from "@/venda/codigoVenda";
 import { useCallback, useEffect, useState } from "react";
 import { supabase } from "@/lib/supabase";
 import { useQsAuth, coordena } from "@/contexts/QsAuthContext";
@@ -348,6 +349,7 @@ export default function NegocioPainel({ id, onVoltar, links }: { id: string; onV
                 {podeTrocar && n.sdr_id !== undefined && <> · <button type="button" className="underline" disabled={ocupado} onClick={() => setTrocandoSdr(true)}>trocar</button></>}
               </span>
             )}
+            <span title="Código da venda: vai nos links e acha a venda nas compras no cartão">Cód. da venda <b className="font-medium" style={{ color: "var(--ink)" }}>{codigoDaVenda(n.id)}</b></span>
             <span>{n.lead?.bitrix_id ? <>Bitrix nº <b className="font-medium" style={{ color: "var(--ink)" }}>{n.lead.bitrix_id}</b></> : "Sem card no Bitrix"}</span>
           </div>
         </div>

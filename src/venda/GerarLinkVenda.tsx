@@ -49,7 +49,8 @@ async function chamar(corpo: Record<string, unknown>): Promise<{ link?: LinkQs; 
 
 /** 15/12: gerar direto (linha de pagamento do Lançar venda). */
 /** 16/12 (Everton): código curto da venda/Card que vai no link (Pagar.me/Asaas) para achar no relatório. */
-export const codigoDaVenda = (ref: string) => ref.replace(/[^0-9a-z]/gi, "").slice(0, 8).toUpperCase();
+import { codigoDaVenda } from "./codigoVenda";
+export { codigoDaVenda };
 
 /** `descricao` = o que o cliente está comprando (ex.: "Expedição Tailândia"); vai no link com o nome e o código. */
 export async function gerarLinkQs(p: { gateway: "pagarme" | "asaas"; valor: number; parcelas: number; ref: string; setor: string; cliente: string; cpf: string; descricao?: string; vencimento: string }) {
