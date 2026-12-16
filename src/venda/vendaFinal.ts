@@ -748,6 +748,8 @@ export interface GeradoParaLancar {
   statusContrato: string | null;
   /** Há Pix gerado no QS para este Card (pendente, pago ou a conferir). */
   temPixGerado: boolean;
+  /** 16/12: comprovante de Pix pago direto na chave, anexado e não recusado: vale no lugar do Pix gerado. */
+  temComprovante?: boolean;
   /** Há link de pagamento no Card, ou o pedido de link ao Financeiro já foi feito. */
   temLinkOuPedido: boolean;
 }
@@ -757,8 +759,8 @@ export function faltasDoGeradoParaLancar(g: GeradoParaLancar): string[] {
     f.push("Contrato: envie o contrato ao cliente antes de lançar (não precisa estar assinado).");
   }
   const formas = new Set(g.linhas.filter((l) => l.forma && String(l.valor ?? "").trim()).map((l) => String(l.forma)));
-  if ([...formas].some((x) => FORMAS_PIX.has(x)) && !g.temPixGerado) {
-    f.push("Pagamento: gere o Pix no Card (botão GERAR PIX) antes de lançar — não precisa estar pago.");
+  if ([...formas].some((x) => FORMAS_PIX.has(x)) && !g.temPixGerado && !g.temComprovante) {
+    f.push("Pagamento: gere o Pix no Card (botão GERAR PIX) antes de lançar — não precisa estar pago. Se o cliente já pagou direto, marque \"Já pagou — anexar comprovante\" na linha do Pix.");
   }
   if ([...formas].some((x) => FORMAS_LINK.has(x)) && !g.temLinkOuPedido) {
     f.push("Pagamento: cole o link do cartão/recorrente no bloco Pagamento do Card, ou peça o link ao Financeiro, antes de lançar.");
