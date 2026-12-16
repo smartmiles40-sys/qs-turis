@@ -13,6 +13,7 @@ import type { ResultadoPreVenda } from "@/closer/vendaItens";
 import { ajustarVagas, listarExpedicoesParaVenda, type ExpedicaoVaga } from "./api";
 import { BotaoSubirVenda } from "./PainelDaVenda";
 import VendasComPendencia from "./VendasComPendencia";
+import KanbanVendasOps from "./KanbanVendasOps";
 import { textoNaFila } from "./vendaFinal";
 
 export default function SubirVendaOps() {
@@ -28,7 +29,7 @@ export default function SubirVendaOps() {
   useEffect(carregar, [carregar]);
 
   return (
-    <div className="max-w-5xl mx-auto space-y-4">
+    <div className="max-w-7xl mx-auto space-y-4">
       <div className="flex flex-wrap items-end gap-3">
         <div className="flex-1 min-w-[240px]">
           <h1 className="text-xl font-bold" style={{ color: "var(--ink)" }}>Subir venda</h1>
@@ -40,6 +41,9 @@ export default function SubirVendaOps() {
       </div>
       {aviso && <Aviso tom={aviso.tom}>{aviso.mensagem}</Aviso>}
       {erro && <Aviso tom="erro">{erro}</Aviso>}
+
+      {/* 16/12 (Everton): Kanban das vendas do Operacional (registro + Reenviar ao Bitrix). */}
+      <KanbanVendasOps versao={versao} />
 
       <VendasComPendencia key={versao} />
 
