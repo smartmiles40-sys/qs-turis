@@ -63,6 +63,13 @@ export async function gerarLinkQs(p: { gateway: "pagarme" | "asaas"; valor: numb
   return r.link;
 }
 
+/** 16/12: exclui o link no gateway (Pagar.me cancela; Asaas apaga a assinatura se nada foi pago) e no QS. */
+export async function excluirLinkQs(id: string): Promise<LinkQs> {
+  const r = await chamar({ acao: "cancelar", id });
+  if (r.erro || !r.link) throw new Error(r.erro ?? "Não excluiu o link.");
+  return r.link;
+}
+
 /** Os links de um Card/venda (uma consulta). */
 export async function linksDoRef(ref: string): Promise<LinkQs[]> {
   const r = await chamar({ acao: "status", ref });
