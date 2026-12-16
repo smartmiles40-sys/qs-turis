@@ -36,13 +36,54 @@ export function etapaAlvo(estadoVenda, etapaAtual, origem = 'rel') {
 
 const primeiro = (x) => (Array.isArray(x) ? x[0] : null);
 
+// 16/12 (Everton: "cliquei em reenviar e não atualizou no Dashboard"): o Dashboard conta a venda pelos
+// campos do card, não pela etapa. Os mesmos que o time preenche à mão no funil Operações:
+export const CAMPO_TIPO_VENDA = 'UF_CRM_1743296167520';   // "Tipo de venda" (enum, id em string)
+export const CAMPO_DATA_VENDA = 'UF_CRM_1767827179708';   // "Data da venda realizada"
+export const CAMPO_VALOR_TOTAL = 'UF_CRM_1770124224965';  // "Valor total (para todas as pessoas)"
+export const CAMPO_QUEM_VENDEU = 'UF_CRM_1767800716195';  // "Quem realizou a venda?" (enum por pessoa)
+export const CAMPO_VENDEDOR_TXT = 'UF_CRM_1746633208073'; // "Vendedor" (texto)
+/** Tipo do item → "Tipo de venda" do Bitrix (mesma tabela de src/propostas/lib.ts ID_TIPO_VENDA). */
+export const ID_TIPO_VENDA = {
+  aereo: '71', pacote: '67', expedicao: '69', hospedagem: '77', seguro: '73',
+  passeio: '75', transfer: '75', trem: '75', carro: '75', concierge: '229', cruzeiro: '325', visto: '79', outro: '79',
+};
+const semAcento = (t) => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/\s+/g, ' ').trim();
+/** Opção do enum "Quem realizou a venda?" pelo nome (nome + sobrenome; senão só o primeiro nome se for único). */
+export function opcaoQuemVendeu(nome, opcoes) {
+  const n = semAcento(nome).split(' ');
+  if (!n[0]) return null;
+  const lista = (opcoes || []).map((o) => ({ id: String(o.ID), p: semAcento(o.VALUE).split(' ') }));
+  const cheio = lista.find((o) => o.p[0] === n[0] && o.p.length > 1 && n.includes(o.p[o.p.length - 1]));
+  if (cheio) return cheio.id;
+  const soPrimeiro = lista.filter((o) => o.p[0] === n[0]);
+  return soPrimeiro.length === 1 ? soPrimeiro[0].id : null;
+}
+/** Data (AAAA-MM-DD, horário de Brasília) de um timestamp. */
+export const diaSp = (ts) => (ts ? new Date(new Date(ts).getTime() - 3 * 3600_000).toISOString().slice(0, 10) : null);
+/** Campos que o Dashboard lê. Puro, testável. */
+export function camposDaVenda({ venda, itens, nomeVendedor, opcoesVendedor }) {
+  const principal = [...(itens || [])].sort((a, b) => (Number(b.valor) || 0) - (Number(a.valor) || 0))[0];
+  const f = {};
+  if (principal?.tipo) f[CAMPO_TIPO_VENDA] = ID_TIPO_VENDA[principal.tipo] || '79';
+  const dia = diaSp(venda.reservada_em || venda.consolidada_em || venda.criado_em);
+  if (dia) f[CAMPO_DATA_VENDA] = dia;
+  if (Number(venda.valor_total) > 0) f[CAMPO_VALOR_TOTAL] = String(Number(venda.valor_total));
+  if (nomeVendedor) {
+    f[CAMPO_VENDEDOR_TXT] = nomeVendedor;
+    const op = opcaoQuemVendeu(nomeVendedor, opcoesVendedor);
+    if (op) f[CAMPO_QUEM_VENDEU] = op;
+  }
+  return f;
+}
+
 /**
  * deps: { rest, bx, usuariosDoBitrix }
  * Devolve { ok, dealId?, etapa?, mensagem? }.
  */
 export async function espelharVendaRel(vendaId, deps) {
   const { rest, bx, usuariosDoBitrix } = deps;
-  const v = primeiro(await rest(`qs_vendas?select=id,origem,estado,valor_total,cliente_id,negocio_id,vendedor_id,rel_responsavel_id,criado_por&id=eq.${vendaId}&limit=1`));
+  const v = primeiro(await rest(`qs_vendas?select=id,origem,estado,valor_total,cliente_id,negocio_id,vendedor_id,rel_responsavel_id,criado_por,criado_em,reservada_em,consolidada_em&id=eq.${vendaId}&limit=1`));
   if (!v) return { ok: false, mensagem: 'Venda não encontrada.' };
   const funil = FUNIL_DO_SETOR[v.origem];
   if (v.negocio_id || !funil) return { ok: true, mensagem: 'Não é venda do Rel/Operacional sem cartão.' };
@@ -68,14 +109,21 @@ export async function espelharVendaRel(vendaId, deps) {
   if (!ETAPAS[v.estado]) return { ok: true, mensagem: 'Venda em negociação: o Bitrix ainda não muda.' };
 
   // Responsável: quem vendeu → quem cuida no Rel → quem subiu (por e-mail).
-  let resp = null;
+  let resp = null, nomeVendedor = null;
   const uid = v.vendedor_id || v.rel_responsavel_id || v.criado_por;
   if (uid) {
-    const email = String(primeiro(await rest(`qs_users?select=email&id=eq.${uid}&limit=1`))?.email || '').toLowerCase().trim();
+    const u = primeiro(await rest(`qs_users?select=email,name&id=eq.${uid}&limit=1`));
+    const email = String(u?.email || '').toLowerCase().trim();
+    nomeVendedor = String(u?.name || '').trim() || null;
     if (email) resp = (await usuariosDoBitrix()).get(email) || null;
   }
+  // Campos que o Dashboard lê (tipo, data da venda, valor total, quem vendeu).
+  const itens = await rest(`qs_venda_itens?select=tipo,valor&venda_id=eq.${v.id}`).catch(() => []);
+  let opcoesVendedor = [];
+  try { opcoesVendedor = (await bx('crm.deal.fields', {}))?.[CAMPO_QUEM_VENDEU]?.items || []; } catch { /* sem a lista: vai só o texto */ }
+  const dash = camposDaVenda({ venda: v, itens: Array.isArray(itens) ? itens : [], nomeVendedor, opcoesVendedor });
 
-  const comum = { OPPORTUNITY: Number(v.valor_total) || 0, CURRENCY_ID: 'BRL', ORIGINATOR_ID: 'qs', ORIGIN_ID: v.id };
+  const comum = { OPPORTUNITY: Number(v.valor_total) || 0, CURRENCY_ID: 'BRL', ORIGINATOR_ID: 'qs', ORIGIN_ID: v.id, ...dash };
   if (deal) {
     const mesmoFunil = String(deal.CATEGORY_ID) === String(CAT);
     const fields = { ...comum, ...(alvo ? { STAGE_ID: alvo } : {}) };

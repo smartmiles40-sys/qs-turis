@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 // @ts-expect-error módulo JS da API
-import { etapaAlvo, espelharVendaRel } from "../../api/_relVendaBitrix.js";
+import { etapaAlvo, espelharVendaRel, camposDaVenda, opcaoQuemVendeu } from "../../api/_relVendaBitrix.js";
 
 test("etapa: reservada → Emissão; consolidada → Venda Realizada; negociação não mexe", () => {
   assert.equal(etapaAlvo("reservada", null), "C3:PREPAYMENT_INVOICE");
@@ -64,4 +64,24 @@ test("Operações: reservada → Em Emissão; consolidada → Negócio ganho; n�
   assert.equal(etapaAlvo("reservada", null, "ops"), "C41:UC_KGKHUJ");
   assert.equal(etapaAlvo("consolidada", "C41:EXECUTING", "ops"), "C41:WON");
   assert.equal(etapaAlvo("reservada", "C41:WON", "ops"), null);
+});
+
+const OPC = [{ ID: 847, VALUE: "Everton Lopes" }, { ID: 879, VALUE: "Beatriz Galvão" }, { ID: 1289, VALUE: "Bruno Matheus" }, { ID: 1291, VALUE: "Victor Hugo" }];
+test("16/12: quem vendeu casa pelo nome (com ou sem acento, nome do meio)", () => {
+  assert.equal(opcaoQuemVendeu("Beatriz Galvao", OPC), "879");
+  assert.equal(opcaoQuemVendeu("Everton Lopes Santos", OPC), "847");
+  assert.equal(opcaoQuemVendeu("Bruno", OPC), "1289");
+  assert.equal(opcaoQuemVendeu("Fulano de Tal", OPC), null);
+});
+test("16/12: campos que o Dashboard lê — tipo do maior item, data (Brasília), valor total, vendedor", () => {
+  const f = camposDaVenda({
+    venda: { valor_total: 41990, reservada_em: "2026-12-17T01:30:00Z", consolidada_em: null, criado_em: "2026-12-16T20:00:00Z" },
+    itens: [{ tipo: "seguro", valor: 500 }, { tipo: "expedicao", valor: 41490 }],
+    nomeVendedor: "Beatriz Galvão", opcoesVendedor: OPC,
+  });
+  assert.equal(f.UF_CRM_1743296167520, "69");
+  assert.equal(f.UF_CRM_1767827179708, "2026-12-16"); // 22h30 em Brasília
+  assert.equal(f.UF_CRM_1770124224965, "41990");
+  assert.equal(f.UF_CRM_1767800716195, "879");
+  assert.equal(f.UF_CRM_1746633208073, "Beatriz Galvão");
 });
