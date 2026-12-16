@@ -61,9 +61,10 @@ export async function espelharVendaLigada(vendaId, u, deps) {
   if (!v) return { status: 404, body: { error: 'Venda não encontrada.' } };
   if (!v.negocio_id) {
     // 14/12: venda do Rel sem cartão → funil Comercial 2 (api/_relVendaBitrix.js).
-    if (v.origem !== 'rel' || !deps.espelharRel) return { status: 200, body: { ok: true, cartoes: 0 } };
+    // 16/12: e a do Operacional sem cartão → funil Operações (41).
+    if (!['rel', 'ops'].includes(v.origem) || !deps.espelharRel) return { status: 200, body: { ok: true, cartoes: 0 } };
     if (!(v.criado_por === u?.id || v.vendedor_id === u?.id || v.rel_responsavel_id === u?.id || ehGestao(u) || deps.podeMexerVenda?.(u))) {
-      return { status: 403, body: { error: 'Só o Relacionamento (ou a gestão) envia a venda ao Bitrix.' } };
+      return { status: 403, body: { error: 'Só o Relacionamento/Operacional (ou a gestão) envia a venda ao Bitrix.' } };
     }
     try {
       const x = await deps.espelharRel(v.id);
