@@ -25,6 +25,7 @@ export const VISAO_GERAL: { setor: string; titulo: string; texto: string }[] = [
 ];
 
 export const MUDANCAS: Mudanca[] = [
+  { data: "16/12/2026", setor: "comercial", texto: "Enviar para Closer (handover) volta a funcionar para o coordenador do Comercial quando o lead já está com outra pessoa. Antes dava \"Não foi possível fazer o handover\" porque só o dono atual conseguia. Se falhar, a mensagem agora diz o motivo." },
   { data: "15/12/2026", setor: "operacoes", texto: "Operações ganhou \"Pedir pagamento\" no menu: um botão pra pedir ao Financeiro (Pix pra fornecedor, cartão da empresa ou provisão, amarrado à expedição) e um quadro pra acompanhar cada pedido — Novo, Em andamento, Aguardando quem pediu, Provisionado, Pago (com comprovante). Pedido por mensagem não entra na fila." },
   { data: "15/12/2026", setor: "financeiro", texto: "Pix no dia do vencimento (ainda desligado): depois de lançar a venda, o vendedor escolhe quais parcelas em Pix o QS cobra sozinho. Às 9h do dia o cliente recebe pelo WhatsApp do Relacionamento um link com o botão Copiar Pix, e um lembrete no dia seguinte se não pagar. Liga quando o Financeiro e a Meta liberarem (0528)." },
   { data: "15/12/2026", setor: "geral", texto: "Fundo das telas liso: saiu a textura de ondas e folhas que ficava atrás de todas as páginas do QS." },

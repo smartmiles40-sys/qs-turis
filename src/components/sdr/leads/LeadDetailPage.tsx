@@ -843,16 +843,8 @@ export default function LeadDetailPage({ leadId, onBack, papel: papelDaProp }: L
     if (!lead || !selectedCloser || savingHandover) return;
     setSavingHandover(true);
     try {
-    const { data: hoRow, error: hoError } = await supabase
-      .from("qs_handovers")
-      .insert({ lead_id: lead.id, from_user_id: lead.owner_id, to_user_id: selectedCloser })
-      .select("id")
-      .maybeSingle();
-    if (hoError || !hoRow) {
-      console.warn("Erro ao criar handover:", hoError);
-      notifyError("Não foi possível fazer o handover — tente novamente.");
-      return;
-    }
+    // 16/12: o histórico (qs_handovers) é gravado pela própria qs_transferir_lead. Gravar antes daqui
+    // barrava o coordenador: a ho_insert (0029) só aceita registro de quem é o DONO atual do lead.
     // A troca de dono vai pela função da 0040, não por UPDATE direto: o UPDATE
     // direto é recusado com "new row violates row-level security policy" sempre
     // que o novo dono não é quem está editando — que é exatamente o caso aqui.
@@ -882,11 +874,8 @@ export default function LeadDetailPage({ leadId, onBack, papel: papelDaProp }: L
     const donoRows = (rpcOk as { ok?: boolean } | null)?.ok ? [1] : null;
     if (upError || !donoRows) {
       console.warn("Erro ao atualizar lead após handover:", upError);
-      // Desfaz o registro do handover: deixá-lo de pé descreveria uma passagem
-      // que não aconteceu (e o qs_owns_lead da 0029 lê essa tabela).
-      await supabase.from("qs_handovers").delete().eq("id", hoRow.id);
       if (idsEncerradas.length) await supabase.from("qs_tasks").update({ status: "pendente", skip_reason: null }).in("id", idsEncerradas);
-      notifyError("O handover NÃO foi concluído — o lead continua com o dono atual. Tente de novo.");
+      notifyError(`O handover NÃO foi concluído — o lead continua com o dono atual.${upError?.message ? ` ${upError.message}` : " Tente de novo."}`);
       return;
     }
 
