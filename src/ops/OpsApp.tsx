@@ -125,7 +125,7 @@ export default function OpsApp() {
       { id: "cartao", rotulo: "Compras no cartão", icone: Icon.carteira },
     ] },
     { id: "mais", rotulo: "Mais", icone: ICONES_AREA.pedidos, itens: [
-      { id: "subir-venda", rotulo: "Subir venda", icone: Icon.mais },
+      { id: "subir-venda", rotulo: "Vendas (subir e acompanhar)", icone: Icon.mais },
       { id: "propostas", rotulo: "Propostas", badge: aprovacoes || undefined, selo: SELO_PROPOSTAS },
       { id: "cancelamentos", rotulo: "Cancelamentos", icone: Icon.alerta },
     ] },
