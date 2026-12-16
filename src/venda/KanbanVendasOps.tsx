@@ -30,7 +30,7 @@ interface VendaOps {
 const COLUNAS: { id: Estado; nome: string; cor: string; dica: string }[] = [
   { id: "negociacao", nome: "Em negociação", cor: "#39a8ef", dica: "Venda salva, ainda sem Pix de entrada / vaga." },
   { id: "reservada", nome: "Vaga reservada", cor: "#ffa900", dica: "Pix de entrada lançado. No Bitrix: Operações › Em Emissão." },
-  { id: "consolidada", nome: "Venda lançada", cor: "#1eae43", dica: "Venda lançada. No Bitrix: Operações › Negócio ganho (conta no Dashboard)." },
+  { id: "consolidada", nome: "Venda realizada", cor: "#1eae43", dica: "Venda lançada. No Bitrix: Operações › Negócio ganho (conta no Dashboard)." },
   { id: "cancelada", nome: "Cancelada", cor: "#ff8b8b", dica: "Canceladas nos últimos 30 dias." },
 ];
 const reais = (v: number) => v.toLocaleString("pt-BR", { style: "currency", currency: "BRL", maximumFractionDigits: 0 });
