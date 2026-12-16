@@ -21,6 +21,7 @@ import { ROTULO_FORMA, type FormaLinha } from "@/venda/vendaFinal";
 import type { OrigemVenda } from "@/venda/api";
 import { fin, ok } from "./db";
 import { brlR, dataBR, r2, semAcento, somaDias, hoje } from "./fmt";
+import { cronograma } from "./cronogramaVenda";
 import { Botao, Campo, Entrada, Modal, msgErro, useAviso } from "./comp";
 
 interface VendaQs {
@@ -35,6 +36,10 @@ interface Conf { venda_id: string; status: "conferido" | "divergencia"; motivo: 
 interface Linha {
   v: VendaQs; cliente: string; linhas: LinhaPg[]; links: LinkFin[]; pix: PixFin[]; conf: Conf | null;
   total: number; declarado: number; recebido: number;
+  /** 16/12: o que já venceu (data da linha de pagamento < hoje) e não caiu pelo QS. */
+  atraso: number; atrasoDesde: string | null;
+  /** O próximo vencimento ainda não pago (link/Pix programado para daqui a 30, 40 dias…). */
+  proximo: { data: string; valor: number } | null;
 }
 
 const ESTADOS = ["reservada", "consolidada"];
@@ -79,6 +84,7 @@ async function carregarTudo(desde: string): Promise<Linha[]> {
     return {
       v, cliente: (v.cliente_id && nome.get(v.cliente_id)) || "—", linhas: ln, links: lk, pix: px, conf: conf.get(v.id) ?? null,
       total: r2(Number(v.valor_total) || 0), declarado: r2(ln.reduce((s, p) => s + p.valor, 0)), recebido,
+      ...cronograma(ln, recebido, hoje()),
     };
   });
 }
@@ -102,32 +108,32 @@ function copiar(t: string, avisar: (m: string) => void) {
   void navigator.clipboard.writeText(t).then(() => avisar("Copiado."));
 }
 
-// ── Kanban (Everton, 15/12): mesmo visual do pipeline do Rel/Comercial ─────────
-type Coluna = "sem_cobranca" | "aguardando" | "pago" | "divergencia" | "conferida";
+// ── Kanban (Everton, 15/12 → 16/12 "mais simples"): Em aberto · Em atraso · Pagos · Com divergência ──
+// A conferência da Milena virou etiqueta ("✓ Conferida") no cartão; a divergência é coluna própria.
+type Coluna = "aberto" | "atraso" | "pago" | "divergencia";
 const COLUNAS: { id: Coluna; nome: string; cor: string; dica: string }[] = [
-  { id: "sem_cobranca", nome: "Sem link/Pix pelo QS", cor: "#64748B", dica: "Nenhum link ou Pix gerado pelo QS: conferir se pagou por fora (transferência, link manual)." },
-  { id: "aguardando", nome: "Link/Pix aguardando", cor: "#F59E0B", dica: "Tem link ou Pix gerado e ainda falta pagar." },
-  { id: "pago", nome: "Pago · conferir", cor: "#2563EB", dica: "Tudo o que foi gerado pelo QS já caiu: falta a conferência." },
-  { id: "divergencia", nome: "Divergência", cor: "#DC2626", dica: "Marcada com problema: valor, link ou pagamento." },
-  { id: "conferida", nome: "Conferida", cor: "#16A34A", dica: "Conferida pelo Financeiro." },
+  { id: "aberto", nome: "Em aberto · programados", cor: "#2563EB", dica: "Falta receber, mas nada venceu: links e Pix programados (ex.: o cliente paga daqui a 30, 40 dias)." },
+  { id: "atraso", nome: "Em atraso", cor: "#EA580C", dica: "Uma parcela já venceu (data da linha de pagamento) e não caiu pelo QS." },
+  { id: "pago", nome: "Pagos", cor: "#16A34A", dica: "O que caiu pelo QS já cobre o total da venda." },
+  { id: "divergencia", nome: "Com divergência", cor: "#DC2626", dica: "Marcada com problema: valor, link ou pagamento. Volta para o setor ajustar." },
 ];
 const abertoCob = (x: Linha) => x.links.filter((l) => l.status === "aberto").length + x.pix.filter((p) => p.status === "pendente" || p.status === "conferir").length;
+const pago = (x: Linha) => x.total > 0 && x.recebido >= x.total - 0.01;
 function colunaDe(x: Linha): Coluna {
-  if (x.conf?.status === "conferido") return "conferida";
   if (x.conf?.status === "divergencia") return "divergencia";
-  const vivos = x.links.filter((l) => l.status !== "cancelado" && l.status !== "expirado").length + x.pix.filter((p) => p.status !== "cancelado" && p.status !== "expirado").length;
-  if (!vivos) return "sem_cobranca";
-  return abertoCob(x) > 0 ? "aguardando" : "pago";
+  if (pago(x)) return "pago";
+  return x.atraso > 0 ? "atraso" : "aberto";
 }
+const falta = (x: Linha) => Math.max(0, r2(x.total - x.recebido));
 const valorBate = (x: Linha) => x.total > 0 && Math.abs(x.declarado - x.total) < 0.01;
 
-type Filtro = "todos" | "pendentes" | "sem_cobranca" | "link_pendente" | "valor" | "pago";
+type Filtro = "todos" | "pendentes" | Coluna;
 const FILTROS: { id: Filtro; nome: string; teste: (x: Linha) => boolean }[] = [
   { id: "pendentes", nome: "Pendentes de conferência", teste: (x) => !x.conf },
-  { id: "link_pendente", nome: "Link/Pix pendente", teste: (x) => abertoCob(x) > 0 },
-  { id: "sem_cobranca", nome: "Falta link/Pix", teste: (x) => colunaDe(x) === "sem_cobranca" },
-  { id: "valor", nome: "Valor não bate", teste: (x) => !valorBate(x) },
-  { id: "pago", nome: "Já pago", teste: (x) => x.recebido > 0 && abertoCob(x) === 0 },
+  { id: "aberto", nome: "Em aberto", teste: (x) => colunaDe(x) === "aberto" },
+  { id: "atraso", nome: "Em atraso", teste: (x) => colunaDe(x) === "atraso" },
+  { id: "pago", nome: "Pagos", teste: (x) => colunaDe(x) === "pago" },
+  { id: "divergencia", nome: "Com divergência", teste: (x) => colunaDe(x) === "divergencia" },
   { id: "todos", nome: "Todas", teste: () => true },
 ];
 const ORIGENS: { id: string; nome: string }[] = [{ id: "", nome: "Todas as áreas" }, { id: "closer", nome: "Comercial" }, { id: "rel", nome: "Relacionamento" }, { id: "ops", nome: "Operacional" }];
@@ -190,9 +196,12 @@ export default function ConferenciaVendas({ onMudou }: { onMudou?: () => void })
         <span className="kb-cartao__valor">{brlR(l.total)}</span>
         <span className="kb-cartao__quando">{nomeOrigem(l.v.origem)} · {l.v.estado === "consolidada" ? "Consolidada" : "Reservada"} · {dataBR(l.v.criado_em.slice(0, 10))}</span>
         <span style={{ display: "flex", flexWrap: "wrap", gap: 4 }}>
+          {l.conf?.status === "conferido" && <Etq cor="#15803D">✓ Conferida</Etq>}
+          {l.atraso > 0 && <Etq cor="#C2410C">{brlR(l.atraso)} em atraso desde {dataBR(l.atrasoDesde)}</Etq>}
+          {l.atraso <= 0 && l.proximo && !pago(l) && <Etq cor="#1D4ED8">Próximo: {dataBR(l.proximo.data)} · {brlR(l.proximo.valor)}</Etq>}
           {!valorBate(l) && <Etq cor="#DC2626">Valor não bate</Etq>}
-          {pend > 0 && <Etq cor="#B45309">{pend} link/Pix pendente</Etq>}
-          {!nCob && !l.conf && <Etq cor="#475569">Falta link/Pix</Etq>}
+          {pend > 0 && <Etq cor="#B45309">{pend} link/Pix aguardando</Etq>}
+          {!nCob && !pago(l) && <Etq cor="#475569">Falta link/Pix</Etq>}
         </span>
         <span className="kb-cartao__campo"><span>Recebido pelo QS</span><span>{brlR(l.recebido)} de {brlR(l.total)}</span></span>
         {nCob > 0 && <span className="kb-cartao__campo"><span>Cobranças</span><span>{l.links.length} link · {l.pix.length} Pix</span></span>}
@@ -229,7 +238,8 @@ export default function ConferenciaVendas({ onMudou }: { onMudou?: () => void })
         <div className="kb-quadro" style={{ padding: "4px 0 12px", minHeight: 460 }}>
           {COLUNAS.map((c) => {
             const col = filtrada.filter((l) => colunaDe(l) === c.id);
-            const soma = col.reduce((s, l) => s + l.total, 0);
+            // Em aberto / em atraso: o que falta receber; Pagos / divergência: o total das vendas.
+            const soma = col.reduce((s, l) => s + (c.id === "aberto" ? falta(l) : c.id === "atraso" ? l.atraso : l.total), 0);
             return (
               <section key={c.id} aria-label={`Coluna ${c.nome}`} className="kb-col">
                 <div className="kb-col__cab" title={c.dica}>
@@ -264,6 +274,8 @@ export default function ConferenciaVendas({ onMudou }: { onMudou?: () => void })
               <Sinal okk={valorBate(x)} texto={valorBate(x) ? "Valor declarado bate com o total" : `Declarado ${brlR(x.declarado)} · diferença ${brlR(r2(x.total - x.declarado))}`} />
               <Sinal okk={x.links.length + x.pix.length ? true : null} texto={x.links.length + x.pix.length ? `${x.links.length} link · ${x.pix.length} Pix` : "Sem link/Pix pelo QS"} />
               <Sinal okk={x.recebido > 0 ? true : null} texto={`Recebido ${brlR(x.recebido)}`} />
+              {x.atraso > 0 ? <Sinal okk={false} texto={`${brlR(x.atraso)} em atraso desde ${dataBR(x.atrasoDesde)}`} />
+                : x.proximo && !pago(x) ? <Sinal okk={null} texto={`Próximo vencimento ${dataBR(x.proximo.data)} · ${brlR(x.proximo.valor)}`} /> : null}
             </div>
             {x.conf && (
               <p style={{ fontSize: 13, margin: 0, color: x.conf.status === "divergencia" ? "var(--err-ink)" : "var(--green, #15803D)" }}>
