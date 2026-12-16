@@ -52,6 +52,7 @@
 import { espelharVendaLigadaNoBitrix } from "@/venda/apiExtra";
 import { emailDaFichaSpin } from "@/clientes/visaoCruzada";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { buscarOuCriarPessoa } from "@/clientes/cadastro";
 import { Stepper } from "@/components/ui";
 import { Aviso, Botao, Campo, Entrada, Etiqueta, Modal } from "@/rel/ui";
 import { ORDEM_TIPOS_VENDA, TIPOS, camposDoTipo, datasDoTipo, tipoVendaBitrix, type TipoItem } from "@/propostas/lib";
@@ -233,16 +234,19 @@ export default function SubirVenda({ origem, aberto, onFechar, onSalvo, negocio,
   /** O cartão do closer que acompanha no Bitrix: o do closer, ou o ligado pelo Ops/Rel. */
   const negocioBitrix = ehCloser ? negocio!.id : cartaoLigado?.id ?? null;
   /** 13/12: a que os Pix gerados no QS ficam ligados (Card do closer; venda/ficha/viagem no Rel/Ops). */
-  const pixRef = ehCloser ? negocio!.id : vendaIdProp ?? cliente?.id ?? viagemId ?? vendaId ?? null;
+  // 16/12 (Everton: "operações também sobe venda e gera link… mesmo padrão para todos os setores"): no
+  // "Subir uma venda" do Operacional a venda começa sem ficha; assim que o cliente é escolhido, o Pix e o link
+  // ficam ligados à ficha dele (o Financeiro acha pela venda/cliente na Conferência de vendas).
+  const pixRef = ehCloser ? negocio!.id : vendaIdProp ?? cliente?.id ?? viagemId ?? vendaId ?? pessoa.id ?? null;
   // 13/12 (Everton: "o mais automático possível"): os Pix que já caíram entram sozinhos nas linhas de
   // pagamento (valor + data + identificação), uma vez ao abrir. Ninguém digita de novo.
-  const pixPuxados = useRef(false);
+  const pixPuxados = useRef<string | null>(null);   // o ref já puxado (se o cliente mudar, puxa o do novo)
   // 15/12: os links de cartão (Pagar.me/Asaas) gerados no Card também entram sozinhos (abertos ou pagos).
   const [linksGerados, setLinksGerados] = useState<LinkQs[]>([]);
   useEffect(() => {
-    if (!aberto) { pixPuxados.current = false; return; }
-    if (modo === null || pixPuxados.current || !pixRef) return;
-    pixPuxados.current = true;
+    if (!aberto) { pixPuxados.current = null; return; }
+    if (modo === null || !pixRef || pixPuxados.current === pixRef) return;
+    pixPuxados.current = pixRef;
     void pixDoRef(pixRef).then((lista) => {
       const caiu = lista.filter((p) => p.status === "recebido" && p.recebido_em).reverse();   // mais antigo primeiro
       if (caiu.length) setLinhas((atual) => juntarPixNasLinhas(atual, caiu));
@@ -255,6 +259,18 @@ export default function SubirVenda({ origem, aberto, onFechar, onSalvo, negocio,
         if (valem.length) setLinhas((atual) => juntarLinksNasLinhas(atual, valem));
       }).catch(() => undefined);
   }, [aberto, modo, pixRef]);
+  // 16/12: cliente novo digitado (nome + CPF) e ainda sem ficha → acha/cria a ficha única pelo CPF, para o
+  // Pix e o link já nascerem ligados a ela (mesmo padrão nos 3 setores). A venda salva usa a mesma ficha.
+  const cpfDigitos = (pessoa.cpf ?? "").replace(/\D/g, "");
+  useEffect(() => {
+    if (!aberto || ehCloser || pixRef || cpfDigitos.length !== 11 || !pessoa.nome.trim()) return;
+    const t = setTimeout(() => {
+      void buscarOuCriarPessoa({ cpf: cpfDigitos, nome: pessoa.nome.trim(), email: pessoa.email || null, telefone: pessoa.telefone || null }, { criar: true })
+        .then((r) => { if (r?.id) setPessoa((p) => (p.id || (p.cpf ?? "").replace(/\D/g, "") !== cpfDigitos ? p : { ...p, id: r.id })); })
+        .catch(() => undefined);
+    }, 900);
+    return () => clearTimeout(t);
+  }, [aberto, ehCloser, pixRef, cpfDigitos, pessoa.nome]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     if (!aberto || ehCloser || usuarios !== null) return;
     usuariosAtivos().then(setUsuarios).catch(() => setUsuarios([]));
