@@ -48,8 +48,12 @@ async function chamar(corpo: Record<string, unknown>): Promise<{ link?: LinkQs; 
 }
 
 /** 15/12: gerar direto (linha de pagamento do Lançar venda). */
+/** 16/12 (Everton): código curto da venda/Card que vai no link (Pagar.me/Asaas) para achar no relatório. */
+export const codigoDaVenda = (ref: string) => ref.replace(/[^0-9a-z]/gi, "").slice(0, 8).toUpperCase();
+
+/** `descricao` = o que o cliente está comprando (ex.: "Expedição Tailândia"); vai no link com o nome e o código. */
 export async function gerarLinkQs(p: { gateway: "pagarme" | "asaas"; valor: number; parcelas: number; ref: string; setor: string; cliente: string; cpf: string; descricao?: string; vencimento: string }) {
-  const r = await chamar({ acao: "gerar", modo: p.gateway === "asaas" ? "recorrente" : "parcelado", ...p });
+  const r = await chamar({ acao: "gerar", modo: p.gateway === "asaas" ? "recorrente" : "parcelado", codigo: codigoDaVenda(p.ref), ...p });
   if (r.erro || !r.link) throw new Error(r.erro ?? "Não gerou o link.");
   return r.link;
 }
@@ -186,7 +190,7 @@ export default function GerarLinkVenda({ refCard, setor, cliente, descricao, val
     setGerando(true);
     try { if (!(await cpfNoCadastro(c))) { setGerando(false); return; } }
     catch (e) { setGerando(false); setErro(`Não salvei o CPF no cadastro: ${(e as Error).message}`); return; }
-    const r = await chamar({ acao: "gerar", gateway: gw, modo: recorrente ? "recorrente" : "parcelado", valor: vNum, parcelas: nParc, ref: refCard, setor, cliente, cpf: c, descricao, vencimento });
+    const r = await chamar({ acao: "gerar", gateway: gw, modo: recorrente ? "recorrente" : "parcelado", valor: vNum, parcelas: nParc, ref: refCard, setor, cliente, cpf: c, descricao, vencimento, codigo: codigoDaVenda(refCard) });
     setGerando(false);
     if (r.erro || !r.link) { setErro(r.erro ?? "Não gerou o link."); return; }
     links.setLista((l) => [r.link!, ...l]);
@@ -248,7 +252,7 @@ export default function GerarLinkVenda({ refCard, setor, cliente, descricao, val
       </div>
       <p className="text-[12px]" style={{ color: "var(--ink3)" }}>
         {cpfSalvo ? <>CPF do cadastro do cliente. </> : <>O CPF fica salvo no <b style={{ color: "var(--ink)" }}>cadastro do cliente</b> (o mesmo do contrato e do Lançar venda). </>}
-        O link gerado aqui já entra sozinho no Lançar venda.
+        O link gerado aqui já entra sozinho no Lançar venda. No Pagar.me/Asaas ele sai com <b style={{ color: "var(--ink)" }}>{cliente || "o cliente"}{descricao ? ` · ${descricao}` : ""} · {codigoDaVenda(refCard)}</b>.
       </p>
       {recorrente ? (
         <p className="text-[12px]" style={{ color: "var(--ink3)" }}>

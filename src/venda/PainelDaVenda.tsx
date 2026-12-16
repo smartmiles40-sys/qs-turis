@@ -219,7 +219,7 @@ export default function PainelDaVenda({ vendaId: vendaInicial, origem, onFechar,
             {!encerrada && <PassoAPasso passos={passos} pagamentos={{ contexto: { ref: v.id, setor: origem, cliente: v.titular, pessoas: [v.titular, ...v.pessoas.map((x) => x.nome ?? "")].filter(Boolean) }, total: Number(v.valor_total ?? 0) || totalItens, pix: pixVenda }}
               cartao={<div className="rounded-xl p-3 space-y-2" style={{ border: "1px solid var(--line)" }}>
                 <p className="text-[12px] font-semibold uppercase tracking-wider" style={{ color: "var(--ink3)" }}>Link de cartão · Pagar.me ou Asaas</p>
-                <GerarLinkVenda cadastro={{ clienteId: v.cliente_id }} refCard={v.id} setor={origem} cliente={v.titular} valorSugerido={Number(v.valor_total ?? 0) || totalItens || undefined} links={linksVenda} />
+                <GerarLinkVenda cadastro={{ clienteId: v.cliente_id }} refCard={v.id} setor={origem} cliente={v.titular} descricao={v.itens.map((i) => i.nome).filter(Boolean).join(" + ") || undefined} valorSugerido={Number(v.valor_total ?? 0) || totalItens || undefined} links={linksVenda} />
               </div>} />}
 
             {/* 15/12 (0528): as parcelas em Pix que o QS cobra sozinho no dia do vencimento. */}
