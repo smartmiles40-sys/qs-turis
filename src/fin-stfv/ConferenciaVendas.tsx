@@ -12,6 +12,8 @@
 // conta a receber sozinho.
 // -----------------------------------------------------------------------------
 import { useCallback, useEffect, useMemo, useState } from "react";
+import "@/kanban/kanban.css";
+import { corDoTextoSobre } from "@/kanban/logica";
 import { supabase } from "@/lib/supabase";
 import PainelDaVenda from "@/venda/PainelDaVenda";
 import { ROTULO_ORIGEM } from "@/venda/apiExtra";
@@ -35,7 +37,6 @@ interface Linha {
   total: number; declarado: number; recebido: number;
 }
 
-type Aba = "conferir" | "divergencia" | "conferidas";
 const ESTADOS = ["reservada", "consolidada"];
 
 async function emLotes<T>(ids: string[], ler: (lote: string[]) => PromiseLike<{ data: T[] | null; error: { message: string } | null }>): Promise<T[]> {
@@ -101,11 +102,47 @@ function copiar(t: string, avisar: (m: string) => void) {
   void navigator.clipboard.writeText(t).then(() => avisar("Copiado."));
 }
 
+// ── Kanban (Everton, 15/12): mesmo visual do pipeline do Rel/Comercial ─────────
+type Coluna = "sem_cobranca" | "aguardando" | "pago" | "divergencia" | "conferida";
+const COLUNAS: { id: Coluna; nome: string; cor: string; dica: string }[] = [
+  { id: "sem_cobranca", nome: "Sem link/Pix pelo QS", cor: "#64748B", dica: "Nenhum link ou Pix gerado pelo QS: conferir se pagou por fora (transferência, link manual)." },
+  { id: "aguardando", nome: "Link/Pix aguardando", cor: "#F59E0B", dica: "Tem link ou Pix gerado e ainda falta pagar." },
+  { id: "pago", nome: "Pago · conferir", cor: "#2563EB", dica: "Tudo o que foi gerado pelo QS já caiu: falta a conferência." },
+  { id: "divergencia", nome: "Divergência", cor: "#DC2626", dica: "Marcada com problema: valor, link ou pagamento." },
+  { id: "conferida", nome: "Conferida", cor: "#16A34A", dica: "Conferida pelo Financeiro." },
+];
+const abertoCob = (x: Linha) => x.links.filter((l) => l.status === "aberto").length + x.pix.filter((p) => p.status === "pendente" || p.status === "conferir").length;
+function colunaDe(x: Linha): Coluna {
+  if (x.conf?.status === "conferido") return "conferida";
+  if (x.conf?.status === "divergencia") return "divergencia";
+  const vivos = x.links.filter((l) => l.status !== "cancelado" && l.status !== "expirado").length + x.pix.filter((p) => p.status !== "cancelado" && p.status !== "expirado").length;
+  if (!vivos) return "sem_cobranca";
+  return abertoCob(x) > 0 ? "aguardando" : "pago";
+}
+const valorBate = (x: Linha) => x.total > 0 && Math.abs(x.declarado - x.total) < 0.01;
+
+type Filtro = "todos" | "pendentes" | "sem_cobranca" | "link_pendente" | "valor" | "pago";
+const FILTROS: { id: Filtro; nome: string; teste: (x: Linha) => boolean }[] = [
+  { id: "pendentes", nome: "Pendentes de conferência", teste: (x) => !x.conf },
+  { id: "link_pendente", nome: "Link/Pix pendente", teste: (x) => abertoCob(x) > 0 },
+  { id: "sem_cobranca", nome: "Falta link/Pix", teste: (x) => colunaDe(x) === "sem_cobranca" },
+  { id: "valor", nome: "Valor não bate", teste: (x) => !valorBate(x) },
+  { id: "pago", nome: "Já pago", teste: (x) => x.recebido > 0 && abertoCob(x) === 0 },
+  { id: "todos", nome: "Todas", teste: () => true },
+];
+const ORIGENS: { id: string; nome: string }[] = [{ id: "", nome: "Todas as áreas" }, { id: "closer", nome: "Comercial" }, { id: "rel", nome: "Relacionamento" }, { id: "ops", nome: "Operacional" }];
+const nomeOrigem = (o: string) => ORIGENS.find((x) => x.id === o)?.nome ?? ROTULO_ORIGEM[o] ?? o;
+
+function Etq({ cor, children }: { cor: string; children: React.ReactNode }) {
+  return <span style={{ fontSize: 11, fontWeight: 600, padding: "2px 6px", borderRadius: 6, color: cor, background: `color-mix(in srgb, ${cor} 12%, transparent)` }}>{children}</span>;
+}
+
 export default function ConferenciaVendas({ onMudou }: { onMudou?: () => void }) {
   const [aviso, avisar] = useAviso();
   const [desde, setDesde] = useState(() => somaDias(hoje(), -30));
   const [lista, setLista] = useState<Linha[] | null>(null);
-  const [aba, setAba] = useState<Aba>("conferir");
+  const [filtro, setFiltro] = useState<Filtro>("todos");
+  const [origem, setOrigem] = useState("");
   const [busca, setBusca] = useState("");
   const [aberta, setAberta] = useState<string | null>(null);
   const [vendaAberta, setVendaAberta] = useState<VendaQs | null>(null);
@@ -118,158 +155,178 @@ export default function ConferenciaVendas({ onMudou }: { onMudou?: () => void })
   }, [desde, avisar]);
   useEffect(() => { void carregar(); }, [carregar]);
 
-  const porAba = useMemo(() => {
+  const base = useMemo(() => {
     const t = semAcento(busca.trim());
-    const l = (lista ?? []).filter((x) => !t || semAcento(`${x.cliente} ${ROTULO_ORIGEM[x.v.origem] ?? x.v.origem}`).includes(t));
-    return {
-      conferir: l.filter((x) => !x.conf),
-      divergencia: l.filter((x) => x.conf?.status === "divergencia"),
-      conferidas: l.filter((x) => x.conf?.status === "conferido"),
-    };
-  }, [lista, busca]);
+    return (lista ?? []).filter((x) => (!origem || x.v.origem === origem) && (!t || semAcento(`${x.cliente} ${nomeOrigem(x.v.origem)}`).includes(t)));
+  }, [lista, busca, origem]);
+  const filtrada = useMemo(() => base.filter(FILTROS.find((f) => f.id === filtro)!.teste), [base, filtro]);
+  const x = aberta ? (lista ?? []).find((l) => l.v.id === aberta) ?? null : null;
 
-  async function marcar(x: Linha, status: "conferido" | "divergencia" | null, mot?: string) {
+  async function marcar(l: Linha, status: "conferido" | "divergencia" | null, mot?: string) {
     setSalvando(true);
     try {
       if (status === null) {
-        ok(await fin.from("stfv_conferencia_vendas").delete().eq("venda_id", x.v.id).select("venda_id"));
+        ok(await fin.from("stfv_conferencia_vendas").delete().eq("venda_id", l.v.id).select("venda_id"));
       } else {
         const { data } = await fin.auth.getUser();
         ok(await fin.from("stfv_conferencia_vendas").upsert({
-          venda_id: x.v.id, status, motivo: mot?.trim() || null, por_email: data.user?.email ?? null, em: new Date().toISOString(),
-          checagens: { total: x.total, declarado: x.declarado, recebido: x.recebido, links: x.links.length, pix: x.pix.length },
+          venda_id: l.v.id, status, motivo: mot?.trim() || null, por_email: data.user?.email ?? null, em: new Date().toISOString(),
+          checagens: { total: l.total, declarado: l.declarado, recebido: l.recebido, links: l.links.length, pix: l.pix.length },
         }).select("venda_id"));
       }
-      avisar(status === "conferido" ? "Venda conferida." : status === "divergencia" ? "Divergência registrada." : "Voltou para A conferir.");
+      avisar(status === "conferido" ? "Venda conferida." : status === "divergencia" ? "Divergência registrada." : "Voltou para conferência.");
       setDivergindo(null); setMotivo("");
       await carregar(); onMudou?.();
     } catch (e) { avisar(msgErro(e), true); } finally { setSalvando(false); }
   }
 
-  const itens = porAba[aba];
-  const ABAS: { id: Aba; nome: string }[] = [
-    { id: "conferir", nome: "A conferir" }, { id: "divergencia", nome: "Divergência" }, { id: "conferidas", nome: "Conferidas" },
-  ];
+  const cartao = (l: Linha) => {
+    const cor = COLUNAS.find((c) => c.id === colunaDe(l))!.cor;
+    const pend = abertoCob(l);
+    const nCob = l.links.length + l.pix.length;
+    return (
+      <button key={l.v.id} type="button" className="kb-cartao" style={{ borderLeftColor: cor, textAlign: "left" }} onClick={() => setAberta(l.v.id)}>
+        <span className="kb-cartao__t">{l.cliente}</span>
+        <span className="kb-cartao__valor">{brlR(l.total)}</span>
+        <span className="kb-cartao__quando">{nomeOrigem(l.v.origem)} · {l.v.estado === "consolidada" ? "Consolidada" : "Reservada"} · {dataBR(l.v.criado_em.slice(0, 10))}</span>
+        <span style={{ display: "flex", flexWrap: "wrap", gap: 4 }}>
+          {!valorBate(l) && <Etq cor="#DC2626">Valor não bate</Etq>}
+          {pend > 0 && <Etq cor="#B45309">{pend} link/Pix pendente</Etq>}
+          {!nCob && !l.conf && <Etq cor="#475569">Falta link/Pix</Etq>}
+        </span>
+        <span className="kb-cartao__campo"><span>Recebido pelo QS</span><span>{brlR(l.recebido)} de {brlR(l.total)}</span></span>
+        {nCob > 0 && <span className="kb-cartao__campo"><span>Cobranças</span><span>{l.links.length} link · {l.pix.length} Pix</span></span>}
+        {l.conf?.motivo && <span className="kb-cartao__campo"><span>Motivo</span><span>{l.conf.motivo}</span></span>}
+        <span className="kb-cartao__pe">
+          <span className="kb-cartao__ativ">{l.conf ? "Ver conferência" : "Conferir"}</span>
+          {l.conf && <span className="kb-cartao__tempo">{dataBR(l.conf.em.slice(0, 10))}</span>}
+        </span>
+      </button>
+    );
+  };
 
   return (
     <div>
       {aviso}
-      <div style={{ display: "flex", flexWrap: "wrap", gap: 8, alignItems: "end", marginBottom: 12 }}>
-        <div role="tablist" style={{ display: "flex", gap: 4 }}>
-          {ABAS.map((a) => (
-            <button key={a.id} type="button" role="tab" aria-selected={aba === a.id} onClick={() => setAba(a.id)}
-              style={{ padding: "7px 12px", borderRadius: 8, fontSize: 13.5, fontWeight: 600, border: "1px solid var(--line)",
-                background: aba === a.id ? "var(--ink)" : "var(--surface, #fff)", color: aba === a.id ? "#fff" : "var(--ink2)" }}>
-              {a.nome} ({porAba[a.id].length})
+      <div style={{ display: "flex", flexWrap: "wrap", gap: 8, alignItems: "center", marginBottom: 10 }}>
+        <div className="kb-seg" role="group" aria-label="Filtro">
+          {FILTROS.map((f) => (
+            <button key={f.id} type="button" aria-pressed={filtro === f.id} onClick={() => setFiltro(f.id)}>
+              {f.nome} ({base.filter(f.teste).length})
             </button>
           ))}
         </div>
-        <div style={{ flex: 1 }} />
-        <Campo rotulo="Vendas desde"><Entrada type="date" value={desde} onChange={(e) => e.target.value && setDesde(e.target.value)} /></Campo>
-        <Campo rotulo="Buscar"><Entrada placeholder="Cliente ou setor" value={busca} onChange={(e) => setBusca(e.target.value)} /></Campo>
+        <select className="kb-sel" value={origem} onChange={(e) => setOrigem(e.target.value)} aria-label="Área">
+          {ORIGENS.map((o) => <option key={o.id} value={o.id}>{o.nome}</option>)}
+        </select>
+        <input className="kb-in kb-busca" placeholder="Buscar cliente" value={busca} onChange={(e) => setBusca(e.target.value)} />
+        <label style={{ display: "inline-flex", gap: 6, alignItems: "center", fontSize: 12.5, color: "var(--ink2)" }}>
+          Vendas desde <input type="date" className="kb-in" value={desde} onChange={(e) => e.target.value && setDesde(e.target.value)} />
+        </label>
       </div>
 
-      {lista === null ? <p style={{ color: "var(--ink3)" }}>Carregando…</p>
-        : !itens.length ? <p style={{ color: "var(--ink3)", padding: 16, textAlign: "center" }}>{aba === "conferir" ? "Nenhuma venda nova para conferir." : "Nada aqui."}</p>
-        : (
-          <div style={{ display: "grid", gap: 8 }}>
-            {itens.map((x) => {
-              const valorOk = x.total > 0 && Math.abs(x.declarado - x.total) < 0.01;
-              const temCobranca = x.links.length + x.pix.length > 0;
-              const exp = aberta === x.v.id;
-              return (
-                <div key={x.v.id} className="rel-card" style={{ padding: 12 }}>
-                  <button type="button" onClick={() => setAberta(exp ? null : x.v.id)} aria-expanded={exp}
-                    style={{ display: "flex", flexWrap: "wrap", gap: "4px 16px", alignItems: "center", width: "100%", textAlign: "left" }}>
-                    <span style={{ fontSize: 12.5, color: "var(--ink3)", minWidth: 80 }}>{dataBR(x.v.criado_em.slice(0, 10))}</span>
-                    <span style={{ fontWeight: 600, flex: "1 1 200px" }}>{x.cliente}</span>
-                    <span style={{ fontSize: 12.5, color: "var(--ink2)" }}>{ROTULO_ORIGEM[x.v.origem] ?? x.v.origem} · {x.v.estado === "consolidada" ? "Consolidada" : "Reservada"}</span>
-                    <span style={{ fontWeight: 700, minWidth: 110, textAlign: "right" }}>{brlR(x.total)}</span>
-                    <span style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
-                      <Sinal okk={valorOk} texto={valorOk ? "Valor bate" : `Declarado ${brlR(x.declarado)}`} />
-                      <Sinal okk={temCobranca ? true : null} texto={temCobranca ? `${x.links.length} link · ${x.pix.length} Pix` : "Sem link/Pix pelo QS"} />
-                      <Sinal okk={x.recebido > 0 ? true : null} texto={`Recebido ${brlR(x.recebido)}`} />
-                    </span>
-                    <span aria-hidden style={{ color: "var(--ink3)" }}>{exp ? "▴" : "▾"}</span>
-                  </button>
-
-                  {exp && (
-                    <div style={{ marginTop: 12, borderTop: "1px solid var(--line)", paddingTop: 12, display: "grid", gap: 14 }}>
-                      {x.conf && (
-                        <p style={{ fontSize: 13, margin: 0, color: x.conf.status === "divergencia" ? "var(--err-ink)" : "var(--green, #15803D)" }}>
-                          {x.conf.status === "divergencia" ? "Divergência" : "Conferida"} em {dataBR(x.conf.em.slice(0, 10))}{x.conf.por_email ? ` por ${x.conf.por_email.split("@")[0]}` : ""}{x.conf.motivo ? `: ${x.conf.motivo}` : ""}
-                        </p>
-                      )}
-                      <section>
-                        <h4 style={{ margin: "0 0 6px", fontSize: 13 }}>Como o vendedor declarou o pagamento</h4>
-                        {!x.linhas.length ? <p style={{ fontSize: 13, color: "var(--ink3)", margin: 0 }}>Nenhuma linha de pagamento declarada.</p> : (
-                          <table style={{ width: "100%", fontSize: 13, borderCollapse: "collapse" }}>
-                            <thead><tr style={{ color: "var(--ink3)", textAlign: "left" }}><th>Forma</th><th>Data</th><th>Parcelas</th><th style={{ textAlign: "right" }}>Valor</th><th>Obs.</th></tr></thead>
-                            <tbody>
-                              {x.linhas.map((p) => (
-                                <tr key={p.ordem} style={{ borderTop: "1px solid var(--line)" }}>
-                                  <td>{ROTULO_FORMA[p.forma as FormaLinha] ?? p.forma}</td><td>{dataBR(p.data)}</td><td>{p.parcelas ?? 1}x</td>
-                                  <td style={{ textAlign: "right" }}>{brlR(p.valor)}</td><td style={{ color: "var(--ink2)" }}>{p.obs ?? ""}</td>
-                                </tr>
-                              ))}
-                              <tr style={{ borderTop: "1px solid var(--line)", fontWeight: 600 }}>
-                                <td colSpan={3}>Soma declarada · total da venda {brlR(x.total)}</td>
-                                <td style={{ textAlign: "right", color: valorOk ? undefined : "var(--err-ink)" }}>{brlR(x.declarado)}</td><td>{valorOk ? "" : `diferença ${brlR(r2(x.total - x.declarado))}`}</td>
-                              </tr>
-                            </tbody>
-                          </table>
-                        )}
-                      </section>
-                      <section>
-                        <h4 style={{ margin: "0 0 6px", fontSize: 13 }}>Links e Pix gerados pelo QS</h4>
-                        {!temCobranca ? <p style={{ fontSize: 13, color: "var(--ink3)", margin: 0 }}>Nenhum link ou Pix gerado pelo QS para esta venda. Se o cliente pagou por fora (transferência, link manual), confira no extrato.</p> : (
-                          <div style={{ display: "grid", gap: 6 }}>
-                            {x.links.map((l) => (
-                              <div key={l.id} style={{ display: "flex", flexWrap: "wrap", gap: "4px 12px", alignItems: "center", fontSize: 13 }}>
-                                <span style={{ minWidth: 120 }}>Link {l.gateway === "asaas" ? "Asaas" : l.gateway === "pagarme" ? "Pagar.me" : l.gateway}</span>
-                                <span style={{ fontWeight: 600 }}>{brlR(l.valor)}{(l.parcelas ?? 1) > 1 ? ` em ${l.parcelas}x` : ""}</span>
-                                <span style={{ color: corStatus(l.status) }}>{ROT_LINK[l.status] ?? l.status}{l.pago_em ? ` em ${dataBR(l.pago_em.slice(0, 10))}` : ""}{l.pago_valor != null && l.status === "pago" ? ` · ${brlR(l.pago_valor)}` : ""}</span>
-                                <span style={{ color: "var(--ink3)" }}>{l.cliente_cpf ? "CPF travado" : "sem CPF"}</span>
-                                {l.url && <button type="button" onClick={() => copiar(l.url!, avisar)} style={{ textDecoration: "underline", color: "var(--ink2)" }}>Copiar link</button>}
-                              </div>
-                            ))}
-                            {x.pix.map((p) => (
-                              <div key={p.id} style={{ display: "flex", flexWrap: "wrap", gap: "4px 12px", alignItems: "center", fontSize: 13 }}>
-                                <span style={{ minWidth: 120 }}>Pix</span>
-                                <span style={{ fontWeight: 600 }}>{brlR(p.valor)}</span>
-                                <span style={{ color: corStatus(p.status) }}>{ROT_PIX[p.status] ?? p.status}{p.recebido_em ? ` em ${dataBR(p.recebido_em.slice(0, 10))}` : ""}</span>
-                                {p.status !== "recebido" && <button type="button" onClick={() => copiar(p.copia_e_cola, avisar)} style={{ textDecoration: "underline", color: "var(--ink2)" }}>Copiar Pix</button>}
-                              </div>
-                            ))}
-                          </div>
-                        )}
-                      </section>
-                      <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
-                        <Botao variante="secundario" onClick={() => setVendaAberta(x.v)}>Abrir venda (contrato e links)</Botao>
-                        <div style={{ flex: 1 }} />
-                        {x.conf ? (
-                          <Botao variante="secundario" disabled={salvando} onClick={() => void marcar(x, null)}>Voltar para A conferir</Botao>
-                        ) : null}
-                        {x.conf?.status !== "divergencia" && <Botao variante="secundario" disabled={salvando} onClick={() => { setMotivo(""); setDivergindo(x); }}>Divergência</Botao>}
-                        {x.conf?.status !== "conferido" && <Botao variante="primario" disabled={salvando} onClick={() => void marcar(x, "conferido")}>Conferido</Botao>}
-                      </div>
-                    </div>
-                  )}
+      {lista === null ? <p style={{ color: "var(--ink3)" }}>Carregando…</p> : (
+        <div className="kb-quadro" style={{ padding: "4px 0 12px", minHeight: 460 }}>
+          {COLUNAS.map((c) => {
+            const col = filtrada.filter((l) => colunaDe(l) === c.id);
+            const soma = col.reduce((s, l) => s + l.total, 0);
+            return (
+              <section key={c.id} aria-label={`Coluna ${c.nome}`} className="kb-col">
+                <div className="kb-col__cab" title={c.dica}>
+                  <div className="kb-faixa" style={{ background: c.cor, color: corDoTextoSobre(c.cor) }}>
+                    <span className="kb-faixa__nome">{c.nome}</span>
+                    <span className="kb-faixa__n">{col.length}</span>
+                  </div>
                 </div>
-              );
-            })}
+                <div className="kb-col__soma">{brlR(soma)}</div>
+                <div className="kb-col__lista">
+                  {!col.length && <div className="kb-col__vazia">Nenhuma venda</div>}
+                  {col.map(cartao)}
+                </div>
+              </section>
+            );
+          })}
+        </div>
+      )}
+
+      {x && (
+        <Modal aberto titulo={`${x.cliente} · ${brlR(x.total)}`} onFechar={() => setAberta(null)} largura={760}
+          rodape={<>
+            <Botao variante="secundario" onClick={() => setVendaAberta(x.v)}>Abrir venda (contrato e links)</Botao>
+            <div style={{ flex: 1 }} />
+            {x.conf && <Botao variante="secundario" disabled={salvando} onClick={() => void marcar(x, null)}>Voltar para conferência</Botao>}
+            {x.conf?.status !== "divergencia" && <Botao variante="secundario" disabled={salvando} onClick={() => { setMotivo(""); setDivergindo(x); }}>Divergência</Botao>}
+            {x.conf?.status !== "conferido" && <Botao variante="primario" disabled={salvando} onClick={() => void marcar(x, "conferido")}>Conferido</Botao>}
+          </>}>
+          <div style={{ display: "grid", gap: 14 }}>
+            <p style={{ margin: 0, fontSize: 13, color: "var(--ink2)" }}>{nomeOrigem(x.v.origem)} · {x.v.estado === "consolidada" ? "Consolidada" : "Reservada"} · subida em {dataBR(x.v.criado_em.slice(0, 10))}</p>
+            <div style={{ display: "flex", gap: 14, flexWrap: "wrap" }}>
+              <Sinal okk={valorBate(x)} texto={valorBate(x) ? "Valor declarado bate com o total" : `Declarado ${brlR(x.declarado)} · diferença ${brlR(r2(x.total - x.declarado))}`} />
+              <Sinal okk={x.links.length + x.pix.length ? true : null} texto={x.links.length + x.pix.length ? `${x.links.length} link · ${x.pix.length} Pix` : "Sem link/Pix pelo QS"} />
+              <Sinal okk={x.recebido > 0 ? true : null} texto={`Recebido ${brlR(x.recebido)}`} />
+            </div>
+            {x.conf && (
+              <p style={{ fontSize: 13, margin: 0, color: x.conf.status === "divergencia" ? "var(--err-ink)" : "var(--green, #15803D)" }}>
+                {x.conf.status === "divergencia" ? "Divergência" : "Conferida"} em {dataBR(x.conf.em.slice(0, 10))}{x.conf.por_email ? ` por ${x.conf.por_email.split("@")[0]}` : ""}{x.conf.motivo ? `: ${x.conf.motivo}` : ""}
+              </p>
+            )}
+            <section>
+              <h4 style={{ margin: "0 0 6px", fontSize: 13 }}>Como o vendedor declarou o pagamento</h4>
+              {!x.linhas.length ? <p style={{ fontSize: 13, color: "var(--ink3)", margin: 0 }}>Nenhuma linha de pagamento declarada.</p> : (
+                <table style={{ width: "100%", fontSize: 13, borderCollapse: "collapse" }}>
+                  <thead><tr style={{ color: "var(--ink3)", textAlign: "left" }}><th>Forma</th><th>Data</th><th>Parcelas</th><th style={{ textAlign: "right" }}>Valor</th><th>Obs.</th></tr></thead>
+                  <tbody>
+                    {x.linhas.map((pg) => (
+                      <tr key={pg.ordem} style={{ borderTop: "1px solid var(--line)" }}>
+                        <td>{ROTULO_FORMA[pg.forma as FormaLinha] ?? pg.forma}</td><td>{dataBR(pg.data)}</td><td>{pg.parcelas ?? 1}x</td>
+                        <td style={{ textAlign: "right" }}>{brlR(pg.valor)}</td><td style={{ color: "var(--ink2)" }}>{pg.obs ?? ""}</td>
+                      </tr>
+                    ))}
+                    <tr style={{ borderTop: "1px solid var(--line)", fontWeight: 600 }}>
+                      <td colSpan={3}>Soma declarada · total da venda {brlR(x.total)}</td>
+                      <td style={{ textAlign: "right", color: valorBate(x) ? undefined : "var(--err-ink)" }}>{brlR(x.declarado)}</td><td />
+                    </tr>
+                  </tbody>
+                </table>
+              )}
+            </section>
+            <section>
+              <h4 style={{ margin: "0 0 6px", fontSize: 13 }}>Links e Pix gerados pelo QS</h4>
+              {!(x.links.length + x.pix.length) ? <p style={{ fontSize: 13, color: "var(--ink3)", margin: 0 }}>Nenhum link ou Pix gerado pelo QS para esta venda. Se o cliente pagou por fora (transferência, link manual), confira no extrato.</p> : (
+                <div style={{ display: "grid", gap: 6 }}>
+                  {x.links.map((l) => (
+                    <div key={l.id} style={{ display: "flex", flexWrap: "wrap", gap: "4px 12px", alignItems: "center", fontSize: 13 }}>
+                      <span style={{ minWidth: 120 }}>Link {l.gateway === "asaas" ? "Asaas" : l.gateway === "pagarme" ? "Pagar.me" : l.gateway}</span>
+                      <span style={{ fontWeight: 600 }}>{brlR(l.valor)}{(l.parcelas ?? 1) > 1 ? ` em ${l.parcelas}x` : ""}</span>
+                      <span style={{ color: corStatus(l.status) }}>{ROT_LINK[l.status] ?? l.status}{l.pago_em ? ` em ${dataBR(l.pago_em.slice(0, 10))}` : ""}{l.pago_valor != null && l.status === "pago" ? ` · ${brlR(l.pago_valor)}` : ""}</span>
+                      <span style={{ color: "var(--ink3)" }}>{l.cliente_cpf ? "CPF travado" : "sem CPF"}</span>
+                      {l.url && <button type="button" onClick={() => copiar(l.url!, avisar)} style={{ textDecoration: "underline", color: "var(--ink2)" }}>Copiar link</button>}
+                    </div>
+                  ))}
+                  {x.pix.map((pp) => (
+                    <div key={pp.id} style={{ display: "flex", flexWrap: "wrap", gap: "4px 12px", alignItems: "center", fontSize: 13 }}>
+                      <span style={{ minWidth: 120 }}>Pix</span>
+                      <span style={{ fontWeight: 600 }}>{brlR(pp.valor)}</span>
+                      <span style={{ color: corStatus(pp.status) }}>{ROT_PIX[pp.status] ?? pp.status}{pp.recebido_em ? ` em ${dataBR(pp.recebido_em.slice(0, 10))}` : ""}</span>
+                      {pp.status !== "recebido" && <button type="button" onClick={() => copiar(pp.copia_e_cola, avisar)} style={{ textDecoration: "underline", color: "var(--ink2)" }}>Copiar Pix</button>}
+                    </div>
+                  ))}
+                </div>
+              )}
+            </section>
           </div>
-        )}
+        </Modal>
+      )}
 
       {divergindo && (
-        <Modal aberto titulo={`Divergência · ${divergindo.cliente}`} onFechar={() => setDivergindo(null)}>
+        <Modal aberto titulo={`Divergência · ${divergindo.cliente}`} onFechar={() => setDivergindo(null)}
+          rodape={<>
+            <Botao variante="secundario" onClick={() => setDivergindo(null)}>Cancelar</Botao>
+            <Botao variante="primario" disabled={salvando || motivo.trim().length < 3} onClick={() => void marcar(divergindo, "divergencia", motivo)}>Registrar divergência</Botao>
+          </>}>
           <Campo rotulo="O que está errado?">
             <Entrada autoFocus value={motivo} onChange={(e) => setMotivo(e.target.value)} placeholder="Ex.: link de R$ 5.000, venda de R$ 5.500; Pix não caiu" />
           </Campo>
-          <div style={{ display: "flex", justifyContent: "flex-end", gap: 8, marginTop: 12 }}>
-            <Botao variante="secundario" onClick={() => setDivergindo(null)}>Cancelar</Botao>
-            <Botao variante="primario" disabled={salvando || motivo.trim().length < 3} onClick={() => void marcar(divergindo, "divergencia", motivo)}>Registrar divergência</Botao>
-          </div>
         </Modal>
       )}
       {vendaAberta && (
