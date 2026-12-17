@@ -11,7 +11,7 @@
 // (import.meta.env.DEV vira false e o Vite corta o import do demo).
 // -----------------------------------------------------------------------------
 import { supabase } from "@/lib/supabase";
-import { filtroDeBusca } from "./logica";
+import { CAMPO_DATA_VENDA, SEM_DATA_VENDA, filtroDeBusca, intervaloDoMes } from "./logica";
 import type {
   CampoBitrixDisponivel, ExtrasDoLead, FiltrosQuadro, ItemLinhaDoTempo, KbCampo, KbCartao, KbEtapa, KbFunil,
   PaginaColuna, UsuarioQs,
@@ -68,6 +68,41 @@ export async function listarCampos(funilId: string | null): Promise<KbCampo[]> {
   return ((data ?? []) as KbCampo[]).map((c) => ({ ...c, opcoes: Array.isArray(c.opcoes) ? c.opcoes : [] }));
 }
 
+// Filtros comuns da coluna e da soma (mesmo recorte nas duas).
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+function comFiltros<Q extends { eq: any; gte: any; lt: any; or: any }>(q: Q, f: FiltrosQuadro): Q {
+  if (f.responsavelId) q = q.eq("responsavel_id", f.responsavelId);
+  if (f.criadoDias) q = q.gte("criado_em_bitrix", new Date(Date.now() - f.criadoDias * 86_400_000).toISOString());
+  const campoVenda = `campos_bitrix->>${CAMPO_DATA_VENDA}`;
+  if (f.mesVenda === SEM_DATA_VENDA) q = q.or(`${campoVenda}.is.null,${campoVenda}.eq.`);
+  else if (f.mesVenda) {
+    const ib = intervaloDoMes(f.mesVenda);
+    if (ib) q = q.gte(campoVenda, ib[0]).lt(campoVenda, ib[1]);
+  }
+  const busca = filtroDeBusca(f.busca);
+  if (busca) q = q.or(busca);
+  return q;
+}
+
+/**
+ * Soma exata (R$) de cada coluna com os filtros do topo — no funil de vendas o
+ * Financeiro precisa do total do mês, não do "≥" dos cards carregados.
+ * Lê só etapa e valor, de 1.000 em 1.000.
+ */
+export async function somaDasColunas(funilId: string, etapaIds: string[], f: FiltrosQuadro): Promise<Record<string, number>> {
+  const soma: Record<string, number> = Object.fromEntries(etapaIds.map((e) => [e, 0]));
+  if (import.meta.env.DEV && ehDemo()) return soma;
+  for (let de = 0; de < 50_000; de += 1000) {
+    let q = supabase.from("kb_cartoes").select("etapa_id, valor").eq("funil_id", funilId).in("etapa_id", etapaIds);
+    q = comFiltros(q, f);
+    const { data, error } = await q.order("id").range(de, de + 999);
+    if (error) falhou(error);
+    for (const c of (data ?? []) as { etapa_id: string; valor: number | null }[]) soma[c.etapa_id] = (soma[c.etapa_id] ?? 0) + (Number(c.valor) || 0);
+    if ((data ?? []).length < 1000) break;
+  }
+  return soma;
+}
+
 /** Quantos cartões carrega por vez em cada coluna. */
 export const POR_PAGINA = 20;
 
@@ -77,9 +112,7 @@ export async function carregarColuna(funilId: string, etapaId: string, f: Filtro
   let q = supabase.from("kb_cartoes").select(COLUNAS_CARTAO, { count: "exact" })
     .eq("funil_id", funilId).eq("etapa_id", etapaId);
   if (f.responsavelId) q = q.eq("responsavel_id", f.responsavelId);
-  if (f.criadoDias) q = q.gte("criado_em_bitrix", new Date(Date.now() - f.criadoDias * 86_400_000).toISOString());
-  const busca = filtroDeBusca(f.busca);
-  if (busca) q = q.or(busca);
+  q = comFiltros(q, f);
   const { data, error, count } = await q
     .order("modificado_em_bitrix", { ascending: false, nullsFirst: false })
     .order("id") // desempate estável: a página seguinte não repete nem pula cartão

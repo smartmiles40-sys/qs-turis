@@ -33,7 +33,7 @@ const IC_MAIL = ic(<><rect x="2" y="4" width="20" height="16" rx="2" /><path d="
 const IC_CHAT = ic(<path d="M21 12a8 8 0 0 1-11.6 7.1L4 21l1.9-5.4A8 8 0 1 1 21 12z" />);
 
 // ── Coluna ───────────────────────────────────────────────────────────────────
-export function Coluna({ etapa, estado, alvo, arrastandoAlgo, onEntrar, onSoltar, onMais, onNovo, novoAberto, menu, children }: {
+export function Coluna({ etapa, estado, alvo, arrastandoAlgo, onEntrar, onSoltar, onMais, onNovo, novoAberto, menu, somaExata, children }: {
   etapa: KbEtapa;
   estado: EstadoColuna | undefined;
   /** Um cartão está sendo arrastado por cima desta coluna. */
@@ -47,13 +47,15 @@ export function Coluna({ etapa, estado, alvo, arrastandoAlgo, onEntrar, onSoltar
   novoAberto: ReactNode;
   /** O "⋯" de renomear/cor/mover/apagar (só pra quem pode mexer nas colunas — 0503). */
   menu?: ReactNode;
+  /** Soma exata da coluna com os filtros (funil de vendas). Sem ela, soma o que carregou. */
+  somaExata?: number | null;
   children: ReactNode;
 }) {
   const cor = corDaEtapa(etapa);
   const cartoes = estado?.cartoes ?? [];
   const total = estado?.total ?? null;
-  const temMais = total != null && cartoes.length < total;
-  const soma = somaDosCartoes(cartoes);
+  const temMais = somaExata == null && total != null && cartoes.length < total;
+  const soma = somaExata ?? somaDosCartoes(cartoes);
   return (
     <section className={`kb-col${alvo ? " kb-col--alvo" : ""}`} aria-label={`Coluna ${etapa.nome}`}
       onDragOver={(e: DragEvent) => { if (arrastandoAlgo) { e.preventDefault(); e.dataTransfer.dropEffect = "move"; } }}
