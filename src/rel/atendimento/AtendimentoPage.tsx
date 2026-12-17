@@ -64,6 +64,7 @@ import BlocoDeNotas from "./BlocoDeNotas";
 import EditorFoto from "./EditorFoto";
 import DadosContato from "./DadosContato";
 import PainelAtendimento, { ConcluirModal } from "./PainelAtendimento";
+import IndicacaoModal from "@/indicacao/IndicacaoModal";
 import IndicacoesDoCliente from "@/indicacao/IndicacoesDoCliente";
 import VendaDaConversa from "./VendaDaConversa";
 import MenuContexto, { ICO, posicaoDoEvento, type ItemMenu, type PosicaoMenu } from "./MenuContexto";
@@ -609,6 +610,8 @@ function Painel({ setor, extraCabecalho, id, meuId, meuNome, carregarTodas, onVo
   const [menuMsg, setMenuMsg] = useState<{ m: Mensagem; pos: PosicaoMenu } | null>(null);
   const [reagirMais, setReagirMais] = useState<{ m: Mensagem; pos: PosicaoMenu } | null>(null);
   const [encaminhando, setEncaminhando] = useState<Mensagem | null>(null);
+  // Indicação que escreveu direto pro Rel (17/12): vai pra fila dos SDRs com o nome de quem indicou.
+  const [aoSdr, setAoSdr] = useState(false);
   const [paraEncaminhar, setParaEncaminhar] = useState<Conversa[]>([]);
   useEffect(() => { if (encaminhando) void carregarTodas().then(setParaEncaminhar); }, [encaminhando, carregarTodas]);
   const [buscaAberta, setBuscaAberta] = useState(false);
@@ -872,6 +875,7 @@ function Painel({ setor, extraCabecalho, id, meuId, meuNome, carregarTodas, onVo
 
   const minha = c.atendente_id === meuId;
   const ehRel = setor === "relacionamento";
+  const podeAoSdr = ehRel && c.setor !== "financeiro" && !semNumero(c.telefone);
   // Assunto sugerido: a última coisa que o CLIENTE escreveu.
   const ultimaDoCliente = [...msgs].reverse().find((m) => m.direcao !== "out" && m.texto)?.texto;
   const indiceDaFoto = (url: string) => Math.max(0, fotos.findIndex((f) => f.url === url));
@@ -951,6 +955,8 @@ function Painel({ setor, extraCabecalho, id, meuId, meuNome, carregarTodas, onVo
         </div>
       </div>
 
+      {aoSdr && <IndicacaoModal modo="encaminhar" alvo={{ conversaId: c.id, clienteId: c.cliente_id, nome }} onFechar={() => setAoSdr(false)}
+        onSalvo={(t) => { setAoSdr(false); avisar(t); void recarregar(); onMudou(); }} />}
       {fichaSuspeita(c) && confirmouFicha !== c.id && (
         <div role="alert" className="px-3 sm:px-4 py-2 flex flex-wrap items-center gap-2 flex-shrink-0 text-[13px]"
           style={{ background: "var(--warn-bg)", color: "var(--warn-ink)", borderBottom: "1px solid var(--wa-line)" }}>
@@ -1201,10 +1207,17 @@ function Painel({ setor, extraCabecalho, id, meuId, meuNome, carregarTodas, onVo
               {ehRel && <VendaDaConversa clienteId={c.cliente_id ?? null} nome={c.cliente_nome || nome} onLigarFicha={() => onLigarFicha(c)} />}
               {ehRel && (
                 <section className="px-4 py-3" style={{ borderBottom: "8px solid var(--wa-head)", color: "var(--wa-txt)" }}>
-                  <h3 className="text-[12px] font-semibold uppercase tracking-wide mb-2" style={{ color: "var(--wa-meta)" }}>Indicações deste cliente</h3>
+                  <h3 className="text-[12px] font-semibold uppercase tracking-wide mb-2" style={{ color: "var(--wa-meta)" }}>Indicações</h3>
                   {c.cliente_id
                     ? <IndicacoesDoCliente clienteId={c.cliente_id} nome={c.cliente_nome || nome} />
                     : <p className="text-[13px]" style={{ color: "var(--wa-meta)" }}>Ligue esta conversa à ficha do cliente para cadastrar indicação. <button onClick={() => onLigarFicha(c)} className="underline">Ligar a uma ficha</button></p>}
+                  {podeAoSdr && (
+                    <div className="mt-3 space-y-1.5">
+                      <p className="text-[13px]" style={{ color: "var(--wa-meta)" }}>Esta pessoa foi indicada por alguém?</p>
+                      <button type="button" onClick={() => setAoSdr(true)} className="h-8 px-3 rounded-full text-[13px] font-semibold border"
+                        style={{ borderColor: "var(--wa-line)", color: "var(--wa-txt)" }}>↗ Enviar para os SDRs</button>
+                    </div>
+                  )}
                 </section>
               )}
               <section className="px-4 py-3 space-y-2" style={{ borderBottom: "8px solid var(--wa-head)" }}>
