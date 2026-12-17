@@ -90,7 +90,7 @@ test("pré-venda: coluna de venda + valor + tipo de venda", () => {
   const n = cartao("em_negociacao", { pre_venda_em: "2026-11-01T10:00:00Z", pre_venda_valor: 12000, pre_venda_tipo_bitrix: "71" });
   const p = P.planejarEspelho({ n, deal: deal("UC_YGG9JY"), lista: C1 });
   assert.equal(p.preVenda, true);
-  assert.deepEqual(p.fields, { STAGE_ID: "UC_70BW8E", OPPORTUNITY: 12000, CURRENCY_ID: "BRL", [P.CAMPO_TIPO_VENDA]: "71" });
+  assert.deepEqual(p.fields, { STAGE_ID: "UC_70BW8E", OPPORTUNITY: 12000, CURRENCY_ID: "BRL", [P.CAMPO_TIPO_VENDA]: "71", [P.CAMPO_DATA_VENDA]: "2026-11-01" });
 });
 
 test("valor igual não regrava", () => {

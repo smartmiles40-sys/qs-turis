@@ -83,6 +83,8 @@ export interface Negocio {
   ficha: Ficha | null;
   viagem_id: string | null;
   consolidada_em: string | null;
+  /** 0533: data da venda realizada (AAAA-MM-DD), confirmada ao finalizar. Ausente em banco sem a 0533. */
+  data_venda_realizada?: string | null;
   bitrix_status: "pendente" | "ok" | "erro" | "sem_card" | null;
   bitrix_erro: string | null;
   bitrix_enviado_em: string | null;
@@ -156,6 +158,8 @@ export function erroAmigavel(e: unknown): string {
   const mapa: Record<string, string> = {
     "sem-permissao": "Você não pode mexer neste cartão (só o closer dono ou a gestão).",
     "motivo-obrigatorio": "Escreva o motivo.",
+    "data-da-venda-obrigatoria": "Preencha a data da venda realizada.",
+    "data-da-venda-futura": "A data da venda não pode ser no futuro.",
     "forecast-incompleto": "Preencha o tipo de venda e o valor previsto do cartão antes (é o forecast — igual ao Bitrix).",
     "use-a-ficha-de-fechamento": "Pra ir pra Aguardando emissão, preencha a ficha de fechamento (é ela que consolida a venda).",
     "consolide-antes": "Antes, consolide a venda pela ficha de fechamento.",
@@ -205,6 +209,11 @@ export function erroAmigavel(e: unknown): string {
 
 export async function moverNegocio(id: string, etapa: Etapa, motivo?: string) {
   const { error } = await supabase.rpc("closer_negocio_mover", { p_id: id, p_etapa: etapa, p_motivo: motivo ?? null });
+  if (error) throw new Error(erroAmigavel(error));
+}
+/** 0533: grava a data da venda realizada (quem chama manda pro Bitrix depois). */
+export async function salvarDataVenda(id: string, dia: string) {
+  const { error } = await supabase.rpc("closer_data_venda", { p_id: id, p_data: dia });
   if (error) throw new Error(erroAmigavel(error));
 }
 export async function salvarNegocio(id: string, dados: { valor_previsto?: number | null; tipo_venda?: string | null; proxima_acao?: string; proxima_acao_em?: string | null }) {

@@ -23,7 +23,7 @@
 //                  timeline do pai e de cada filho (uma vez — marca no histórico).
 // -----------------------------------------------------------------------------
 
-import { CAMPO_MOTIVO_DESISTENCIA, CAMPO_MOTIVO_PERDA, CAMPO_QTD_PAX, CAMPO_TIPO_VENDA, ETAPAS_DE_VENDA, FUNIL_COMERCIAL, FUNIL_PRE_VENDAS, NOME_ETAPA, planejarEspelho } from './_closerBitrixPlano.js';
+import { CAMPO_DATA_VENDA, CAMPO_MOTIVO_DESISTENCIA, CAMPO_MOTIVO_PERDA, CAMPO_QTD_PAX, CAMPO_TIPO_VENDA, ETAPAS_DE_VENDA, FUNIL_COMERCIAL, FUNIL_PRE_VENDAS, NOME_ETAPA, dataVendaConfirmada, planejarEspelho } from './_closerBitrixPlano.js';
 import { carregarFamilia, carregarVenda, espelharFamilia, filhosAtivos, resumoDaFamilia, somaDosFilhos, textoVendaCancelada } from './_closerBitrixFamilia.js';
 
 const SERVICO = {
@@ -210,7 +210,7 @@ export async function espelharCartao(negocioId, u, extra = {}, deps) {
       const herdados = camposHerdados
         ? await camposHerdados().catch((e) => { console.warn('[closer] catálogo do Bitrix', e?.message); return []; }) : [];
       fam = await espelharFamilia(
-        { familia, titularNome, dealPai: { ...deal, ...herda, ID: dealId }, para: destino.para, lista: listaDoPai, porPessoa, cancelada, camposHerdados: herdados },
+        { familia, titularNome, dealPai: { ...deal, ...herda, ID: dealId }, para: destino.para, lista: listaDoPai, porPessoa, cancelada, camposHerdados: herdados, dataVenda: ETAPAS_DE_VENDA.includes(destino.etapaAlvo) ? dataVendaConfirmada(nEf) : null },
         { bx, rest },
       );
     }
@@ -254,6 +254,7 @@ export async function espelharCartao(negocioId, u, extra = {}, deps) {
       fields.STAGE_ID ? `coluna "${preVenda ? 'venda (pré-venda)' : NOME_ETAPA[etapaAlvo] || etapaAlvo}"` : '',
       fields.OPPORTUNITY !== undefined ? `valor ${brl(valor)}${plano.valorFilhos > 0 ? ` (titular; ${brl(plano.valorFilhos)} nos cards da família)` : ''}` : '',
       fields[CAMPO_TIPO_VENDA] ? 'tipo de venda' : '',
+      fields[CAMPO_DATA_VENDA] ? 'data da venda' : '',
       fields[CAMPO_MOTIVO_PERDA] || fields[CAMPO_MOTIVO_DESISTENCIA] ? 'motivo' : '',
       fields.ASSIGNED_BY_ID ? 'responsável' : '',
     ].filter(Boolean).join(' + ')}.` : '';
