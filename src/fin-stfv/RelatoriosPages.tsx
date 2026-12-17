@@ -11,10 +11,20 @@ import { abertasAte, fluxoDiario, fluxoMensal, type DiaFluxo, type FluxoMensal }
 import { Botao, Multi, PeriodoFiltro, msgErro, useAviso, useCad, useIndices } from "./comp";
 import { BaixaModal, DetalheModal } from "./Janelas";
 import { baixarCsv } from "./csv";
+import FluxoDetalhe from "./FluxoDetalhe";
+import type { Alvo } from "./fluxoItens";
+import { fimDoMes } from "./fluxoRegras";
 
 const MES_CURTO = ["Jan", "Fev", "Mar", "Abr", "Mai", "Jun", "Jul", "Ago", "Set", "Out", "Nov", "Dez"];
 const rotMes = (m: string) => `${MES_CURTO[Number(m.slice(5, 7)) - 1]}/${m.slice(0, 4)}`;
 const cor = (v: number) => (v < 0 ? "var(--err-ink)" : undefined);
+
+/** Valor do fluxo que abre o detalhe ao clicar (zerado não abre nada). */
+function Valor({ v, onAbrir }: { v: number; onAbrir?: () => void }) {
+  const zero = Math.abs(v) < 0.005;
+  if (zero || !onAbrir) return <>{brl(zero ? 0 : v)}</>;
+  return <button type="button" className="stfv-valor" title="Ver os lançamentos" onClick={(e) => { e.stopPropagation(); onAbrir(); }}>{brl(v)}</button>;
+}
 
 // ── Fluxo de caixa ───────────────────────────────────────────────────────────
 export function FluxoCaixaPage() {
@@ -47,15 +57,18 @@ export function FluxoCaixaPage() {
 function FluxoDiario({ periodo, contas }: { periodo: Periodo; contas: string[] }) {
   const [dados, setDados] = useState<{ inicial: number; dias: DiaFluxo[] } | null>(null);
   const [erro, setErro] = useState<string | null>(null);
+  const [alvo, setAlvo] = useState<Alvo | null>(null);
+  const [rodada, setRodada] = useState(0);
   const h = hoje();
   useEffect(() => {
     let vivo = true; setDados(null);
     fluxoDiario(periodo.de, periodo.ate, contas, h).then((d) => { if (vivo) { setDados(d); setErro(null); } }).catch((e) => { if (vivo) setErro(msgErro(e)); });
     return () => { vivo = false; };
-  }, [periodo, contas, h]);
+  }, [periodo, contas, h, rodada]);
   if (erro) return <p role="alert" style={{ color: "var(--err-ink)" }}>{erro}</p>;
   if (!dados) return <p style={{ color: "var(--ink3)" }}>Calculando…</p>;
   const t = dados.dias.reduce((s, d) => ({ rec: s.rec + d.rec, pag: s.pag + d.pag, te: s.te + d.te, ts: s.ts + d.ts }), { rec: 0, pag: 0, te: 0, ts: 0 });
+  const abrirDia = (d: string, tipo: Alvo["tipo"], nome: string, valor: number) => () => setAlvo({ titulo: `${nome} · ${dataBR(d)}`, de: d, ate: d, contas, modo: "dia", tipo, cats: null, valor });
   const max = Math.max(1, ...dados.dias.map((d) => Math.max(d.rec, d.pag)));
   return (
     <div>
@@ -82,7 +95,8 @@ function FluxoDiario({ periodo, contas }: { periodo: Periodo; contas: string[] }
             {dados.dias.map((d) => (
               <tr key={d.data} className={d.data === h ? "grp" : undefined} style={d.data === h ? { fontWeight: 700 } : undefined}>
                 <td>{dataBR(d.data)}{d.data === h ? " (hoje)" : ""}</td>
-                <td className="num">{brl(d.rec)}</td><td className="num">{brl(d.pag)}</td><td className="num">{brl(d.te)}</td><td className="num">{brl(d.ts)}</td>
+                <td className="num"><Valor v={d.rec} onAbrir={abrirDia(d.data, "receber", "Recebimentos", d.rec)} /></td><td className="num"><Valor v={d.pag} onAbrir={abrirDia(d.data, "pagar", "Pagamentos", -d.pag)} /></td>
+                <td className="num"><Valor v={d.te} onAbrir={abrirDia(d.data, "te", "Transferências (entrada)", d.te)} /></td><td className="num"><Valor v={d.ts} onAbrir={abrirDia(d.data, "ts", "Transferências (saída)", -d.ts)} /></td>
                 <td className="num" style={{ color: cor(d.saldo) }}>{brl(d.saldo)}</td>
               </tr>
             ))}
@@ -90,7 +104,8 @@ function FluxoDiario({ periodo, contas }: { periodo: Periodo; contas: string[] }
           </tbody>
         </table>
       </div>
-      <p style={{ fontSize: 12, color: "var(--ink3)", marginTop: 8 }}>Dias passados: valores baixados. Hoje: baixados + vencidos e vencendo hoje em aberto. Dias futuros: em aberto pelo vencimento.</p>
+      <p style={{ fontSize: 12, color: "var(--ink3)", marginTop: 8 }}>Dias passados: valores baixados. Hoje: baixados + vencidos e vencendo hoje em aberto. Dias futuros: em aberto pelo vencimento. Clique num valor para ver os lançamentos.</p>
+      {alvo && <FluxoDetalhe alvo={alvo} onFechar={() => setAlvo(null)} onMudou={() => setRodada((r) => r + 1)} />}
     </div>
   );
 }
@@ -102,11 +117,13 @@ function FluxoMensalTab({ ano, contas }: { ano: number; contas: string[] }) {
   const [erro, setErro] = useState<string | null>(null);
   const [ver, setVer] = useState<"ambos" | "prev" | "real">("ambos");
   const [aberto, setAberto] = useState<Set<string>>(new Set());
+  const [alvo, setAlvo] = useState<Alvo | null>(null);
+  const [rodada, setRodada] = useState(0);
   useEffect(() => {
     let vivo = true; setF(null);
     fluxoMensal(ano, contas).then((d) => { if (vivo) { setF(d); setErro(null); } }).catch((e) => { if (vivo) setErro(msgErro(e)); });
     return () => { vivo = false; };
-  }, [ano, contas]);
+  }, [ano, contas, rodada]);
   if (erro) return <p role="alert" style={{ color: "var(--err-ink)" }}>{erro}</p>;
   if (!f) return <p style={{ color: "var(--ink3)" }}>Calculando…</p>;
   const cols: ("prev" | "real")[] = ver === "ambos" ? ["prev", "real"] : [ver];
@@ -118,10 +135,16 @@ function FluxoMensalTab({ ano, contas }: { ano: number; contas: string[] }) {
   };
   const somaCats = (o: Record<string, { prev: number; real: number }[]>, ks: string[], i: number, c: "prev" | "real") => ks.reduce((s, k) => s + o[k][i][c], 0);
   const totalLinha = (o: Record<string, { prev: number; real: number }[]>, i: number, c: "prev" | "real") => somaCats(o, Object.keys(o), i, c);
-  const celulas = (fn: (i: number, c: "prev" | "real") => number, negrito = false) => (
+  /** Com `det`, cada valor (e o total da linha) abre os lançamentos que formam aquele número. */
+  type Det = Pick<Alvo, "tipo" | "cats"> & { nome: string };
+  const abrir = (det: Det | undefined, i: number | null, c: "prev" | "real", valor: number) => det && (() => setAlvo({
+    titulo: `${det.nome} · ${i === null ? ano : rotMes(f.meses[i])} · ${c === "prev" ? "Previsto" : "Realizado"}`,
+    de: i === null ? `${ano}-01-01` : `${f.meses[i]}-01`, ate: i === null ? `${ano}-12-31` : fimDoMes(f.meses[i]), contas, modo: c, tipo: det.tipo, cats: det.cats, valor,
+  }));
+  const celulas = (fn: (i: number, c: "prev" | "real") => number, negrito = false, det?: Det) => (
     <>
-      {f.meses.map((_, i) => cols.map((c) => <td key={`${i}${c}`} className="num" style={{ color: cor(fn(i, c)), fontWeight: negrito ? 700 : undefined }}>{brl(fn(i, c))}</td>))}
-      {cols.map((c) => { const v = f.meses.reduce((s, _m, i) => s + fn(i, c), 0); return <td key={`t${c}`} className="num" style={{ fontWeight: 700, color: cor(v) }}>{brl(v)}</td>; })}
+      {f.meses.map((_, i) => cols.map((c) => { const v = fn(i, c); return <td key={`${i}${c}`} className="num" style={{ color: cor(v), fontWeight: negrito ? 700 : undefined }}><Valor v={v} onAbrir={abrir(det, i, c, v)} /></td>; }))}
+      {cols.map((c) => { const v = f.meses.reduce((s, _m, i) => s + fn(i, c), 0); return <td key={`t${c}`} className="num" style={{ fontWeight: 700, color: cor(v) }}><Valor v={v} onAbrir={abrir(det, null, c, v)} /></td>; })}
     </>
   );
   const blocoCats = (o: Record<string, { prev: number; real: number }[]>, sinal: 1 | -1, chave: string) => agrupar(o).map(([grupo, ks]) => {
@@ -129,9 +152,9 @@ function FluxoMensalTab({ ano, contas }: { ano: number; contas: string[] }) {
     return (
       <Fragment key={id}>
         <tr className="grp" style={{ cursor: "pointer" }} onClick={() => setAberto((s) => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n; })}>
-          <td style={{ paddingLeft: 24 }}>{aberto.has(id) ? "▾" : "▸"} {grupo}</td>{celulas((i, c) => sinal * somaCats(o, ks, i, c))}
+          <td style={{ paddingLeft: 24 }}>{aberto.has(id) ? "▾" : "▸"} {grupo}</td>{celulas((i, c) => sinal * somaCats(o, ks, i, c), false, { nome: grupo, tipo: sinal === 1 ? "receber" : "pagar", cats: ks })}
         </tr>
-        {aberto.has(id) && ks.map((k) => <tr key={k} className="det"><td style={{ paddingLeft: 48, color: "var(--ink2)" }}>{k === "_sem" ? "Sem categoria" : idx.cat[k]?.nome}</td>{celulas((i, c) => sinal * o[k][i][c])}</tr>)}
+        {aberto.has(id) && ks.map((k) => <tr key={k} className="det"><td style={{ paddingLeft: 48, color: "var(--ink2)" }}>{k === "_sem" ? "Sem categoria" : idx.cat[k]?.nome}</td>{celulas((i, c) => sinal * o[k][i][c], false, { nome: k === "_sem" ? "Sem categoria" : idx.cat[k]?.nome ?? "Categoria", tipo: sinal === 1 ? "receber" : "pagar", cats: [k] })}</tr>)}
       </Fragment>
     );
   });
@@ -172,19 +195,20 @@ function FluxoMensalTab({ ano, contas }: { ano: number; contas: string[] }) {
           </thead>
           <tbody>
             <tr className="tot"><td>Saldo do Mês Anterior</td>{f.meses.map((_, i) => cols.map((c) => <td key={`${i}${c}`} className="num" style={{ color: cor(f.saldoAnterior[i][c]) }}>{brl(f.saldoAnterior[i][c])}</td>))}{cols.map((c) => <td key={c} />)}</tr>
-            <tr className="tot"><td>Total de Recebimentos</td>{celulas((i, c) => totalLinha(f.rec, i, c), true)}</tr>
+            <tr className="tot"><td>Total de Recebimentos</td>{celulas((i, c) => totalLinha(f.rec, i, c), true, { nome: "Total de Recebimentos", tipo: "receber", cats: null })}</tr>
             {blocoCats(f.rec, 1, "rec")}
-            <tr className="tot"><td>Total de Pagamentos</td>{celulas((i, c) => -totalLinha(f.pag, i, c), true)}</tr>
+            <tr className="tot"><td>Total de Pagamentos</td>{celulas((i, c) => -totalLinha(f.pag, i, c), true, { nome: "Total de Pagamentos", tipo: "pagar", cats: null })}</tr>
             {blocoCats(f.pag, -1, "pag")}
             <tr className="tot"><td>Geração de Caixa do Período</td>{celulas(geracao, true)}</tr>
-            <tr className="tot"><td>Total de Transferências</td>{celulas((i, c) => f.te[i][c] - f.ts[i][c], true)}</tr>
-            <tr className="det"><td style={{ paddingLeft: 24 }}>Transferência de Entrada</td>{celulas((i, c) => f.te[i][c])}</tr>
-            <tr className="det"><td style={{ paddingLeft: 24 }}>Transferência de Saída</td>{celulas((i, c) => -f.ts[i][c])}</tr>
+            <tr className="tot"><td>Total de Transferências</td>{celulas((i, c) => f.te[i][c] - f.ts[i][c], true, { nome: "Transferências", tipo: "transf", cats: null })}</tr>
+            <tr className="det"><td style={{ paddingLeft: 24 }}>Transferência de Entrada</td>{celulas((i, c) => f.te[i][c], false, { nome: "Transferência de Entrada", tipo: "te", cats: null })}</tr>
+            <tr className="det"><td style={{ paddingLeft: 24 }}>Transferência de Saída</td>{celulas((i, c) => -f.ts[i][c], false, { nome: "Transferência de Saída", tipo: "ts", cats: null })}</tr>
             <tr className="fim"><td>Saldo Final de Caixa</td>{f.meses.map((_, i) => cols.map((c) => <td key={`${i}${c}`} className="num" style={{ fontWeight: 700, color: cor(saldoFinal(i, c)) }}>{brl(saldoFinal(i, c))}</td>))}{cols.map((c) => <td key={c} />)}</tr>
           </tbody>
         </table>
       </div>
-      <p style={{ fontSize: 12, color: "var(--ink3)", marginTop: 8 }}>Previsto = todos os lançamentos pelo vencimento. Realizado = baixas pela data do pagamento/recebimento. Clique num grupo para ver as categorias.</p>
+      <p style={{ fontSize: 12, color: "var(--ink3)", marginTop: 8 }}>Previsto = todos os lançamentos pelo vencimento. Realizado = baixas pela data do pagamento/recebimento. Clique num grupo para ver as categorias e num valor para ver os lançamentos.</p>
+      {alvo && <FluxoDetalhe alvo={alvo} onFechar={() => setAlvo(null)} onMudou={() => setRodada((r) => r + 1)} />}
     </div>
   );
 }
