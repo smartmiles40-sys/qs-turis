@@ -34,6 +34,8 @@ import { useQsAuth, coordena } from "@/contexts/QsAuthContext";
 import { notifyError, notifySuccess } from "@/lib/qs/notify";
 import { Aviso, Botao, Campo, Entrada, Etiqueta, Modal } from "@/rel/ui";
 import { faltasParaFinalizar } from "@/venda/vendaFinal";
+import DataDaVenda, { CampoDataVenda } from "./DataDaVenda";
+import { dataVendaSugerida, problemaDataVenda } from "./dataVenda";
 import { parcelasDoNegocio } from "@/clientes/visaoCruzada";
 import type { ParcelaReal } from "@/clientes/visaoCruzadaRegras";
 import { familiasDosNegocios } from "@/venda/familia";
@@ -70,7 +72,7 @@ import { Abas, DeOndeVeio, HistoricoCompleto, Jornada, PassoAPasso, ResumoRapido
 import { dialViaWebphone, isWebphoneConfigured } from "@/lib/webphone";
 import { dialViaSip } from "@/lib/sip";
 import {
-  ETAPAS, ETAPAS_COM_MOTIVO, NOME_ETAPA, brl, carregarNegocio, dataBr, dataHoraBr, emPreVenda, espelharNoBitrix, eventosDoNegocio, listarClosersAtivos, moverNegocio,
+  ETAPAS, ETAPAS_COM_MOTIVO, NOME_ETAPA, brl, carregarNegocio, dataBr, dataHoraBr, emPreVenda, espelharNoBitrix, eventosDoNegocio, listarClosersAtivos, moverNegocio, salvarDataVenda,
   nomeDoLead, notaNoNegocio, salvarNegocio, seloDaVenda, trocarCloser, trocarSdr, listarSdrsEscolhiveis, type Etapa, type EventoNegocio, type Negocio,
 } from "./lib";
 
@@ -189,6 +191,8 @@ export default function NegocioPainel({ id, onVoltar, links }: { id: string; onV
   // 14/12 (Everton): FINALIZAR a venda = contrato assinado + 1º pagamento confirmado, revisado no botão.
   const [fin, setFin] = useState<{ parcelasPagas: number; familia: { assinados: number; total: number } | null } | null>(null);
   const [revisando, setRevisando] = useState(false);
+  // 17/12 (0533): data da venda realizada, obrigatória pra finalizar. null = ainda não mexeu (vale a sugerida).
+  const [diaVenda, setDiaVenda] = useState<string | null>(null);
   useEffect(() => {
     if (!n?.id || !n.consolidada_em) { setFin(null); return; }
     let vivo = true;
@@ -256,6 +260,14 @@ export default function NegocioPainel({ id, onVoltar, links }: { id: string; onV
     await moverNegocio(n.id, et, motivo);
     const r = await espelharNoBitrix(n.id).catch(() => null);
     if (r && !r.ok && r.status === "erro") throw new Error(`Movido no QS, mas o Bitrix recusou: ${r.mensagem}`);
+  };
+  const diaDaVenda = diaVenda ?? dataVendaSugerida(n);
+  /** 0533: a data vai antes da etapa, pra subir pro Bitrix no mesmo envio. */
+  const finalizarVenda = async () => { await salvarDataVenda(n.id, diaDaVenda); await moverEEspelhar("venda_realizada"); };
+  const corrigirDataVenda = async (dia: string) => {
+    await salvarDataVenda(n.id, dia);
+    const r = await espelharNoBitrix(n.id).catch(() => null);
+    if (r && !r.ok && r.status === "erro") throw new Error(`A data foi salva no QS, mas o Bitrix recusou: ${r.mensagem}`);
   };
   /** Trocar a etapa (o seletor do topo) — mesmas regras do antigo bloco "Etapa". */
   function mudarEtapa(et: Etapa) {
@@ -401,8 +413,8 @@ export default function NegocioPainel({ id, onVoltar, links }: { id: string; onV
           <Modal aberto={revisando} titulo="Revisar e finalizar a venda" onFechar={() => setRevisando(false)}
             rodape={<>
               <Botao variante="fantasma" onClick={() => setRevisando(false)}>Voltar</Botao>
-              <Botao variante="primario" disabled={ocupado || faltasFinalizar.length > 0}
-                onClick={() => { setRevisando(false); void rodar(() => moverEEspelhar("venda_realizada"), "Venda finalizada: foi pra Venda realizada."); }}>
+              <Botao variante="primario" disabled={ocupado || faltasFinalizar.length > 0 || !!problemaDataVenda(diaDaVenda)}
+                onClick={() => { setRevisando(false); void rodar(finalizarVenda, "Venda finalizada: foi pra Venda realizada."); }}>
                 Finalizar venda
               </Botao>
             </>}>
@@ -414,8 +426,13 @@ export default function NegocioPainel({ id, onVoltar, links }: { id: string; onV
               <dt style={{ color: "var(--ink3)" }}>Parcelas pagas</dt><dd style={{ color: "var(--ink)" }}>{fin?.parcelasPagas ?? 0} no Financeiro{n.status_pagamento === "pago" ? " · marcado como pago" : ""}</dd>
               <dt style={{ color: "var(--ink3)" }}>Closer</dt><dd style={{ color: "var(--ink)" }}>{n.closer?.name ?? "—"}</dd>
             </dl>
+            <div className="mt-3"><CampoDataVenda valor={diaDaVenda} onValor={setDiaVenda} /></div>
             {faltasFinalizar.length > 0 && <div className="mt-3"><Aviso tom="aviso">{faltasFinalizar.join(" ")}</Aviso></div>}
           </Modal>
+          {consolidada && n.etapa === "venda_realizada" && (
+            <DataDaVenda key={`${n.id}:${n.data_venda_realizada ?? ""}`} negocio={n} ocupado={ocupado} podeEditar={podeTrocar}
+              onSalvar={(dia) => void rodar(() => corrigirDataVenda(dia), "Data da venda salva.")} />
+          )}
           {!encerrado && <PassoAPasso passos={passos} pagamentos={{ contexto: { ref: n.id, setor: "closer", cliente: nome, pessoas: [nome] }, total: totalDoCard, pix: pixCard }}
             cartao={<div className="rounded-xl p-3 space-y-2" style={{ border: "1px solid var(--line)" }}>
               <p className="text-[12px] font-semibold uppercase tracking-wider" style={{ color: "var(--ink3)" }}>Link de cartão · Pagar.me ou Asaas</p>

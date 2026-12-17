@@ -105,6 +105,19 @@ export function camposDaPrevia(previa, deal) {
   return out;
 }
 
+// DATA DA VENDA REALIZADA (17/12, 0533): é por ela que o Financeiro e o Dashboard separam o mês.
+export const CAMPO_DATA_VENDA = 'UF_CRM_1767827179708';
+/** A data que o closer confirmou no cartão (AAAA-MM-DD) ou null. */
+export function dataVendaConfirmada(n) {
+  const d = String(n?.data_venda_realizada ?? '').slice(0, 10);
+  return /^\d{4}-\d{2}-\d{2}$/.test(d) ? d : null;
+}
+/** Sem confirmação: o dia (Brasília) em que a venda foi reservada/lançada. */
+export function dataVendaAutomatica(n) {
+  const t = Date.parse(n?.pre_venda_em || n?.consolidada_em || '');
+  return t > Date.UTC(2020, 0, 1) ? new Date(t - 3 * 3600_000).toISOString().slice(0, 10) : null;
+}
+
 export const NOMES_BITRIX = {
   aguardando_reuniao: [/aguardando\s+reuni/, /reuniao\s+de\s+venda/],
   reagendamento: [/reagend/],
@@ -251,6 +264,10 @@ export function planejarEspelho({ n, deal, lista, listaComercial = null, porPess
     const atualTipo = String(Array.isArray(v) ? v[0] ?? '' : v ?? '');
     if (tipoPre && atualTipo !== tipoPre) fields[CAMPO_TIPO_VENDA] = tipoPre;
     else if (!tipoPre && tipoFicha && !atualTipo) fields[CAMPO_TIPO_VENDA] = tipoFicha;
+    // Data da venda: a confirmada no cartão manda; a automática só preenche o card vazio.
+    const diaAtual = dataDoBitrix(deal?.[CAMPO_DATA_VENDA]);
+    const diaCerto = dataVendaConfirmada(n) || (diaAtual ? null : dataVendaAutomatica(n));
+    if (diaCerto && diaAtual !== diaCerto) fields[CAMPO_DATA_VENDA] = diaCerto;
   } else {
     // 0450: antes da venda o forecast do cartão manda (o closer muda o tipo no QS:
     // entrou querendo aéreo, saiu pacote) — o card do Bitrix acompanha.

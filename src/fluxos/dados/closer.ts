@@ -142,8 +142,8 @@ export const CLOSER: SetorFluxo = {
         },
         {
           id: "clo-venda-realizada", titulo: "Marcar venda realizada", quem: "Closer", tela: "cartão › seletor de etapa",
-          oque: "Depois da emissão, o closer move à mão de Aguardando emissão pra Venda realizada. O Bitrix vai pra WON.",
-          regras: ["Só com a venda consolidada.", "Nada faz essa mudança sozinho."],
+          oque: "Com o contrato assinado e o 1º pagamento confirmado, o closer abre \"Revisar e finalizar venda\", confirma a data da venda realizada e o cartão vai pra Venda realizada.",
+          regras: ["Só com a venda consolidada.", "17/12: a data da venda realizada é obrigatória e não pode ser futura. Já vem com o dia em que a venda foi lançada e dá pra corrigir, inclusive depois de finalizar.", "A data vai pro Bitrix no card do titular e nos da família; é por ela que o Financeiro separa o mês e a comissão conta.", "Nada faz essa mudança sozinho."],
           status: "no-ar",
         },
       ],
