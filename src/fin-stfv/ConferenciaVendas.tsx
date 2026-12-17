@@ -73,7 +73,7 @@ async function carregarTudo(desde: string): Promise<Linha[]> {
     emLotes<LinhaPg>(ids, (l) => supabase.from("qs_venda_pagamentos").select("venda_id,ordem,forma,valor,data,parcelas,obs").in("venda_id", l)).catch(() => [] as LinhaPg[]),
     emLotes<{ id: string; nome: string }>(clientes, (l) => supabase.from("rel_clientes").select("id,nome").in("id", l)).catch(() => []),
     emLotes<LinkFin>(refs, (l) => fin.from("stfv_links_qs").select("id,gateway,valor,parcelas,url,status,pago_em,pago_valor,qs_ref,criado_em,cliente_cpf,vencimento,pagador_tipo,cliente_nome").in("qs_ref", l)),
-    emLotes<PixFin>(refs, (l) => fin.from("stfv_pix_cobrancas").select("id,valor,status,recebido_em,copia_e_cola,qs_ref,criado_em").in("qs_ref", l)),
+    emLotes<PixFin>(refs, (l) => fin.rpc("stfv_conferencia_pix", { p_refs: l })),
     emLotes<Conf>(ids, (l) => fin.from("stfv_conferencia_vendas").select("venda_id,status,motivo,por_email,em").in("venda_id", l)),
     emLotes<{ venda_id: string; coluna_id: string }>(ids, (l) => fin.from("stfv_conferencia_posicao").select("venda_id,coluna_id").in("venda_id", l)).catch(() => []),
   ]);
@@ -168,7 +168,7 @@ function Etq({ cor, children }: { cor: string; children: React.ReactNode }) {
   return <span style={{ fontSize: 11, fontWeight: 600, padding: "2px 6px", borderRadius: 6, color: cor, background: `color-mix(in srgb, ${cor} 12%, transparent)` }}>{children}</span>;
 }
 
-export default function ConferenciaVendas({ onMudou }: { onMudou?: () => void }) {
+export default function ConferenciaVendas({ onMudou, podeEditarColunas = true }: { onMudou?: () => void; podeEditarColunas?: boolean }) {
   const [aviso, avisar] = useAviso();
   const [desde, setDesde] = useState(() => somaDias(hoje(), -30));
   const [lista, setLista] = useState<Linha[] | null>(null);
@@ -291,7 +291,7 @@ export default function ConferenciaVendas({ onMudou }: { onMudou?: () => void })
     <div>
       {aviso}
       <div style={{ display: "flex", flexWrap: "wrap", gap: 8, alignItems: "center", marginBottom: 10 }}>
-        <Botao variante="secundario" onClick={() => setEditando(cols.map((c) => ({ ...c })).sort((a, b) => a.ordem - b.ordem))}>✎ Editar colunas</Botao>
+        {podeEditarColunas && <Botao variante="secundario" onClick={() => setEditando(cols.map((c) => ({ ...c })).sort((a, b) => a.ordem - b.ordem))}>✎ Editar colunas</Botao>}
         <div className="kb-seg" role="group" aria-label="Filtro">
           {FILTROS.map((f) => (
             <button key={f.id} type="button" aria-pressed={filtro === f.id} onClick={() => setFiltro(f.id)}>

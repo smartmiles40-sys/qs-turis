@@ -11,6 +11,7 @@
 import { useEffect, useState } from "react";
 
 const PERMITIDOS = new Set<string>([
+  "1ad916fc0eb70479b03ec8347d1c0b22de0e25237e4c80ff2ebd3bf64fac977b", // contas a receber (papel "receber": só recebimentos, travado no banco)
   "c19debc13b2035a0cd22d59f87db4bb5195e2393048c9cad99f9081302e404d6", // financeiro (Milena)
   "d1a11cd24108c386f7382bba1420302a3749935979ed10d90a89b6ae6fe912aa",
   "dba47911bf99a42d50309ee94ce13f503b4f2e918d4441f36a7b780989c5eda9",
