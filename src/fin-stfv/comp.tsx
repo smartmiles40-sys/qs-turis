@@ -34,6 +34,9 @@ html.dark .stfv-tab { --zebra: rgba(255,255,255,.025); --hover: rgba(255,255,255
 .stfv-grade tbody tr.fim td { background: var(--tot); font-weight: 700; border-top: 2px solid var(--rel); }
 .stfv-grade tbody tr:hover td { background: var(--hover); }
 .stfv-grade td:first-child, .stfv-grade th:first-child { position: sticky; left: 0; z-index: 1; background-color: var(--card); }
+/* valor que abre os lançamentos (fluxo de caixa) */
+.stfv-valor { font: inherit; color: inherit; text-align: right; font-variant-numeric: tabular-nums; cursor: pointer; border-radius: 4px; padding: 0 2px; margin: 0 -2px; }
+.stfv-valor:hover, .stfv-valor:focus-visible { text-decoration: underline; text-underline-offset: 3px; }
 /* etiquetas (categoria, cliente) viram texto discreto, separado por ponto */
 .stfv-tag { display: inline; font-size: 12px; padding: 0; border: 0; background: none; color: var(--ink3); max-width: none; white-space: nowrap; }
 .stfv-tag + .stfv-tag::before { content: "·"; margin: 0 6px; color: var(--ink3); }
