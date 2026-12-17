@@ -44,6 +44,7 @@ import { GRUPO_FLUXOS, abrirItemComoFunciona } from "@/fluxos/entrada";
 // Atendimento, com emojis, editor de foto e modelos da Meta, é o maior).
 const ClientesPage = lazy(() => import("./clientes/ClientesPage"));
 const ClienteFicha = lazy(() => import("./clientes/ClienteFicha"));
+const QuadroCadastrosPage = lazy(() => import("./clientes/QuadroCadastrosPage"));
 const ArrumarCadastrosPage = lazy(() => import("./clientes/ArrumarCadastrosPage"));
 const AtendimentoPage = lazy(() => import("./atendimento/AtendimentoPage"));
 const GruposPage = lazy(() => import("./atendimento/GruposPage"));
@@ -90,13 +91,13 @@ const ehRelExp = (t: string): t is TelaRelExp => t in REL_EXP;
 type Rota =
   | { tela: "inicio" }
   | { tela: "atendimento"; id?: string } | { tela: "grupos"; id?: string } | { tela: "chamados" } | { tela: "solicitacoes"; id?: string } | { tela: "propostas"; id?: string } | { tela: "modelos" } | { tela: "agenda" } | { tela: "prazo" } | { tela: "kpis" } | { tela: "whatsapp" } | { tela: "equipe" }
-  | { tela: "clientes" } | { tela: "ficha"; id: string } | { tela: "duplicados" } | { tela: "cadastros" }
+  | { tela: "clientes" } | { tela: "ficha"; id: string } | { tela: "duplicados" } | { tela: "cadastros" } | { tela: "quadro-cadastros" }
   | { tela: "esteira" } | { tela: "viagens"; tipo?: string } | { tela: "viagem"; id: string } | { tela: "prioridades" }
   | { tela: "campanhas" } | { tela: "disparos" } | { tela: "automacoes" } | { tela: "pesquisas" } | { tela: "recompra" } | { tela: "vendas"; id?: string }
   | { tela: "config" } | { tela: "faxina" } | { tela: "mais" } | { tela: TelaRelExp; id?: string };
 type Tela = Rota["tela"];
 
-const SIMPLES: Tela[] = ["inicio", "chamados", "modelos", "agenda", "prazo", "kpis", "whatsapp", "equipe", "clientes", "duplicados", "cadastros", "esteira", "viagens", "prioridades", "campanhas", "disparos", "automacoes", "pesquisas", "recompra", "config", "faxina", "mais"];
+const SIMPLES: Tela[] = ["inicio", "chamados", "modelos", "agenda", "prazo", "kpis", "whatsapp", "equipe", "clientes", "duplicados", "cadastros", "quadro-cadastros", "esteira", "viagens", "prioridades", "campanhas", "disparos", "automacoes", "pesquisas", "recompra", "config", "faxina", "mais"];
 
 /** As 4 telas que moram dentro de Campanhas: abertas, acendem "Campanhas" no menu. */
 const DENTRO_DE_CAMPANHAS: string[] = ["disparos", "automacoes", "pesquisas", "recompra"];
@@ -268,6 +269,9 @@ export default function RelApp() {
   // V2 (30/10, 0229): menu por papel (CX/CS/Hunter). Sem a 0229, ou desligado, = menu completo.
   const menuPapel = useMenuPorPapel(currentUser?.id ?? "");
   const [rota, setRota] = useState<Rota>(lerRota);
+  // Ficha aberta pelo Quadro de cadastros: "voltar" devolve o quadro com a busca e os filtros.
+  const veioDoQuadro = useRef<string | null>(null);
+  useEffect(() => { if (rota.tela !== "ficha") veioDoQuadro.current = null; }, [rota.tela]);
   const [resumo, setResumo] = useState<ResumoDoMenu | null>(null);
   const [cont, setCont] = useState<Contadores | null>(null);
   const eu = currentUser?.id ?? "";
@@ -453,10 +457,12 @@ export default function RelApp() {
             </div>
           )}
           {rota.tela === "clientes" && <ClientesPage onAbrir={abrirCliente} />}
+          {rota.tela === "quadro-cadastros" && <QuadroCadastrosPage onAbrir={(id) => { veioDoQuadro.current = id; abrirCliente(id); }} />}
           {rota.tela === "duplicados" && <ArrumarCadastrosPage abaInicial="duplicados" nDuplicados={cont?.duplicados} onAbrir={abrirCliente} onAbrirViagem={abrirViagem} onAbrirConversa={abrirConversa} onMudou={atualizar} />}
           {rota.tela === "cadastros" && <ArrumarCadastrosPage nDuplicados={cont?.duplicados} onAbrir={abrirCliente} onAbrirViagem={abrirViagem} onAbrirConversa={abrirConversa} onMudou={atualizar} />}
           {rota.tela === "ficha" && (
-            <ClienteFicha key={rota.id} id={rota.id} onAbrir={abrirCliente} onVoltar={() => ir({ tela: "clientes" })}
+            <ClienteFicha key={rota.id} id={rota.id} onAbrir={abrirCliente}
+              onVoltar={() => (veioDoQuadro.current === rota.id ? history.back() : ir({ tela: "clientes" }))}
               onAbrirConversa={abrirConversa} onAbrirViagem={abrirViagem}
               onAbrirExpedicao={(exp, tipo, pax) => ir({ tela: tipo === "pacote" ? "exp-pacotes" : "exp-expedicoes", id: pax ? `${exp}/passageiros/pax/${pax}` : exp })} />
           )}

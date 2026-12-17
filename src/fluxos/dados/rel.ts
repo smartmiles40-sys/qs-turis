@@ -86,6 +86,18 @@ export const REL: SetorFluxo = {
           regras: ["\"Depois →\" e \"Falei com o cliente, aguardando\" (volta na data).", "Fila do time todo, sem distribuição por pessoa."],
           status: "nao-testado", obs: "\"Só as minhas\" fica vazio enquanto as viagens não têm dono.", arquivos: ["src/rel/lib/rotina.ts"],
         },
+        {
+          id: "rel-quadro-cadastros", titulo: "Quadro de cadastros", quem: "Relacionamento", tela: "Cadastros (menu, em Carteira)",
+          oque: "Todos que já compraram, em duas colunas: Dados incompletos e Dados completos. Cada cartão mostra o que falta e abre a ficha pra preencher.",
+          regras: [
+            "Ninguém arrasta: preencheu o último dado, o cartão passa sozinho pra completos; apagou, volta.",
+            "Todos: nome completo, CPF e nascimento. Quem comprou: também telefone, e-mail e endereço.",
+            "Passaporte e validade só em viagem internacional; validade que acaba antes da volta conta como falta.",
+            "Acompanhante tem cartão próprio e não precisa de telefone, e-mail nem endereço.",
+            "Abre em \"Viagem pela frente\", quem embarca antes no topo; \"Todos que compraram\" traz os antigos.",
+          ],
+          status: "nao-testado", obs: "Precisa da 0536 no banco.", arquivos: ["src/rel/clientes/QuadroCadastrosPage.tsx", "supabase/migrations/0536_quadro_de_cadastros.sql"],
+        },
       ],
     },
     {
