@@ -12,10 +12,11 @@
 import { useCallback, useEffect, useState } from "react";
 import {
   CAMPOS_CADASTRO, buscarClientes, carregarFila, cruzarBase, desfazerCruzamento, formatarCpf, formatarData,
-  formatarTelefone, juntarClientes, naoEhDuplicado, vincularCadastro,
+  formatarTelefone, naoEhDuplicado, vincularCadastro,
   type Cliente, type ClienteMini, type DuplicadoSugerido, type FilaCadastros, type ResultadoCruzamento, type TipoVinculo,
 } from "../lib/clientes";
 import { Aviso, Botao, Entrada, Etiqueta, Modal, Vazio } from "../ui";
+import JuntarDupla from "./JuntarDupla";
 import { usePode } from "../equipe/usePode";
 import FilaDivergencias from "@/clientes/FilaDivergencias";
 import { contarDivergencias } from "@/clientes/idasDetalhe";
@@ -90,7 +91,7 @@ export default function ArrumarCadastrosPage({ onAbrir, onAbrirViagem, onAbrirCo
   const [ok, setOk] = useState<string | null>(null);
   const [ocupado, setOcupado] = useState(false);
   const [previa, setPrevia] = useState<ResultadoCruzamento | null>(null);
-  const [juntando, setJuntando] = useState<{ par: DuplicadoSugerido; manter: string } | null>(null);
+  const [juntando, setJuntando] = useState<DuplicadoSugerido | null>(null);
   const [verTodos, setVerTodos] = useState(false);
   // 0172 (cadastro único): ficha × expedições. null = ainda não ativado.
   const [nDivergencias, setNDivergencias] = useState<number | null>(null);
@@ -179,7 +180,7 @@ export default function ArrumarCadastrosPage({ onAbrir, onAbrirViagem, onAbrirCo
                 <span style={{ color: "var(--ink3)" }}>×</span>
                 <button className="text-[13.5px] font-semibold underline-offset-2 hover:underline" style={{ color: "var(--ink)" }} onClick={() => onAbrir(p.b_id)}>{p.b_nome}</button>
                 <span className="flex-1" />
-                {podeJuntar && <Botao variante="primario" disabled={ocupado} onClick={() => setJuntando({ par: p, manter: p.a_id })}>Juntar…</Botao>}
+                {podeJuntar && <Botao variante="primario" disabled={ocupado} onClick={() => setJuntando(p)}>Juntar…</Botao>}
                 <Botao disabled={ocupado} onClick={() => void rodar(() => naoEhDuplicado(p.a_id, p.b_id))}>Não é a mesma pessoa</Botao>
               </li>
             ))}
@@ -316,29 +317,10 @@ export default function ArrumarCadastrosPage({ onAbrir, onAbrirViagem, onAbrirCo
         )}
       </Modal>
 
-      <Modal aberto={!!juntando} titulo="Juntar fichas" onFechar={() => setJuntando(null)} rodape={
-        <>
-          <Botao variante="fantasma" onClick={() => setJuntando(null)}>Cancelar</Botao>
-          <Botao variante="primario" disabled={ocupado} onClick={() => {
-            if (!juntando) return;
-            const { par, manter } = juntando;
-            const remover = manter === par.a_id ? par.b_id : par.a_id;
-            void rodar(async () => { await juntarClientes(manter, remover); setJuntando(null); }, "Fichas juntadas.");
-          }}>{ocupado ? "Juntando…" : "Juntar"}</Botao>
-        </>
-      }>
-        {juntando && (
-          <div className="space-y-3">
-            <p className="text-[13px]" style={{ color: "var(--ink2)" }}>Qual ficha <b>fica</b>? A outra completa o que faltar — nada é sobrescrito.</p>
-            {[{ id: juntando.par.a_id, nome: juntando.par.a_nome }, { id: juntando.par.b_id, nome: juntando.par.b_nome }].map((x) => (
-              <label key={x.id} className="flex items-center gap-3 p-3 rounded-xl cursor-pointer" style={{ border: `2px solid ${juntando.manter === x.id ? "var(--rel)" : "var(--line)"}`, background: juntando.manter === x.id ? "var(--rel-soft)" : "transparent" }}>
-                <input type="radio" checked={juntando.manter === x.id} onChange={() => setJuntando({ ...juntando, manter: x.id })} />
-                <span className="text-sm font-semibold" style={{ color: "var(--ink)" }}>{x.nome}</span>
-              </label>
-            ))}
-          </div>
-        )}
-      </Modal>
+      {juntando && (
+        <JuntarDupla a={{ id: juntando.a_id, nome: juntando.a_nome }} b={{ id: juntando.b_id, nome: juntando.b_nome }} onFechar={() => setJuntando(null)}
+          onJuntou={() => { setJuntando(null); void rodar(async () => undefined, "Fichas juntadas."); }} />
+      )}
     </div>
   );
 }

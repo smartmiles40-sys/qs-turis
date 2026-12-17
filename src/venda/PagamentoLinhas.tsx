@@ -20,7 +20,8 @@ import GerarPixVenda, { type ContextoPix } from "./GerarPixVenda";
 import AnexarComprovante, { type ComprovantesDoRef } from "./GerarComprovanteVenda";
 import { excluirLinkQs, gerarLinkQs, textoVencimento, type LinkQs } from "./GerarLinkVenda";
 import { marcaDoLink } from "./juntarLinks";
-import { cpfValido, salvarPessoa, soDigitos } from "@/clientes/cadastro/api";
+import { DocumentoDeOutraFicha, cpfValido, salvarPessoa, soDigitos } from "@/clientes/cadastro/api";
+import JuntarFichas from "@/clientes/cadastro/JuntarFichas";
 import EscolhaPagador, { PAGADOR_PF, pagadorDosLinks, problemaPj, type Pagador } from "./Pagador";
 
 /** 15/12: links de cartão do Card/venda — o que já foi gerado aparece na linha; sem link, gera ali mesmo. */
@@ -36,6 +37,7 @@ function LinkDaLinha({ linha, links, pagador, onMarcar }: { linha: LinhaPagament
   const [erro, setErro] = useState<string | null>(null);
   const [copiado, setCopiado] = useState(false);
   const [cpfNovo, setCpfNovo] = useState("");
+  const [repetida, setRepetida] = useState(false);
   const recorrente = linha.forma === "credito_recorrente";
   const total = lerValor(linha.valor) ?? 0;
   const n = Math.max(1, Math.floor(Number(linha.parcelas) || 1));
@@ -98,7 +100,7 @@ function LinkDaLinha({ linha, links, pagador, onMarcar }: { linha: LinhaPagament
     if (!cpfValido(c)) { setErro("CPF inválido. Confira os 11 números."); return; }
     setGerando(true); setErro(null);
     try { await salvarPessoa(links.clienteId!, { cpf: c }); links.onCpf?.(c); setCpfNovo(""); }
-    catch (e) { setErro((e as Error).message || "Não gravou o CPF."); }
+    catch (e) { if (e instanceof DocumentoDeOutraFicha) setRepetida(true); setErro((e as Error).message || "Não gravou o CPF."); }
     finally { setGerando(false); }
   }
   if (semCpf && links.clienteId && links.onCpf) {
@@ -109,6 +111,8 @@ function LinkDaLinha({ linha, links, pagador, onMarcar }: { linha: LinhaPagament
           value={cpfNovo} onChange={(e) => setCpfNovo(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") void gravarCpf(); }} />
         <Botao variante="primario" disabled={gerando || !cpfNovo.trim()} onClick={() => void gravarCpf()}>{gerando ? "Gravando…" : "Gravar CPF na ficha"}</Botao>
         {erro && <p className="w-full text-[12px]" style={{ color: "var(--err-ink)" }}>{erro}</p>}
+        {repetida && <JuntarFichas clienteId={links.clienteId} documento={{ cpf: soDigitos(cpfNovo) }} onFechar={() => setRepetida(false)}
+          onJuntou={() => { setRepetida(false); void gravarCpf(); }} />}
       </div>
     );
   }

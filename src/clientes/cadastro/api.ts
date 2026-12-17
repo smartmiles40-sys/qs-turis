@@ -93,10 +93,25 @@ export class CadastroInativo extends Error {
   constructor() { super("O cadastro único (0213) ainda não foi ativado no banco."); this.name = "CadastroInativo"; }
 }
 
+/** O CPF ou o passaporte digitado já está em OUTRA ficha (0537): a tela oferece juntar. */
+export class DocumentoDeOutraFicha extends Error {
+  constructor(msg: string) { super(msg); this.name = "DocumentoDeOutraFicha"; }
+}
+export interface DocumentoRepetido { cpf?: string | null; passaporte?: string | null }
+export interface ResumoFicha { id: string; nome: string; telefone_fim: string | null; nascimento: string | null; tem_cpf: boolean; criado_em: string; viagens: number }
+export interface FichaRepetidaInfo {
+  chave: "CPF" | "passaporte"; esta: ResumoFicha; outra: ResumoFicha;
+  /** As duas têm CPF e são diferentes: não junta. */
+  cpf_diferente: boolean;
+  /** Primeiro nome ou nascimento diferente: a pessoa confirma antes. */
+  conferir: boolean;
+}
+
 type ErroBanco = { message?: string; code?: string } | null;
 function erro(e: ErroBanco): Error {
   const msg = e?.message ?? "";
   if (e?.code === "PGRST202" || e?.code === "42883" || /could not find the function/i.test(msg)) return new CadastroInativo();
+  if (e?.code === "23505" && /cpf|passaporte/i.test(msg)) return new DocumentoDeOutraFicha(msg.replace(/ — pode ser a mesma pessoa.*$/, "."));
   if (e?.code === "42501") return new Error(msg || "Sem permissão pra mexer neste cadastro.");
   if (e?.code === "22007" || e?.code === "22008") return new Error("Data inválida — confira o dia, mês e ano.");
   return new Error(msg || "Não consegui salvar. Tente de novo.");
@@ -116,6 +131,26 @@ export async function salvarPessoa(id: string, campos: CamposPessoa): Promise<Pe
   if (error) throw erro(error);
   return data as Pessoa;
 }
+
+/** De quem é este CPF/passaporte? null = de ninguém além desta ficha. */
+export async function fichaRepetida(clienteId: string, d: DocumentoRepetido): Promise<FichaRepetidaInfo | null> {
+  const { data, error } = await supabase.rpc("cad_ficha_repetida", { p_ficha: clienteId, p_cpf: d.cpf || null, p_passaporte: d.passaporte || null });
+  if (error) throw erroDeJuntar(error);
+  return (data as FichaRepetidaInfo | null) ?? null;
+}
+
+/** Junta `outra` em `clienteId` (que fica). Sem documento, o banco exige a permissão de juntar fichas. */
+export async function juntarPeloDocumento(clienteId: string, outra: string, d: DocumentoRepetido & { semDocumento?: boolean }, conferido: boolean): Promise<void> {
+  const { error } = await supabase.rpc("cad_juntar", {
+    p_ficha: clienteId, p_outra: outra, p_cpf: d.cpf || null, p_passaporte: d.passaporte || null,
+    p_sem_documento: d.semDocumento ?? false, p_conferido: conferido,
+  });
+  if (error) throw erroDeJuntar(error);
+}
+const erroDeJuntar = (e: ErroBanco) => {
+  const x = erro(e);
+  return x instanceof CadastroInativo ? new Error("Juntar pelo CPF ainda não foi ligado no banco (0537). Peça pro Relacionamento juntar as fichas.") : x;
+};
 
 export async function buscarOuCriarPessoa(
   dados: { cpf?: string | null; telefone?: string | null; email?: string | null; nome?: string | null },

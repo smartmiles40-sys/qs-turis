@@ -14,6 +14,7 @@ import {
   type Cliente, type ClienteInput, type Parecido, type Parentesco,
 } from "../lib/clientes";
 import { Aviso, Botao, Campo, Entrada, Modal } from "../ui";
+import JuntarFichas from "@/clientes/cadastro/JuntarFichas";
 
 interface Props {
   aberto: boolean;
@@ -59,12 +60,17 @@ export default function ClienteForm({ aberto, cliente, titular, inicial, onFecha
   const [buscaTitular, setBuscaTitular] = useState("");
   const [opcoesTitular, setOpcoesTitular] = useState<Cliente[]>([]);
   const [verMais, setVerMais] = useState(false);
+  const [juntando, setJuntando] = useState(false);
+  const [juntou, setJuntou] = useState(0);
+  const [travado, setTravado] = useState(false);
 
   // Reabre limpo (ou com a ficha certa) a cada abertura.
   useEffect(() => {
     if (!aberto) return;
     setF(formDe(cliente, titular, inicial));
     setErro(null);
+    setTravado(false);
+    setJuntando(false);
     setParecidos([]);
     setBuscaTitular("");
     setVerMais(!!(cliente?.bitrix_contato_id || cliente?.observacoes));
@@ -95,7 +101,7 @@ export default function ClienteForm({ aberto, cliente, titular, inicial, onFecha
     }, 400);
     return () => clearTimeout(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [chave, aberto]);
+  }, [chave, aberto, juntou]);
 
   // ── Busca do titular da família ──
   useEffect(() => {
@@ -115,6 +121,27 @@ export default function ClienteForm({ aberto, cliente, titular, inicial, onFecha
   const cpfErro = f.cpf && soDigitos(f.cpf).length === 11 && !cpfValido(f.cpf) ? "CPF inválido — confira os números." : null;
 
   const ehTitularDeAlguem = useMemo(() => !!cliente && !cliente.titular_id, [cliente]);
+
+  /** Juntou: o que veio da outra ficha preenche os campos vazios (salvar com eles vazios apagaria). */
+  async function aposJuntar(id: string) {
+    try {
+      const nova = await carregarCliente(id);
+      if (!nova) throw new Error("Ficha não encontrada.");
+      const x = formDe(nova, null);
+      setF((p) => ({
+        ...p,
+        nome: p.nome === (cliente?.nome ?? "") ? x.nome : p.nome, observacoes: p.observacoes === (cliente?.observacoes ?? "") ? x.observacoes : p.observacoes,
+        cpf: p.cpf || x.cpf, nascimento: p.nascimento || x.nascimento, telefone: p.telefone || x.telefone, email: p.email || x.email,
+        passaporte: p.passaporte || x.passaporte, passaporte_validade: p.passaporte_validade || x.passaporte_validade,
+        bitrix_contato_id: p.bitrix_contato_id || x.bitrix_contato_id, parentesco: p.parentesco || x.parentesco, consentiu: p.consentiu || x.consentiu,
+      }));
+      if (nova.titular_id) {
+        const t = await carregarCliente(nova.titular_id);
+        if (t) setF((p) => (p.titular ? p : { ...p, titular: { id: t.id, nome: t.nome } }));
+      }
+      setJuntou((n) => n + 1);
+    } catch { setErro("As fichas foram juntadas. Feche e abra a ficha de novo antes de salvar."); setTravado(true); }
+  }
 
   async function salvar() {
     const input: ClienteInput = {
@@ -156,7 +183,7 @@ export default function ClienteForm({ aberto, cliente, titular, inicial, onFecha
       rodape={
         <>
           <Botao variante="fantasma" onClick={onFechar}>Cancelar</Botao>
-          <Botao variante="primario" onClick={salvar} disabled={salvando || !!bloqueio}>
+          <Botao variante="primario" onClick={salvar} disabled={salvando || !!bloqueio || travado}>
             {salvando ? "Salvando..." : cliente ? "Salvar alterações" : "Criar ficha"}
           </Botao>
         </>
@@ -165,9 +192,15 @@ export default function ClienteForm({ aberto, cliente, titular, inicial, onFecha
       <div className="space-y-4">
         {bloqueio && (
           <Aviso tom="erro">
-            <b>{bloqueio.nome}</b> já tem ficha com {bloqueio.motivo.replace("mesmo ", "este ")}. É a mesma pessoa —{" "}
+            <b>{bloqueio.nome}</b> já tem ficha com {bloqueio.motivo.replace("mesmo ", "este ")}.{" "}
+            {cliente && <><button type="button" className="underline font-semibold" onClick={() => setJuntando(true)}>É a mesma pessoa: ver e juntar</button> ou{" "}</>}
             <button className="underline font-semibold" onClick={() => onAbrirFicha(bloqueio.id)}>abrir a ficha dela</button>.
           </Aviso>
+        )}
+
+        {juntando && cliente && bloqueio && (
+          <JuntarFichas clienteId={cliente.id} documento={bloqueio.motivo === "mesmo CPF" ? { cpf: soDigitos(f.cpf) } : { passaporte: f.passaporte }}
+            onFechar={() => setJuntando(false)} onJuntou={() => { setJuntando(false); setParecidos([]); void aposJuntar(cliente.id); }} />
         )}
 
         <Campo rotulo="Nome completo *">

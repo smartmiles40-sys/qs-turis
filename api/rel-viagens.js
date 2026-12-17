@@ -17,7 +17,8 @@
 //     por isso o cancelamento olha a etapa, nunca o grupo.
 //   • ID pai preenchido (≠ "0", ≠ o próprio ID): o negócio é de ACOMPANHANTE
 //     (casal, família) — a pessoa entra como passageira na viagem do pai.
-//   • O cliente é achado pela ficha única: CPF → contato do Bitrix → telefone.
+//   • O cliente é achado pela ficha única: CPF → passaporte → contato do
+//     Bitrix → telefone (com CPF, o telefone só vale se a pessoa bater — 0537).
 //     Nunca apaga o que já está na ficha; só completa o que falta.
 //   • Na viagem que já existe, campo que vier vazio do Bitrix NÃO apaga o que o
 //     time editou à mão.
@@ -44,6 +45,7 @@ import { bx, bitrixConfigurado } from './_bitrixLead.js';
 import { getSupabaseUserId } from './_wa.js';
 import { baixarArquivos, enfileirarArquivos } from './_relBitrixArquivos.js';
 import { comSentry } from './_sentry.js';
+import { cpfBate, podeSerAPessoa } from './_fichaPorCpf.js';
 
 const ORCAMENTO_MS = 50_000;
 const ETAPAS_VENDA = new Set(['WON', 'UC_70BW8E']);
@@ -308,14 +310,22 @@ async function procurar(filtro) {
   return r?.[0] || null;
 }
 
-/** Acha (CPF → contato Bitrix → telefone) ou cria a ficha. Devolve o id ou null. */
+/** Acha (CPF → passaporte → contato Bitrix → telefone) ou cria a ficha. Devolve o id ou null. */
 async function garantirCliente(p) {
   if (!p.nome && !p.telefone && !p.cpf) return null;
   let atual = null;
   if (p.cpf) atual = await procurar(`cpf=eq.${p.cpf}`);
+  if (!atual && p.passaporte) {
+    const f = await procurar(`passaporte=eq.${p.passaporte}`);
+    if (cpfBate(f, p)) atual = f;
+  }
   if (!atual && p.bitrix_contato_id) atual = await procurar(`bitrix_contato_id=eq.${encodeURIComponent(p.bitrix_contato_id)}`);
   // Com e sem o 9º dígito: (85) 9667-9277 e (85) 99667-9277 são a mesma pessoa.
-  if (!atual && p.telefone) atual = await procurar(`telefone=in.(${variantesBr(p.telefone).join(',')})`);
+  // Marido e esposa dividem celular: com CPF, só serve a ficha que pode ser desta pessoa.
+  if (!atual && p.telefone) {
+    const l = await rest(`rel_clientes?select=*&telefone=in.(${variantesBr(p.telefone).join(',')})&${VIVOS}&order=criado_em&limit=20`);
+    atual = (l || []).find((f) => podeSerAPessoa(f, p)) || null;
+  }
 
   if (atual) {
     // Só completa o que falta. Os campos únicos (CPF, passaporte, Bitrix) podem
@@ -357,8 +367,11 @@ async function garantirCliente(p) {
     if (e?.status !== 409) throw e;
     // Alguém com o mesmo CPF/passaporte/contato já existe (talvez criado agora):
     // usa ele.
+    const doPassaporte = p.passaporte ? await procurar(`passaporte=eq.${p.passaporte}`) : null;
+    // O passaporte é de alguém com outro CPF: são duas pessoas. Cria sem o passaporte.
+    if (doPassaporte && !cpfBate(doPassaporte, p)) return garantirCliente({ ...p, passaporte: null });
     const outro = (p.cpf && await procurar(`cpf=eq.${p.cpf}`))
-      || (p.passaporte && await procurar(`passaporte=eq.${p.passaporte}`))
+      || doPassaporte
       || (p.bitrix_contato_id && await procurar(`bitrix_contato_id=eq.${encodeURIComponent(p.bitrix_contato_id)}`));
     return outro?.id || null;
   }
