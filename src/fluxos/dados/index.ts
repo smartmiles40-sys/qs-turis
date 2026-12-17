@@ -25,6 +25,7 @@ export const VISAO_GERAL: { setor: string; titulo: string; texto: string }[] = [
 ];
 
 export const MUDANCAS: Mudanca[] = [
+  { data: "17/12/2026", setor: "comercial", texto: "Indicação de clientes: na conversa, \"+ Indicou alguém\" cadastra a pessoa indicada, que entra como lead quente no rodízio dos SDRs, e \"Foi indicado por…\" guarda quem indicou o lead. O selo roxo \"Indicação de Fulano\" aparece na fila, na lista, na ficha e no título do card do Bitrix. O cadastro do cliente mostra quem ele já indicou e em que pé está (0535)." },
   { data: "17/12/2026", setor: "closer", texto: "Lançar venda usa a ficha do cliente que já está na venda. Antes procurava pelo telefone e e-mail do lead: um e-mail mal escrito no lead travava o lançamento, e às vezes nascia ficha repetida (0534)." },
   { data: "17/12/2026", setor: "relacionamento", texto: "O código da venda aparece no Card do Pipeline do Relacionamento, dentro dele e nas vendas da ficha do cliente (e dá pra buscar pelo código no Pipeline). Viagens ganhou a aba Aéreo: venda só de aéreo não entra no Painel, que é só de pacote, e ficava sem lugar pra ser achada." },
   { data: "17/12/2026", setor: "operacoes", texto: "Rooming (Expedição › Logística): os quartos agora vêm agrupados por tipo — Single, depois Duplo, Twin, Triplo e Compartilhado — e, dentro de cada tipo, pela ordem do número. Quando a expedição tem divisão G1/G2, separa primeiro por grupo. Vale no quadro, no Excel e na conferência; os números dos quartos não mudam." },

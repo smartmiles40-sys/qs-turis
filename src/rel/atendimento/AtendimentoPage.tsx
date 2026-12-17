@@ -64,6 +64,7 @@ import BlocoDeNotas from "./BlocoDeNotas";
 import EditorFoto from "./EditorFoto";
 import DadosContato from "./DadosContato";
 import PainelAtendimento, { ConcluirModal } from "./PainelAtendimento";
+import IndicacoesDoCliente from "@/indicacao/IndicacoesDoCliente";
 import VendaDaConversa from "./VendaDaConversa";
 import MenuContexto, { ICO, posicaoDoEvento, type ItemMenu, type PosicaoMenu } from "./MenuContexto";
 import { AtalhosModal, atalhoDoEvento, envolver, marcaDoEvento, type AcaoAtalho } from "./atalhos";
@@ -1198,6 +1199,14 @@ function Painel({ setor, extraCabecalho, id, meuId, meuNome, carregarTodas, onVo
             extra={
               <>
               {ehRel && <VendaDaConversa clienteId={c.cliente_id ?? null} nome={c.cliente_nome || nome} onLigarFicha={() => onLigarFicha(c)} />}
+              {ehRel && (
+                <section className="px-4 py-3" style={{ borderBottom: "8px solid var(--wa-head)", color: "var(--wa-txt)" }}>
+                  <h3 className="text-[12px] font-semibold uppercase tracking-wide mb-2" style={{ color: "var(--wa-meta)" }}>Indicações deste cliente</h3>
+                  {c.cliente_id
+                    ? <IndicacoesDoCliente clienteId={c.cliente_id} nome={c.cliente_nome || nome} />
+                    : <p className="text-[13px]" style={{ color: "var(--wa-meta)" }}>Ligue esta conversa à ficha do cliente para cadastrar indicação. <button onClick={() => onLigarFicha(c)} className="underline">Ligar a uma ficha</button></p>}
+                </section>
+              )}
               <section className="px-4 py-3 space-y-2" style={{ borderBottom: "8px solid var(--wa-head)" }}>
                 <PedidosSobre alvo={{ conversaId: c.id, clienteId: c.cliente_id ?? null }} recarregar={sinalPedidos}
                   links={{ onAbrirCliente: setor === "financeiro" ? undefined : onAbrirCliente, onAbrirViagem }} />

@@ -48,6 +48,13 @@ export const COMERCIAL: SetorFluxo = {
           arquivos: ["api/lead-inbound.js"],
         },
         {
+          id: "sdr-entrada-indicacao", titulo: "Cliente indicou alguém", quem: "SDR", tela: "botões no topo da conversa; painel da conversa do Rel e ficha do cliente",
+          oque: "\"+ Indicou alguém\": nome e WhatsApp da pessoa viram um lead QUENTE, com o selo \"Indicação de Fulano\" na fila, na lista, na ficha e no título do card do Bitrix. \"Foi indicado por…\": o lead conta quem o indicou e ganha o mesmo selo.",
+          regras: ["Passa pela mesma distribuição de qualquer lead (carteira, depois rodízio).", "Telefone que já tem lead aberto não duplica: marca como quente e guarda quem indicou.", "Quem já está com o especialista não vira lead novo: só registra.", "Quem indicou primeiro não é trocado por um novo cadastro."],
+          proximos: [{ id: "sdr-distribuicao" }],
+          status: "nao-testado", obs: "Precisa da 0535 no banco.", arquivos: ["api/indicacao.js", "src/indicacao/IndicacaoModal.tsx", "supabase/migrations/0535_indicacao_de_clientes.sql"],
+        },
+        {
           id: "sdr-porteiro", titulo: "Porteiro do 1935", quem: "Sistema", tela: "automático",
           oque: "Negócio aberto pela linha 1935 pra quem já tem negócio aberto ou ganho vai pra Perdido no Bitrix como \"Duplicado\" e o original recebe aviso.",
           regras: ["Ignora funis 33 (lives) e 21 (marketing).", "Bitrix falhou: deixa passar."],

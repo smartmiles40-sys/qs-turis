@@ -99,6 +99,8 @@ export interface Lead {
   /** Temperatura dada pelo SDR (quente/morno/frio) — migration 0311. */
   temperatura_sdr?: string | null;
   temperatura_sdr_em?: string | null;
+  /** Quem indicou este lead (0493/0535). */
+  indicado_por_nome?: string | null;
   bitrix_id: string | null;         // vínculo com o negócio no Bitrix (APLICAR-PENDENTES.sql)
   closed_at?: string | null;        // data REAL do ganho/perda (migration 0012; trigger na transição de status)
   created_at: string;

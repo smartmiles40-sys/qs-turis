@@ -64,6 +64,7 @@ import VendaDoCliente from "@/closer/VendaDoCliente";
 import CotandoAereo from "@/components/sdr/aereo/CotandoAereo";
 import CadastroDoLead from "@/clientes/cadastro/CadastroDoLead";
 import LigacoesDoLead from "@/components/sdr/leads/LigacoesDoLead";
+import SeloIndicacao from "@/indicacao/SeloIndicacao";
 import SeloCardBitrix from "@/components/sdr/leads/SeloCardBitrix";
 import { normalizarInstagram, urlDoInstagram } from "@/lib/instagram";
 import type { LeadComCardBitrix } from "@/components/sdr/leads/cardBitrix";
@@ -1739,6 +1740,7 @@ export default function LeadDetailPage({ leadId, onBack, papel: papelDaProp }: L
           <div style={{ display: "flex", flexDirection: "column", gap: 6, minWidth: 0 }}>
             <div className="fl-cab__nome">
               <h1>{nomeDoLead}</h1>
+              <SeloIndicacao por={lead.indicado_por_nome} />
               {/* Temperatura EDITÁVEL (Sprint 4): o SDR classifica Quente/Morno/Frio aqui mesmo. */}
               <MenuDaFicha alinhar="esquerda" rotuloAcessivel="Temperatura do lead — clique para classificar"
                 classeBotao={`fl-selo ${temperatura ? `fl-selo--${TOM_DA_TEMPERATURA[temperatura.level]}` : "fl-selo--tracejado"}`}

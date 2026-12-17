@@ -100,9 +100,9 @@ export const REL: SetorFluxo = {
         {
           id: "rel-retorno", titulo: "Retorno: boas-vindas e pesquisa", quem: "Relacionamento", tela: "Minha rotina (etapa Retorno)",
           oque: "Boas-vindas de volta, envio da pesquisa e registro de recompra ou indicação.",
-          regras: ["Janela: da volta até volta + 3 dias.", "Expedição: boas-vindas no grupo.", "Indicação é só item de checklist (sem tela)."],
+          regras: ["Janela: da volta até volta + 3 dias.", "Expedição: boas-vindas no grupo.", "Indicação: botão \"Cadastrar indicação\" no painel da conversa e na ficha do cliente (aba Compras). Vira lead quente do SDR."],
           proximos: [{ id: "rel-pesquisa" }, { id: "rel-recompra" }],
-          status: "parcial", obs: "Manual; não existe ferramenta de indicações.",
+          status: "parcial", obs: "Manual. Indicação tem botão próprio desde 17/12.",
         },
         {
           id: "rel-pesquisa", titulo: "Pesquisa de satisfação", quem: "Cliente", tela: "página /pesquisa/<código>; Campanhas › Pesquisas",

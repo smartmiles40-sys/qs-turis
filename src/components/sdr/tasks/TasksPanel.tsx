@@ -30,6 +30,7 @@ import { useChatAppDock } from "@/contexts/ChatAppDockContext";
 import { useWhatsAppApp } from "@/lib/qs/waApp";
 import { caronaDasOportunidades } from "@/lib/qs/oportunidadeFutura";
 import { getLeadScore, normalizeTemperature, type LeadTemperature } from "@/lib/leadScore";
+import SeloIndicacao from "@/indicacao/SeloIndicacao";
 import TemperaturaSdrPicker from "@/components/sdr/agenda/TemperaturaSdrPicker";
 import { formatPhoneDisplay, fillTemplate, normalizePhoneBR } from "@/lib/whatsapp";
 import { urlDoInstagram } from "@/lib/instagram";
@@ -3018,6 +3019,7 @@ export default function TasksPanel({ onOpenLead, ownerFilter: ownerFilterProp, o
             ) : (
               <span className="qsx-lname truncate min-w-0 max-w-full">Lead desconhecido</span>
             )}
+            <SeloIndicacao por={lead?.indicado_por_nome} />
             {temp && <span className="qsx-chip" style={{ background: temp.bg, color: temp.color }} title={`Temperatura vinda do Bitrix`}>{temp.label}</span>}
             <span className={`qsx-chip prio-${prio}`}><span className={`qsx-dot dot-${prio}`} />{PRIORITY_LABELS[prio]}</span>
             {slaAlert && (
@@ -3295,6 +3297,7 @@ export default function TasksPanel({ onOpenLead, ownerFilter: ownerFilterProp, o
                 ? (task.tags?.includes("ligacao-agendada") ? "Ligação marcada pelo cliente" : "Atividade extra")
                 : isActiveCard ? "Atendendo agora" : "Próxima atividade"}
             </span>
+            <SeloIndicacao por={lead?.indicado_por_nome} />
             {temp && <span className="qsx-chip" style={{ background: temp.bg, color: temp.color }} title="Temperatura vinda do Bitrix">{temp.label}</span>}
             {othersOnLead.has(task.lead_id) && (
               <span className="qsx-chip" style={{ background: "var(--danger-bg)", color: "var(--danger)", borderColor: "transparent", animation: "pulseRed 1.6s ease-in-out infinite" }} title="Outro usuário está com este lead aberto agora">

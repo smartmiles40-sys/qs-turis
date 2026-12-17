@@ -29,6 +29,7 @@ import { useQsAuth } from "@/contexts/QsAuthContext";
 import { useCelular } from "@/lib/useCelular";
 import { useWhatsAppApp } from "@/lib/qs/waApp";
 import { WaAudio, WaAvatar } from "./WaBits";
+import FaixaIndicacao from "@/indicacao/FaixaIndicacao";
 import IaNaConversa, { useIaNaConversa } from "./IaNaConversa";
 import { WaTexto, tamanhoEmojiSolto, waPlain } from "./waFormat";
 import { webmParaOgg } from "@/lib/qs/opusRemux";
@@ -919,6 +920,7 @@ export default function WaConversation({ leadId, leadName, phone, initialText }:
 
   return (
     <div className="flex flex-col h-full min-h-0">
+      <FaixaIndicacao leadId={leadId} nome={leadName || "Cliente"} />
       {/* Mensagens */}
       <div ref={scrollRef} onScroll={onScroll}
            className="flex-1 min-h-0 overflow-y-auto px-3 py-3" style={{ background: "var(--bg)" }}>

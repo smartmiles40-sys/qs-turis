@@ -106,6 +106,7 @@ import { linhaDoTempoDaPessoa } from "@/clientes/visaoCruzada";
 import { eventosDaPessoa, type LinhaPessoa } from "@/clientes/visaoCruzadaRegras";
 import { useQsAuth } from "@/contexts/QsAuthContext";
 import AbrirVenda from "@/venda/AbrirVenda";
+import IndicacoesDoCliente from "@/indicacao/IndicacoesDoCliente";
 import { codigoDaVenda } from "@/venda/codigoVenda";
 import { ROTULO_ESTADO, ROTULO_ORIGEM, TOM_ESTADO, podeSubirVendaRelOps, vendasDoCliente, type VendaDoCliente } from "@/venda/apiExtra";
 import "./ficha/ficha.css";
@@ -635,6 +636,7 @@ export default function ClienteFicha({ id, onAbrir, onVoltar, onAbrirConversa, o
               <Secao titulo="Vendas deste cliente">
                 <VendasDoClienteLista clienteId={c.id} versao={versaoAnexos} podeAbrir={podeVender} onAbrir={(id) => { setAvisoVenda(null); setAbrindoVenda(id); }} />
               </Secao>
+              <Secao titulo="Indicações"><IndicacoesDoCliente clienteId={c.id} nome={c.nome} /></Secao>
               <ComprasDoCliente cliente={c} />
               {/* 0295: a proposta enviada ao cliente, anexada ao registrar cada venda */}
               <Secao titulo="Propostas anexadas nas vendas"><ListaPropostasAnexadas clienteId={c.id} mostrarVazio versao={versaoAnexos} /></Secao>

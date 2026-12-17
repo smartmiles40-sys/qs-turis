@@ -1,6 +1,9 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "functions": {
+    "api/indicacao.js": {
+      "maxDuration": 60
+    },
     "api/mkt-agencia.js": {
       "maxDuration": 60
     },
