@@ -34,7 +34,8 @@ const VAZIO: Form = { nome: "", email: "", senha: "", senhaFin: "", mods: [], ge
 const em = (s: string | null | undefined) => (s ?? "").trim().toLowerCase();
 const msg = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
-export default function AcessosDono() {
+/** semTitulo: dentro do Financeiro - STFV, que já mostra o título da página. */
+export default function AcessosDono({ semTitulo = false }: { semTitulo?: boolean }) {
   const { currentUser } = useQsAuth();
   const [pessoas, setPessoas] = useState<SdrUser[] | null>(null);
   /** null = sem o login do dono no financeiro. */
@@ -147,10 +148,10 @@ export default function AcessosDono() {
     <div className="acessos-dono space-y-4">
       <style>{CSS}</style>
       <div className="flex flex-wrap items-end gap-3">
-        <div>
+        {!semTitulo && <div>
           <h2 className="text-lg font-bold" style={{ color: "var(--ink)" }}>Acessos por módulo</h2>
           <p className="text-[13px]" style={{ color: "var(--ink3)" }}>Crie usuário e senha e escolha o que cada pessoa abre. Esta tela só aparece para você.</p>
-        </div>
+        </div>}
         <div className="ml-auto"><Botao variante="primario" onClick={() => abrir("novo")}>+ Novo usuário</Botao></div>
       </div>
       {erro && <Aviso tom="erro">{erro}</Aviso>}

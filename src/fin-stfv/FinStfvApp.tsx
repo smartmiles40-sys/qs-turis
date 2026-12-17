@@ -38,6 +38,7 @@ import { CategoriasPage, CentrosCustoPage, ContasFinanceirasPage, HistoricoPage,
 // mesmos dados do banco do QS (fin_atendimentos, rel_wa_fila): nada foi copiado para o
 // banco próprio do financeiro, e nada do financeiro sai para o QS.
 const AtendimentoPage = lazy(() => import("@/rel/atendimento/AtendimentoPage"));
+const AcessosDono = lazy(() => import("@/components/sdr/settings/AcessosDono"));
 const ModelosPage = lazy(() => import("@/fin/modelos/ModelosPage"));
 const TELAS_ATENDIMENTO = ["atendimentos", "conversas", "modelos"];
 // Papel "receber" (17/12): só Atendimento, Kanban, Contas a receber (consulta) e Conferência.
@@ -68,6 +69,7 @@ const TELAS: Record<string, { titulo: string; sub: string }> = {
   atendimentos: { titulo: "Atendimentos", sub: "" },
   conversas: { titulo: "Conversas (WhatsApp)", sub: "" },
   modelos: { titulo: "Modelos de mensagem", sub: "" },
+  acessos: { titulo: "Acessos por módulo", sub: "Crie usuário e senha e escolha o que cada pessoa abre." },
   historico: { titulo: "Histórico", sub: "Quem fez o quê, e quando." },
 };
 
@@ -91,7 +93,7 @@ export default function FinStfvApp() {
   const [papel, setPapel] = useState<Papel | "" | null>(null);
   const membro = papel === null ? null : papel !== "";
   const soReceber = papel === "receber";
-  const tela = soReceber && !TELAS_RECEBER.includes(telaPedida) ? "receber" : telaPedida;
+  const tela = soReceber && !TELAS_RECEBER.includes(telaPedida) ? "receber" : telaPedida === "acessos" && papel !== "dono" ? "inicio" : telaPedida;
   const [trocarSenha, setTrocarSenha] = useState(false);
 
   useEffect(() => {
@@ -156,7 +158,7 @@ export default function FinStfvApp() {
     { label: "Relatórios", items: [item("relatorios", "Relatórios", Icon.doc), item("fluxo", "Fluxo de caixa", Icon.kpi), item("dre", "DRE Gerencial", Icon.grafico)] },
     { label: "Cadastros", items: [item("contas", "Contas financeiras", Icon.carteira), item("categorias", "Categorias financeiras", Icon.funil),
       item("centros", "Centros de custo", Icon.mapa), item("clientes", "Clientes", Icon.cliente), item("fornecedores", "Fornecedores", Icon.fornecedor)] },
-    { label: "Controle", items: [item("historico", "Histórico", Icon.doc)] },
+    { label: "Controle", items: [item("historico", "Histórico", Icon.doc), ...(papel === "dono" ? [item("acessos", "Acessos por módulo", Icon.cadeado)] : [])] },
   ];
   const logado = !!sessao && membro === true;
   const userActions = logado ? [
@@ -218,6 +220,7 @@ export default function FinStfvApp() {
               {tela === "clientes" && <PessoasPage key="c" papel="cliente" />}
               {tela === "fornecedores" && <PessoasPage key="f" papel="fornecedor" />}
               {tela === "historico" && <HistoricoPage />}
+              {tela === "acessos" && <Suspense fallback={<p style={{ color: "var(--ink3)" }}>Carregando…</p>}><AcessosDono semTitulo /></Suspense>}
             </CadastrosProvider>
           )}
       </Page>
