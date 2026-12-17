@@ -81,6 +81,7 @@ export const ITENS_REL: ItemRel[] = [
   // 09/12 (Bruno): log de quem entrou no Portal do Viajante (o portal mora no sistema antigo; os acessos chegam pela sync).
   { id: "exp-acessos", label: "Acessos ao portal", icon: Icon.cadeado, grupo: "expedicoes", dica: "Quem entrou no Portal do Viajante, abriu a viagem e baixou arquivos" },
   { id: "clientes", label: "Clientes", icon: Icon.cliente, grupo: "carteira", dica: "Fichas dos clientes e arrumar cadastros" },
+  { id: "quadro-cadastros", label: "Cadastros", icon: Icon.inscricao, grupo: "carteira", dica: "Quem comprou e ainda tem dado faltando na ficha" },
   { id: "agenda", label: "Agenda do time", icon: Icon.agenda, grupo: "acompanhamento", dica: "Compromissos de todo o time" },
   { id: "kpis", label: "Desempenho", icon: Icon.kpi, grupo: "acompanhamento", dica: "KPIs e prazo de resposta", so: "kpis" },
   // 16/11 (Bruno): "Faxina das viagens" saiu — 0 ações de faxina desde sempre
