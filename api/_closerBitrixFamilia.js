@@ -32,7 +32,7 @@
 // o cron só roda com CLOSER_CRON_BITRIX_LIGADO=1 — trava de lá, não daqui).
 // -----------------------------------------------------------------------------
 
-import { CAMPO_TIPO_VENDA, ETAPAS_ENCERRADAS, colunaParaEtapa, etapaParaColuna } from './_closerBitrixPlano.js';
+import { CAMPO_DATA_VENDA, CAMPO_TIPO_VENDA, ETAPAS_ENCERRADAS, colunaParaEtapa, etapaParaColuna } from './_closerBitrixPlano.js';
 
 export const CAMPO_ID_PAI = 'UF_CRM_1790891281841';      // "Número do ID pai" (texto) — negócio
 export const CAMPO_DEAL_CPF = 'UF_CRM_1762288761917';    // CPF — negócio (api/rel-viagens.js)
@@ -47,7 +47,7 @@ export const CAMPO_CONTATO_CPF = 'UF_CRM_1749757426655'; // CPF — contato
 // no filho a R.R e o bônus do SDR contariam em dobro.
 export const CAMPO_VENDEDOR = 'UF_CRM_1746633208073';
 export const CAMPO_EXPEDICAO = 'UF_CRM_1768941254969';   // "Nome da expedição" (enum)
-export const CAMPO_DATA_VENDA = 'UF_CRM_1767827179708';
+export { CAMPO_DATA_VENDA };
 export const ALIAS_HERDADOS = ['sdr_agendou', 'resp_reuniao'];
 const HERDADOS_FIXOS = [CAMPO_VENDEDOR, CAMPO_EXPEDICAO, CAMPO_DATA_VENDA];
 const todosHerdados = (extras) => [...new Set([...HERDADOS_FIXOS, ...(extras || [])].filter((k) => /^UF_CRM_\w+$/.test(String(k || ''))))];
@@ -191,7 +191,7 @@ export function montarDealFilho({ pessoa, titularNome, dealPai, para, contatoId,
  *   • filho levado à mão pra OUTRO funil: só a pessoa (botão) traz de volta —
  *     aí vai CATEGORY_ID + STAGE_ID (a execução usa crm.item.update).
  */
-export function diffDealFilho({ atual, desejado, lista, porPessoa = false, camposHerdados = [] }) {
+export function diffDealFilho({ atual, desejado, lista, porPessoa = false, camposHerdados = [], dataVenda = null }) {
   const f = {};
   if (!atual) return f;
   if (limpa(atual.TITLE) !== limpa(desejado.TITLE)) f.TITLE = desejado.TITLE;
@@ -206,6 +206,8 @@ export function diffDealFilho({ atual, desejado, lista, porPessoa = false, campo
   }
   // Herdados do pai: idem, só o vazio.
   for (const k of todosHerdados(camposHerdados)) if (desejado[k] && !valorHerdavel(atual, k)) f[k] = desejado[k];
+  // 17/12: a data da venda CONFIRMADA no cartão vale pra família toda (senão cada card cai num mês).
+  if (dataVenda && valorHerdavel(atual, CAMPO_DATA_VENDA) !== dataVenda) f[CAMPO_DATA_VENDA] = dataVenda;
   const mesmoFunil = String(atual.CATEGORY_ID ?? '0') === String(desejado.CATEGORY_ID);
   if (!mesmoFunil) {
     if (porPessoa) { f.CATEGORY_ID = desejado.CATEGORY_ID; f.STAGE_ID = desejado.STAGE_ID; }
@@ -276,7 +278,7 @@ export function acharFilhoExistente(existentes, pessoa, titulo, opts = {}) {
  *   contatos     = { [pessoa.id]: contactId } achados antes (telefone/e-mail), sem criar
  *   nomesContato = { [contactId]: "Nome Completo" } dos contatos dos filhos existentes
  */
-export function planejarFamilia({ pessoas, titularNome, dealPai, para, lista, existentes = [], porPessoa = false, contatos = {}, nomesContato = {}, camposHerdados = [] }) {
+export function planejarFamilia({ pessoas, titularNome, dealPai, para, lista, existentes = [], porPessoa = false, contatos = {}, nomesContato = {}, camposHerdados = [], dataVenda = null }) {
   const acoes = [];
   // Card que já é de alguém (id gravado) não serve pra outra pessoa.
   const ocupados = new Set((pessoas || []).map((p) => p.bitrix_deal_id).filter(Boolean).map(String));
@@ -302,7 +304,7 @@ export function planejarFamilia({ pessoas, titularNome, dealPai, para, lista, ex
     }
     const desejado = montarDealFilho({ pessoa: p, titularNome, dealPai, para, contatoId: achado?.CONTACT_ID || null, camposHerdados });
     if (!achado) { acoes.push({ tipo: 'criar', pessoa: p, fields: desejado }); continue; }
-    const fields = diffDealFilho({ atual: achado, desejado, lista, porPessoa, camposHerdados });
+    const fields = diffDealFilho({ atual: achado, desejado, lista, porPessoa, camposHerdados, dataVenda });
     acoes.push({ tipo: Object.keys(fields).length ? 'atualizar' : 'igual', pessoa: p, dealId: String(achado.ID), fields });
   }
   return acoes;
@@ -408,7 +410,7 @@ async function atualizarFilho(dealId, fields, { bx }) {
  *           noBitrix: [{pessoaId, dealId, valor}], valorNoBitrix }.
  * Nunca lança: erro de uma pessoa fica na linha dela (bitrix_status='erro').
  */
-export async function espelharFamilia({ familia, titularNome, dealPai, para, lista, porPessoa = false, cancelada = null, camposHerdados = [] }, { bx, rest, agora = () => new Date().toISOString() }) {
+export async function espelharFamilia({ familia, titularNome, dealPai, para, lista, porPessoa = false, cancelada = null, camposHerdados = [], dataVenda = null }, { bx, rest, agora = () => new Date().toISOString() }) {
   const out = { criados: [], atualizados: 0, iguais: 0, avisados: 0, canceladasAvisadas: 0, erros: [], noBitrix: [], valorNoBitrix: 0 };
   const pessoas = familia?.pessoas || [];
   if (!pessoas.some((p) => !p.comprador)) return out;
@@ -458,7 +460,7 @@ export async function espelharFamilia({ familia, titularNome, dealPai, para, lis
     }
   }
 
-  const acoes = planejarFamilia({ pessoas, titularNome, dealPai, para, lista, existentes, porPessoa, contatos, nomesContato, camposHerdados });
+  const acoes = planejarFamilia({ pessoas, titularNome, dealPai, para, lista, existentes, porPessoa, contatos, nomesContato, camposHerdados, dataVenda });
   const marcar = (p, campos) => rest(`qs_venda_pessoas?id=eq.${p.id}`, {
     method: 'PATCH', prefer: 'return=minimal', body: { ...campos, bitrix_em: agora(), atualizado_em: agora() },
   }).catch((e) => console.warn('[closer-familia] marcar', p.id, e?.message));
