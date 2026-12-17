@@ -261,57 +261,106 @@ returns boolean language sql immutable set search_path = public as $$
          or trim(p_ficha_nome) ~* '^cliente( \d+| do bitrix)$')
 $$;
 
+-- Antes de trocar a função, confere se a lógica no banco é a esperada (0445),
+-- ignorando comentários e espaços. Se alguém mudou a lógica, para aqui sem mexer em nada.
 do $mig$
-declare
-  d text := replace(pg_get_functiondef('public.venda_cliente_resolver(jsonb)'::regprocedure), E'\r', '');
-  trocas text[] := array[
-    $a$    select id into v_id from rel_clientes where bitrix_contato_id = v_bx and mesclado_em_id is null and arquivado_em is null$a$,
-    $b$    select id into v_id from rel_clientes where bitrix_contato_id = v_bx and mesclado_em_id is null and arquivado_em is null
-       and _cad_pode_ser(cpf, nome, v_cpf, v_nome)   -- 0537$b$,
+declare s text;
+begin
+  select prosrc into s from pg_proc where oid = 'public.venda_cliente_resolver(jsonb)'::regprocedure;
+  if position('0537' in s) = 0
+     and md5(regexp_replace(regexp_replace(s, '--[^' || chr(10) || ']*', '', 'g'), '[[:space:]]', '', 'g'))
+         <> 'd20e97a93f939ce92ff5fbe630f420f3' then
+    raise exception '[0537] venda_cliente_resolver mudou — revisar à mão';
+  end if;
+end $mig$;
 
-    $a$  if v_id is null and v_fone is not null then
-    v_id := rel_cliente_do_telefone(v_fone);
-  end if;$a$,
-    $b$  if v_id is null and v_fone is not null and v_cpf is null then
+create or replace function public.venda_cliente_resolver(p jsonb)
+ returns uuid
+ language plpgsql
+ security definer
+ set search_path to 'public'
+as $function$
+declare
+  v_id    uuid := nullif(p ->> 'id', '')::uuid;
+  v_nome  text := nullif(regexp_replace(trim(coalesce(p ->> 'nome', '')), '\s+', ' ', 'g'), '');
+  v_cpf   text := nullif(regexp_replace(coalesce(p ->> 'cpf', ''), '\D', '', 'g'), '');
+  v_fone  text := regexp_replace(coalesce(p ->> 'telefone', ''), '\D', '', 'g');
+  v_mail  text := nullif(lower(trim(coalesce(p ->> 'email', ''))), '');
+  v_pass  text := nullif(upper(regexp_replace(coalesce(p ->> 'passaporte', ''), '[^A-Za-z0-9]', '', 'g')), '');
+  v_bx    text := nullif(regexp_replace(coalesce(p ->> 'bitrix_contato_id', ''), '\D', '', 'g'), '');   -- 0445
+  v_nasc  date;
+  v_pval  date;   -- 0437
+  v_m     uuid;
+  v_cpfok boolean;   -- 0437
+begin
+  begin v_nasc := nullif(p ->> 'nascimento', '')::date; exception when others then v_nasc := null; end;
+  begin v_pval := nullif(coalesce(p ->> 'passaporte_validade', p ->> 'validade_passaporte'), '')::date; exception when others then v_pval := null; end;
+  if length(v_fone) in (10, 11) then v_fone := '55' || v_fone; end if;
+  if v_fone !~ '^\d{10,15}$' then v_fone := null; end if;
+  if v_cpf is not null and v_cpf !~ '^\d{11}$' then v_cpf := null; end if;
+  if v_mail is not null and v_mail !~ '^[^@\s]+@[^@\s]+\.[^@\s]+$' then v_mail := null; end if;
+  if v_pass is not null and v_pass !~ '^[A-Z0-9]{5,12}$' then v_pass := null; end if;
+
+  if v_id is not null then
+    select coalesce(mesclado_em_id, id) into v_m from rel_clientes where id = v_id;
+    v_id := v_m;   -- 0437: id que não existe não volta (antes devolvia o id inexistente sem CPF)
+  end if;
+  if v_id is null and v_cpf is not null then
+    select id into v_id from rel_clientes where cpf = v_cpf and mesclado_em_id is null and arquivado_em is null
+     order by titular_id nulls first, criado_em limit 1;
+  end if;
+  -- 0537: passaporte é a segunda chave (CPF diferente continua sendo outra pessoa).
+  if v_id is null and v_pass is not null then
+    select id into v_id from rel_clientes where passaporte = v_pass and mesclado_em_id is null and arquivado_em is null
+       and (v_cpf is null or cpf is null or cpf = v_cpf) limit 1;
+  end if;
+  -- 0445: escolhida do Bitrix e já existe ficha com esse contato → é ela.
+  if v_id is null and v_bx is not null then
+    select id into v_id from rel_clientes where bitrix_contato_id = v_bx and mesclado_em_id is null and arquivado_em is null
+       and _cad_pode_ser(cpf, nome, v_cpf, v_nome)   -- 0537
+     order by criado_em limit 1;
+  end if;
+  if v_id is null and v_fone is not null and v_cpf is null then
     v_id := rel_cliente_do_telefone(v_fone);
   elsif v_id is null and v_fone is not null then   -- 0537: com CPF, confere antes
     select id into v_id from rel_clientes
      where rel_fone_chave(telefone) = rel_fone_chave(v_fone) and mesclado_em_id is null and arquivado_em is null
        and _cad_pode_ser(cpf, nome, v_cpf, v_nome)
      order by titular_id nulls first, criado_em limit 1;
-  end if;$b$,
-
-    $a$    select id into v_id from rel_clientes where email = v_mail and mesclado_em_id is null and arquivado_em is null$a$,
-    $b$    select id into v_id from rel_clientes where email = v_mail and mesclado_em_id is null and arquivado_em is null
-       and _cad_pode_ser(cpf, nome, v_cpf, v_nome)   -- 0537$b$,
-
-    $a$  -- 0445: escolhida do Bitrix e já existe ficha com esse contato → é ela.$a$,
-    $b$  -- 0537: passaporte é a segunda chave (CPF diferente continua sendo outra pessoa).
-  if v_id is null and v_pass is not null then
-    select id into v_id from rel_clientes where passaporte = v_pass and mesclado_em_id is null and arquivado_em is null
-       and (v_cpf is null or cpf is null or cpf = v_cpf) limit 1;
   end if;
-  -- 0445: escolhida do Bitrix e já existe ficha com esse contato → é ela.$b$,
-
-    $a$  if v_id is not null then
-    -- 0437: vale também com id informado$a$,
-    $b$  -- 0537: passaporte que já é de outra ficha não entra (antes travava a venda).
+  if v_id is null and v_mail is not null then
+    select id into v_id from rel_clientes where email = v_mail and mesclado_em_id is null and arquivado_em is null
+       and _cad_pode_ser(cpf, nome, v_cpf, v_nome)   -- 0537
+     order by titular_id nulls first, criado_em limit 1;
+  end if;
+  -- 0537: passaporte que já é de outra ficha não entra (antes travava a venda).
   if v_pass is not null and exists (select 1 from rel_clientes o where o.passaporte = v_pass and o.mesclado_em_id is null and o.id is distinct from v_id) then
     v_pass := null;
   end if;
   if v_id is not null then
-    -- 0437: vale também com id informado$b$];
-  i int;
-begin
-  if position('0537' in d) > 0 then return; end if;
-  for i in 1..5 loop
-    if length(d) - length(replace(d, trocas[2*i-1], '')) <> length(trocas[2*i-1]) then
-      raise exception '[0537] venda_cliente_resolver mudou (trecho %) — revisar à mão', i;
-    end if;
-    d := replace(d, trocas[2*i-1], trocas[2*i]);
-  end loop;
-  execute d;
-end $mig$;
+    -- 0437: vale também com id informado — completa só o que está vazio na ficha.
+    -- CPF que já é de OUTRA ficha não entra (o resto completa normalmente).
+    v_cpfok := v_cpf is not null and not exists (select 1 from rel_clientes o where o.id <> v_id and o.cpf = v_cpf);
+    update rel_clientes set
+      cpf = case when v_cpfok then coalesce(cpf, v_cpf) else cpf end,
+      telefone = coalesce(telefone, v_fone), email = coalesce(email, v_mail),
+      passaporte = coalesce(passaporte, v_pass), nascimento = coalesce(nascimento, v_nasc),
+      passaporte_validade = coalesce(passaporte_validade, v_pval)
+     where id = v_id
+       and (cpf is null and v_cpfok or telefone is null and v_fone is not null or email is null and v_mail is not null
+            or passaporte is null and v_pass is not null or nascimento is null and v_nasc is not null
+            or passaporte_validade is null and v_pval is not null);
+    perform _venda_cliente_extras(v_id, p);   -- 0445
+    return v_id;
+  end if;
+  if v_nome is null or length(v_nome) < 2 then raise exception 'pessoa-sem-nome'; end if;
+  insert into rel_clientes (nome, cpf, telefone, email, passaporte, passaporte_validade, nascimento, criado_por)
+  values (v_nome, v_cpf, v_fone, v_mail, v_pass, v_pval, v_nasc, auth.uid())
+  returning id into v_id;
+  perform _venda_cliente_extras(v_id, p);   -- 0445: nasce já ligada ao contato do Bitrix
+  return v_id;
+end;
+$function$;
 
 commit;
 select position('0537' in pg_get_functiondef('public.venda_cliente_resolver(jsonb)'::regprocedure)) > 0
