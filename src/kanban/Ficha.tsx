@@ -8,6 +8,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Avatar, Btn } from "@/components/ui";
 import CampoEditavel from "./CampoEditavel";
+import VendaDoCartao from "./VendaDoCartao";
 import {
   agruparCampos, agruparPorDia, camposDoFunil, corDaEtapa, corDoTextoSobre, formatarDinheiro, formatarHora,
   linkDoBitrix, separarEtapas, tituloDoCartao, valorDoCampo,
@@ -229,6 +230,8 @@ export default function Ficha({ cartaoId, usuarios, focarComentario, onFechar, o
                 </section>
               ))}
               {cartao && !grupos.length && <p style={{ color: "var(--muted)", fontSize: 13 }}>Nenhum campo configurado pra ficha deste funil.</p>}
+              {/* 17/12 (Everton): a venda do QS amarrada ao negócio — código, itens, pagamentos, links e Pix. */}
+              {cartao && <VendaDoCartao contatoBitrixId={cartao.contato_bitrix_id} valor={Number(cartao.valor) || 0} />}
             </div>
 
             {/* ── linha do tempo ── */}
