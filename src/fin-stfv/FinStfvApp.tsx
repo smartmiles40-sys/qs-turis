@@ -24,6 +24,7 @@ import ExtratoPage from "./ExtratoPage";
 import CompetenciaPage from "./CompetenciaPage";
 import ConciliacaoPage from "./ConciliacaoPage";
 import ConferenciaVendas, { contarVendasAConferir } from "./ConferenciaVendas";
+import ReceberConsulta from "./ReceberConsulta";
 import ComprasCartaoPage from "./ComprasCartaoPage";
 import { FluxoCaixaPage, InadimplentesPage } from "./RelatoriosPages";
 import { ANALISES, AnalisePage, DrePage, RELATORIOS, RelatoriosHub } from "./AnalisesPages";
@@ -39,6 +40,10 @@ import { CategoriasPage, CentrosCustoPage, ContasFinanceirasPage, HistoricoPage,
 const AtendimentoPage = lazy(() => import("@/rel/atendimento/AtendimentoPage"));
 const ModelosPage = lazy(() => import("@/fin/modelos/ModelosPage"));
 const TELAS_ATENDIMENTO = ["atendimentos", "conversas", "modelos"];
+// Papel "receber" (17/12): só Atendimento, Kanban, Contas a receber (consulta) e Conferência.
+// Isto só monta o menu; quem nega os outros dados é o RLS do banco do financeiro.
+const TELAS_RECEBER = [...TELAS_ATENDIMENTO, "receber", "conferencia"];
+type Papel = "dono" | "financeiro" | "receber";
 
 const TELAS: Record<string, { titulo: string; sub: string }> = {
   inicio: { titulo: "Visão geral", sub: "A receber, a pagar e saldo das contas." },
@@ -79,10 +84,14 @@ function idDoHash(): string | null {
 
 export default function FinStfvApp() {
   const { currentUser, area } = useQsAuth();
-  const [tela, setTela] = useState(telaDoHash);
+  const [telaPedida, setTela] = useState(telaDoHash);
   const [idAberto, setIdAberto] = useState(idDoHash);
   const [sessao, setSessao] = useState<Session | null | undefined>(undefined);
-  const [membro, setMembro] = useState<boolean | null>(null);
+  /** null = conferindo; "" = sem acesso. */
+  const [papel, setPapel] = useState<Papel | "" | null>(null);
+  const membro = papel === null ? null : papel !== "";
+  const soReceber = papel === "receber";
+  const tela = soReceber && !TELAS_RECEBER.includes(telaPedida) ? "receber" : telaPedida;
   const [trocarSenha, setTrocarSenha] = useState(false);
 
   useEffect(() => {
@@ -96,8 +105,8 @@ export default function FinStfvApp() {
     return () => data.subscription.unsubscribe();
   }, []);
   useEffect(() => {
-    if (!sessao) { setMembro(null); return; }
-    fin.rpc("stfv_membro").then(({ data }) => setMembro(data === true));
+    if (!sessao) { setPapel(null); return; }
+    fin.rpc("stfv_papel").then(({ data }) => setPapel((data as Papel | null) ?? ""));
   }, [sessao]);
 
   const ir = (t: string, id?: string | null) => { window.location.hash = `#financeiro-stfv/${t}${id ? `/${encodeURIComponent(id)}` : ""}`; };
@@ -109,12 +118,12 @@ export default function FinStfvApp() {
     if (!sessao || membro !== true) return;
     let vivo = true;
     const contar = () => {
-      contarPagamentosPendentes().then((n) => { if (vivo) setPendPag(n); }).catch(() => undefined);
+      if (!soReceber) contarPagamentosPendentes().then((n) => { if (vivo) setPendPag(n); }).catch(() => undefined);
       contarVendasAConferir().then((n) => { if (vivo) setPendConf(n); }).catch(() => undefined);
     };
     void contar(); const t = setInterval(contar, 60_000);
     return () => { vivo = false; clearInterval(t); };
-  }, [tela, sessao, membro]);
+  }, [tela, sessao, membro, soReceber]);
   // Bolinhas do Atendimento: clientes sem dono e conversas esperando resposta (as mesmas do Financeiro antigo).
   const [atend, setAtend] = useState({ novos: 0, esperando: 0 });
   const contarAtend = useCallback(async () => {
@@ -130,7 +139,13 @@ export default function FinStfvApp() {
     const t = setInterval(() => { if (!document.hidden) void contarAtend(); }, 30_000);
     return () => clearInterval(t);
   }, [tela, sessao, membro, contarAtend]);
-  const groups = [
+  const gruposReceber = [
+    { label: "Atendimento", items: [item("atendimentos", "Atendimentos", Icon.inbox, atend.novos), item("conversas", "Conversas (WhatsApp)", Icon.chat, atend.esperando),
+      item("modelos", "Modelos de mensagem", Icon.modelo)] },
+    { label: "Negócios", items: [{ id: ITEM_KANBAN, label: "Kanban", icon: ICONE_KANBAN }] },
+    { label: "Recebimentos", items: [item("receber", "Contas a receber", Icon.dinheiro), item("conferencia", "Conferência de vendas", Icon.check, pendConf)] },
+  ];
+  const groups = soReceber ? gruposReceber : [
     { items: [item("inicio", "Visão geral", Icon.inicio)] },
     { label: "Atendimento", items: [item("atendimentos", "Atendimentos", Icon.inbox, atend.novos), item("conversas", "Conversas (WhatsApp)", Icon.chat, atend.esperando),
       item("modelos", "Modelos de mensagem", Icon.modelo)] },
@@ -181,7 +196,7 @@ export default function FinStfvApp() {
               <PageHeader title={info.titulo} crumb="Financeiro - STFV" subtitle={info.sub || undefined} />
               {tela === "inicio" && <VisaoGeral />}
               {tela === "pagar" && <ContasPage key="pagar" tipo="pagar" />}
-              {tela === "receber" && <ContasPage key="receber" tipo="receber" />}
+              {tela === "receber" && (soReceber ? <ReceberConsulta /> : <ContasPage key="receber" tipo="receber" />)}
               {tela === "extrato" && <ExtratoPage />}
               {tela === "competencia" && <CompetenciaPage />}
               {tela === "fluxo" && <FluxoCaixaPage />}
@@ -194,7 +209,7 @@ export default function FinStfvApp() {
               {ANALISES[tela] && <AnalisePage key={tela} id={tela} />}
               {tela === "inadimplentes" && <InadimplentesPage />}
               {tela === "conciliacao" && <ConciliacaoPage />}
-              {tela === "conferencia" && <ConferenciaVendas onMudou={() => contarVendasAConferir().then(setPendConf).catch(() => undefined)} />}
+              {tela === "conferencia" && <ConferenciaVendas podeEditarColunas={!soReceber} onMudou={() => contarVendasAConferir().then(setPendConf).catch(() => undefined)} />}
               {tela === "cartao" && <ComprasCartaoPage />}
               {tela === "solicitacoes" && <QuadroPagamentos onMudou={() => contarPagamentosPendentes().then(setPendPag).catch(() => undefined)} />}
               {tela === "contas" && <ContasFinanceirasPage />}
