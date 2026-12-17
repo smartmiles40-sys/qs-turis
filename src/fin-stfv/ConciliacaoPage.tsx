@@ -3,6 +3,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import type { ParcelaV } from "./db";
 import { brl, dataBR, lerValor, r2, semAcento } from "./fmt";
 import { saldos } from "./api";
+import { buscarAbertos } from "./buscaConciliacao";
 import { periodoDoOfx, ultimoPeriodo,
   AUTO_ROTULO, abertosParaConciliar, arquivar, buscarAsaas, ultimaSyncAsaas, type SyncAsaas, conciliarComNovo, conciliarComParcela, conciliarComTransferencia, desfazerConciliacao, importarExtrato, janela,
   lerOfx, linhasDoBanco, pendenciasPorConta, sugerir, type LinhaBanco,
@@ -258,24 +259,15 @@ function BuscarVarios({ l, ocupado, rodar }: { l: LinhaBanco; ocupado: boolean; 
   useEffect(() => { let vivo = true; abertosDoTipo(saida ? "pagar" : "receber").then((x) => { if (vivo) setTodos(x); }).catch((e) => { if (vivo) { setTodos([]); setErro(msgErro(e)); } }); return () => { vivo = false; }; }, [saida]);
   const banco = r2(Math.abs(l.valor));
   const nomeDe = (p: ParcelaV) => (p.pessoa_id ? idx.pessoa[p.pessoa_id]?.nome ?? "" : "");
-  const doBanco = (p: ParcelaV) => !p.conta_id || p.conta_id === l.conta_id;
   const escolhidos = (todosAbertos ?? []).filter((p) => marcados[p.id]);
   const itens = escolhidos.map((p) => ({ parcela: p, valor: lerValor(marcados[p.id].valor), juros: lerValor(marcados[p.id].juros), multa: lerValor(marcados[p.id].multa), desconto: lerValor(marcados[p.id].desconto) }));
   const total = r2(itens.reduce((s, i) => s + valorFinalItem(i), 0));
   const dif = r2(banco - total);
   const bate = itens.length > 0 && Math.abs(dif) < 0.005;
-  // Busca: descrição, cliente/fornecedor ou valor; perto da data do banco primeiro.
-  const d0 = new Date(`${l.data}T12:00:00`).getTime();
-  const lista = useMemo(() => {
-    const t = semAcento(q.trim());
-    // 16/12 (Milena): valor digitado de qualquer jeito acha — "4.333,38", "4333,38", "4333.38" ou só "4333".
-    const num = /^[\d.,\s]+$/.test(t) ? t.replace(/\D/g, "") : "";
-    const bateValor = (p: ParcelaV) => !!num && p.saldo.toFixed(2).replace(/\D/g, "").startsWith(num);
-    return (todosAbertos ?? [])
-      .filter((p) => !marcados[p.id] && doBanco(p) && (!t || bateValor(p) || semAcento(`${p.descricao} ${nomeDe(p)} ${brl(p.saldo)} ${p.saldo.toFixed(2)}`).includes(t)))
-      .sort((a, b) => Math.abs(new Date(`${a.vencimento}T12:00:00`).getTime() - d0) - Math.abs(new Date(`${b.vencimento}T12:00:00`).getTime() - d0))
-      .slice(0, 12);
-  }, [todosAbertos, q, marcados]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Busca: descrição, cliente/fornecedor ou valor, em TODAS as contas (17/12, Milena); regra em ./buscaConciliacao.
+  const lista = useMemo(() => buscarAbertos((todosAbertos ?? []).filter((p) => !marcados[p.id]), { texto: q, contaId: l.conta_id, data: l.data, nomeDe }),
+    [todosAbertos, q, marcados, idx, l.conta_id, l.data]); // eslint-disable-line react-hooks/exhaustive-deps
+  const outraConta = (p: ParcelaV) => (p.conta_id && p.conta_id !== l.conta_id ? idx.conta[p.conta_id]?.nome ?? "outra conta" : null);
   // 16/12 (Milena): vai marcando até preencher o valor do banco. Se o lançamento é maior do que falta, já vem
   // com "valor a baixar" = o que falta (baixa parcial) — dá pra mudar na tabela.
   function marcar(p: ParcelaV) {
@@ -300,7 +292,7 @@ function BuscarVarios({ l, ocupado, rodar }: { l: LinhaBanco; ocupado: boolean; 
           {lista.map((p) => (
             <label key={p.id} style={{ display: "flex", alignItems: "center", gap: 8, padding: "6px 0", borderBottom: "1px solid var(--line)", fontSize: 13, cursor: "pointer" }}>
               <input type="checkbox" className="stfv-chk" checked={false} onChange={() => marcar(p)} />
-              <span style={{ flex: 1, minWidth: 0 }}><b>{p.descricao}</b>{nomeDe(p) ? ` · ${nomeDe(p)}` : ""} · venc. {dataBR(p.vencimento)}</span>
+              <span style={{ flex: 1, minWidth: 0 }}><b>{p.descricao}</b>{nomeDe(p) ? ` · ${nomeDe(p)}` : ""} · venc. {dataBR(p.vencimento)}{outraConta(p) ? <span style={{ color: "var(--warn-ink)" }}> · previsto em {outraConta(p)}</span> : null}</span>
               <span style={{ whiteSpace: "nowrap" }}>em aberto <b>R$ {brl(p.saldo)}</b></span>
             </label>
           ))}
@@ -318,7 +310,7 @@ function BuscarVarios({ l, ocupado, rodar }: { l: LinhaBanco; ocupado: boolean; 
                 <tr key={i.parcela.id} style={{ borderTop: "1px solid var(--line)" }}>
                   <td style={{ ...cel, minWidth: 180 }}>
                     <div style={{ fontWeight: 600 }}>{i.parcela.descricao}</div>
-                    <div style={{ color: "var(--ink3)", fontSize: 11.5 }}>{nomeDe(i.parcela) ? `${nomeDe(i.parcela)} · ` : ""}venc. {dataBR(i.parcela.vencimento)} · em aberto R$ {brl(i.parcela.saldo)}{i.valor < i.parcela.saldo - 0.004 ? " · baixa parcial" : ""}</div>
+                    <div style={{ color: "var(--ink3)", fontSize: 11.5 }}>{nomeDe(i.parcela) ? `${nomeDe(i.parcela)} · ` : ""}venc. {dataBR(i.parcela.vencimento)} · em aberto R$ {brl(i.parcela.saldo)}{i.valor < i.parcela.saldo - 0.004 ? " · baixa parcial" : ""}{outraConta(i.parcela) ? ` · previsto em ${outraConta(i.parcela)}; a baixa sai na conta deste extrato` : ""}</div>
                   </td>
                   <td style={{ ...cel, textAlign: "right" }}>{inp(i.parcela.id, "valor")}</td>
                   <td style={{ ...cel, textAlign: "right" }}>{inp(i.parcela.id, "juros")}</td>
