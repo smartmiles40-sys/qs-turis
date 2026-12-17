@@ -925,9 +925,6 @@ function Painel({ setor, extraCabecalho, id, meuId, meuNome, carregarTodas, onVo
               <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><rect x="2" y="7" width="20" height="14" rx="2" /><path d="M16 21V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v16" /></svg>
             </Icone>
           )}
-          {podeAoSdr && c.cliente_id && (
-            <Icone rotulo="É uma indicação: enviar para os SDRs" onClick={() => setAoSdr(true)}><span className="text-[18px]" aria-hidden>🤝</span></Icone>
-          )}
           <Icone rotulo={c.cliente_id ? "Pedir a outro setor (Operações, Financeiro…) — já vai amarrado a este cliente" : "Pedir a outro setor (Operações, Financeiro…)"} onClick={() => setPedirSetor(true)}>
             <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M7 17L17 7" /><polyline points="8 7 17 7 17 16" /><path d="M4 21h16" /></svg>
           </Icone>
@@ -958,13 +955,6 @@ function Painel({ setor, extraCabecalho, id, meuId, meuNome, carregarTodas, onVo
         </div>
       </div>
 
-      {podeAoSdr && !c.cliente_id && c.estado !== "resolvida" && (
-        <div className="px-3 sm:px-4 py-1.5 flex flex-wrap items-center gap-2 flex-shrink-0 text-[12.5px]"
-          style={{ background: "var(--wa-head)", color: "var(--wa-meta)", borderBottom: "1px solid var(--wa-line)" }}>
-          <span>Ainda não é cliente e foi indicado por alguém?</span>
-          <button onClick={() => setAoSdr(true)} className="h-7 px-3 rounded-full text-[12.5px] font-semibold" style={{ background: "#6D28D9", color: "#fff" }}>🤝 Enviar para os SDRs</button>
-        </div>
-      )}
       {aoSdr && <IndicacaoModal modo="encaminhar" alvo={{ conversaId: c.id, clienteId: c.cliente_id, nome }} onFechar={() => setAoSdr(false)}
         onSalvo={(t) => { setAoSdr(false); avisar(t); void recarregar(); onMudou(); }} />}
       {fichaSuspeita(c) && confirmouFicha !== c.id && (
@@ -1217,10 +1207,17 @@ function Painel({ setor, extraCabecalho, id, meuId, meuNome, carregarTodas, onVo
               {ehRel && <VendaDaConversa clienteId={c.cliente_id ?? null} nome={c.cliente_nome || nome} onLigarFicha={() => onLigarFicha(c)} />}
               {ehRel && (
                 <section className="px-4 py-3" style={{ borderBottom: "8px solid var(--wa-head)", color: "var(--wa-txt)" }}>
-                  <h3 className="text-[12px] font-semibold uppercase tracking-wide mb-2" style={{ color: "var(--wa-meta)" }}>Indicações deste cliente</h3>
+                  <h3 className="text-[12px] font-semibold uppercase tracking-wide mb-2" style={{ color: "var(--wa-meta)" }}>Indicações</h3>
                   {c.cliente_id
                     ? <IndicacoesDoCliente clienteId={c.cliente_id} nome={c.cliente_nome || nome} />
                     : <p className="text-[13px]" style={{ color: "var(--wa-meta)" }}>Ligue esta conversa à ficha do cliente para cadastrar indicação. <button onClick={() => onLigarFicha(c)} className="underline">Ligar a uma ficha</button></p>}
+                  {podeAoSdr && (
+                    <div className="mt-3 space-y-1.5">
+                      <p className="text-[13px]" style={{ color: "var(--wa-meta)" }}>Esta pessoa foi indicada por alguém?</p>
+                      <button type="button" onClick={() => setAoSdr(true)} className="h-8 px-3 rounded-full text-[13px] font-semibold border"
+                        style={{ borderColor: "var(--wa-line)", color: "var(--wa-txt)" }}>↗ Enviar para os SDRs</button>
+                    </div>
+                  )}
                 </section>
               )}
               <section className="px-4 py-3 space-y-2" style={{ borderBottom: "8px solid var(--wa-head)" }}>
