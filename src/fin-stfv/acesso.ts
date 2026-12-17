@@ -17,7 +17,35 @@ const PERMITIDOS = new Set<string>([
   "dba47911bf99a42d50309ee94ce13f503b4f2e918d4441f36a7b780989c5eda9",
 ]);
 
+/** Os dois e-mails do Everton. Só decide se a seção "Acessos por módulo" aparece; quem grava confere no servidor. */
+const DONO = new Set<string>([
+  "d1a11cd24108c386f7382bba1420302a3749935979ed10d90a89b6ae6fe912aa",
+  "dba47911bf99a42d50309ee94ce13f503b4f2e918d4441f36a7b780989c5eda9",
+]);
+export async function ehDono(email: string | null | undefined): Promise<boolean> {
+  const e = (email ?? "").trim().toLowerCase();
+  return !!e && !!crypto?.subtle && DONO.has(await sha256(e));
+}
+
 const cache = new Map<string, boolean>();
+const URL_ACESSO = "https://nymdzxjcucdjsxrmazzx.supabase.co/functions/v1/usuarios-fin";
+let perguntando: { email: string; p: Promise<boolean | null> } | null = null;
+/** Quem foi liberado pela tela "Acessos por módulo" não está na lista fixa: pergunta ao financeiro (null = não respondeu). */
+function perguntar(email: string): Promise<boolean | null> {
+  if (perguntando?.email === email) return perguntando.p;
+  const p = (async () => {
+    try {
+      const { supabase } = await import("@/lib/supabase");
+      const { data: { session } } = await supabase.auth.getSession();
+      if (!session) return null;
+      const r = await fetch(URL_ACESSO, { method: "POST", headers: { "Content-Type": "application/json", "x-qs-token": session.access_token }, body: JSON.stringify({ acao: "tenho_acesso" }) });
+      return r.ok ? (await r.json())?.acesso === true : null;
+    } catch { return null; }
+  })();
+  perguntando = { email, p };
+  void p.then((v) => { if (v === null && perguntando?.p === p) perguntando = null; });
+  return p;
+}
 
 async function sha256(texto: string): Promise<string> {
   const buf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(texto));
@@ -29,9 +57,9 @@ export async function podeAbrirFinStfv(email: string | null | undefined): Promis
   if (!e || !crypto?.subtle) return false;
   const salvo = cache.get(e);
   if (salvo !== undefined) return salvo;
-  const ok = PERMITIDOS.has(await sha256(e));
-  cache.set(e, ok);
-  return ok;
+  const r = PERMITIDOS.has(await sha256(e)) ? true : await perguntar(e);
+  if (r !== null) cache.set(e, r);
+  return r === true;
 }
 
 /** false até conferir (o menu só aparece depois de confirmado). */
