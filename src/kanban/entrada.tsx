@@ -11,7 +11,7 @@
 import type { SetorKb } from "./tipos";
 
 /** De qual área a pessoa abriu o Kanban (o "Voltar" leva pra lá). */
-export type OrigemKanban = "sdr" | "closer" | "rel" | "fin" | "ops" | "mkt";
+export type OrigemKanban = "sdr" | "closer" | "rel" | "fin" | "ops" | "mkt" | "stfv";
 
 /** Id do item no menu das áreas. */
 export const ITEM_KANBAN = "kanban";
@@ -20,6 +20,7 @@ export const ehHashDoKanban = () => /^#\/?kanban(\/|\?|$)/.test(window.location.
 
 const SETOR_DA_ORIGEM: Record<OrigemKanban, SetorKb> = {
   sdr: "comercial", closer: "comercial", rel: "relacionamento", fin: "financeiro", ops: "operacional", mkt: "marketing",
+  stfv: "financeiro", // Financeiro - STFV (17/12): mesmos funis do setor Financeiro
 };
 export const setorDaOrigem = (o: OrigemKanban | null): SetorKb | null => (o ? SETOR_DA_ORIGEM[o] : null);
 
@@ -34,7 +35,7 @@ export function abrirKanban(origem: OrigemKanban, funilId?: string) {
 
 /** Volta pra área de onde veio. O Comercial do SDR não tem endereço: limpa o hash. */
 export function voltarDoKanban(origem: OrigemKanban | null) {
-  const destino: Record<OrigemKanban, string> = { sdr: "", closer: "#closer", rel: "#rel", fin: "#fin", ops: "#ops", mkt: "#mkt" };
+  const destino: Record<OrigemKanban, string> = { sdr: "", closer: "#closer", rel: "#rel", fin: "#fin", ops: "#ops", mkt: "#mkt", stfv: "#financeiro-stfv" };
   const h = origem ? destino[origem] : "";
   if (h) { window.location.hash = h; return; }
   history.replaceState(null, "", window.location.pathname + window.location.search);

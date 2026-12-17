@@ -44,7 +44,9 @@ export function usePodeAbrirFinStfv(email: string | null | undefined): boolean {
   return ok;
 }
 
-export const ehHashDoFinStfv = () => /^#\/?financeiro-stfv(\/|$)/.test(window.location.hash);
+/** Inclui o Kanban aberto por aqui (#kanban…?de=stfv): a casca continua a do financeiro. */
+export const ehHashDoFinStfv = () => /^#\/?financeiro-stfv(\/|\?|$)/.test(window.location.hash)
+  || /^#\/?kanban(\/[^?]*)?\?(.*&)?de=stfv(&|$)/.test(window.location.hash);
 export function abrirFinStfv() { window.location.hash = "#financeiro-stfv"; }
 /** Sai do #financeiro-stfv e avisa o App (replaceState não dispara hashchange sozinho). */
 export function sairDoFinStfv() {
