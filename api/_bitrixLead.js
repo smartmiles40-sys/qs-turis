@@ -319,7 +319,8 @@ export async function criarNegocioParaLead(lead) {
   const assignedTo = await responsavelNoBitrix(lead.owner_id);
 
   const campos = {
-    TITLE: nome ? `${nome}` : `WhatsApp ${String(lead.phone || '').slice(-8)}`,
+    // 17/12: indicação aparece já no título do card (Bitrix e Kanban).
+    TITLE: nome ? `${nome}${lead.indicado_por_nome ? ` · Indicação de ${lead.indicado_por_nome}` : ''}` : `WhatsApp ${String(lead.phone || '').slice(-8)}`,
     CATEGORY_ID: FUNIL_PRE_VENDAS,
     // Lead que já é GANHO no QS (reunião marcada) não pode nascer em "Novo Lead":
     // 18/11 a retentativa abriu 3 clientes de closer lá (56511/13/15). Ganho vai

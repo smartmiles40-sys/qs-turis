@@ -667,6 +667,8 @@ export async function createInboundLead(payload, opts = {}) {
     cadence_id: cadenceId,
     estimated_value: payload.estimated_value ?? null,
     lead_score: leadScore,
+    // 17/12 (api/indicacao.js): quem indicou nasce JUNTO com o lead.
+    ...(opts.indicacao || {}),
     cadence_started_at: cadenceId ? nowIso : null,
     arrived_at: nowIso,
   };

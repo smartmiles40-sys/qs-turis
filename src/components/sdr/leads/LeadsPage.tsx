@@ -3,6 +3,7 @@ import { supabase } from "@/lib/supabase";
 import { useQsAuth, canSeeAllData, podeExecutar, coordena } from "@/contexts/QsAuthContext";
 import WhatsAppModal from "@/components/sdr/whatsapp/WhatsAppModal";
 import ImportarListaCsv from "./ImportarListaCsv";
+import SeloIndicacao from "@/indicacao/SeloIndicacao";
 import SeloCardBitrix from "./SeloCardBitrix";
 import { criarCardNoBitrix, type LeadComCardBitrix } from "./cardBitrix";
 import type {
@@ -1138,6 +1139,7 @@ export default function LeadsPage({ onOpenLead }: LeadsPageProps) {
                     <td className="px-4 py-3">
                       <div>
                         <p className="text-sm font-medium text-gray-900">{lead.full_name}</p>
+                        <SeloIndicacao por={lead.indicado_por_nome} />
                         <p className="text-xs text-gray-500">
                           {lead.company_name ?? "\u2014"}
                           {lead.bitrix_id && <span className="ml-2 text-gray-400 tabular-nums">\u00b7 ID {lead.bitrix_id}</span>}
