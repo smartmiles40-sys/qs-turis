@@ -517,6 +517,7 @@ export default function ViagensPage({ onAbrirViagem, onAbrirCliente, onAbrirPaco
   // sem_data: "datas pelos voos" (0208) é de todo o time; arquivar segue só da gestão (BarraLote)
   const comLote = filtro === "classificar" || filtro === "sem_data" || (gestor && ["arquivadas", "sem_dono", "proximas", "em_viagem", "minhas"].includes(filtro));
   const comDono = false; // 24/11 (Bruno): sem dono da viagem
+  const soAereo = visao === "lista" && tipo === "aereo";
   const itens = useMemo(() => (lista ? (agrupa ? agruparExpedicoes(lista) : lista.map((v) => ({ k: "viagem" as const, v }))) : null), [lista, agrupa]);
 
   return (
@@ -536,7 +537,7 @@ export default function ViagensPage({ onAbrirViagem, onAbrirCliente, onAbrirPaco
 
       <div className="flex gap-1 mb-4 border-b overflow-x-auto" style={{ borderColor: "var(--line)" }} role="tablist" aria-label="Visão das viagens">
         {VISOES.map((x) => (
-          <button key={x.id} role="tab" aria-selected={visao === x.id} onClick={() => setVisao(x.id)}
+          <button key={x.id} role="tab" aria-selected={visao === x.id} onClick={() => { setTipo("todos"); setVisao(x.id); }}
             className="px-4 py-2.5 text-[13px] font-semibold -mb-px whitespace-nowrap"
             style={visao === x.id ? { color: "var(--rel-ink)", borderBottom: "2px solid var(--rel)" } : { color: "var(--ink2)", borderBottom: "2px solid transparent" }}>
             {x.rotulo}
@@ -546,6 +547,12 @@ export default function ViagensPage({ onAbrirViagem, onAbrirCliente, onAbrirPaco
             )}
           </button>
         ))}
+        {/* 17/12: o Painel é só de pacote; a venda só de aéreo ficava sem porta. Abre a lista já no tipo Aéreo. */}
+        <button role="tab" aria-selected={soAereo} onClick={() => { setTipo("aereo"); setVisao("lista"); }}
+          className="px-4 py-2.5 text-[13px] font-semibold -mb-px whitespace-nowrap"
+          style={soAereo ? { color: "var(--rel-ink)", borderBottom: "2px solid var(--rel)" } : { color: "var(--ink2)", borderBottom: "2px solid transparent" }}>
+          Aéreo
+        </button>
       </div>
 
       {visao === "painel" && <PainelViagens key={versao} onAbrirViagem={onAbrirViagem} onVerFila={faxina ? verFila : undefined} />}

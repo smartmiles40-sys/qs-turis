@@ -14,7 +14,7 @@ export const REL: SetorFluxo = {
         {
           id: "rel-venda-vira-viagem", titulo: "Venda vira viagem", quem: "Sistema", tela: "automático (Viagens recebe o cartão)",
           oque: "A cada 30 min o QS lê o Bitrix: toda venda vira uma viagem do Rel ligada à ficha do cliente. Venda consolidada no QS também cria ou atualiza.",
-          regras: ["Conta como venda: \"Em emissão\" ou \"Ganho\" nos funis Comercial 1, Comercial 2, Operações, Pós-venda e Vendas Realizadas.", "Desistência/perdido → viagem cancelada.", "Negócio com \"ID pai\" é acompanhante.", "Cliente achado por CPF → contato → telefone.", "Dono vem de \"quem cuida no Relacionamento\"; sem ele, cai em \"sem dono\"."],
+          regras: ["Venda subida no QS só vira viagem quando é LANÇADA (consolidada): salva ou reservada ainda não aparece em Viagens.", "Painel e Calendário são só de pacote; venda só de aéreo fica em Viagens › Aéreo (e em Check-ins, quando tem voo).", "Conta como venda: \"Em emissão\" ou \"Ganho\" nos funis Comercial 1, Comercial 2, Operações, Pós-venda e Vendas Realizadas.", "Desistência/perdido → viagem cancelada.", "Negócio com \"ID pai\" é acompanhante.", "Cliente achado por CPF → contato → telefone.", "Dono vem de \"quem cuida no Relacionamento\"; sem ele, cai em \"sem dono\"."],
           proximos: [{ id: "rel-classificar" }, { id: "rel-arquivos-bitrix", quando: "card com anexos" }],
           status: "no-ar", arquivos: ["api/rel-viagens.js", "supabase/migrations/0423_venda_dono_do_rel.sql"],
         },

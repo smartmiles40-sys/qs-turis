@@ -14,6 +14,7 @@ import { supabase } from "@/lib/supabase";
 import { ORDEM_TIPOS_VENDA, TIPOS, propostaVazia, salvarProposta, type TipoItem } from "@/propostas/lib";
 
 import { lotes } from "@/lib/lotes";
+import { vendaDeCadaCard, type VendaMin } from "./vendaDoCard";
 
 export type Etapa = "oportunidade" | "contato" | "proposta" | "negociacao" | "ganho" | "perdido";
 
@@ -99,6 +100,17 @@ export async function listarOportunidades(diasFechadas = 30): Promise<Oportunida
   if (abertas.error) throw new Error(abertas.error.message);
   if (fechadas.error) throw new Error(fechadas.error.message);
   return [...(abertas.data ?? []), ...(fechadas.data ?? [])] as Oportunidade[];
+}
+
+/** 17/12: a venda de cada Card do quadro (pro código da venda aparecer sem abrir). */
+export async function vendasDosCards(cards: Oportunidade[]): Promise<Map<string, string>> {
+  if (!cards.length) return new Map();
+  const desde = cards.reduce((m, c) => (c.criado_em < m ? c.criado_em : m), cards[0].criado_em);
+  const { data, error } = await supabase.from("qs_vendas").select("id, cliente_id, estado, criado_em")
+    .eq("origem", "rel").neq("estado", "cancelada").gte("criado_em", desde)
+    .order("criado_em", { ascending: false }).limit(1000);
+  if (error) throw new Error(error.message);
+  return vendaDeCadaCard(cards, (data ?? []) as VendaMin[]);
 }
 
 export async function carregarOportunidade(id: string): Promise<Oportunidade | null> {

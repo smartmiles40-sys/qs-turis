@@ -17,6 +17,7 @@
 //               cartão: voltou de viagem, embarca sem seguro, aniversário.
 // -----------------------------------------------------------------------------
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { codigoDaVenda } from "@/venda/codigoVenda";
 import { Avatar, Segmented } from "@/components/ui";
 import "@/kanban/kanban.css";
 import { MenuColuna } from "@/kanban/Estrutura";
@@ -24,7 +25,7 @@ import { useColunasPers } from "@/kanban/colunasPersonalizadas";
 import { corDoTextoSobre, tempoCurto } from "@/kanban/logica";
 import { useQsAuth } from "@/contexts/QsAuthContext";
 import {
-  ETAPAS, gerarOportunidades, lerConfig, listarHunters, listarOportunidades, mudarOportunidade, nomeCurto, numerosDoPipeline, ORIGENS, ORIGENS_AUTO,
+  ETAPAS, gerarOportunidades, lerConfig, listarHunters, listarOportunidades, mudarOportunidade, nomeCurto, numerosDoPipeline, vendasDosCards, ORIGENS, ORIGENS_AUTO,
   PRODUTOS, reais, salvarConfig, situacaoAcao, type Etapa, type NumerosPessoa, type Oportunidade, type RotinasConfig,
 } from "../lib/vendas";
 import { Aviso, Botao, Campo, Entrada, Etiqueta, Vazio } from "../ui";
@@ -44,8 +45,8 @@ const COR_PADRAO: Record<Etapa, string> = {
 const IC_TEL = <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d="M22 16.9v3a2 2 0 0 1-2.2 2 19.8 19.8 0 0 1-8.6-3.1 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.1 4.2 2 2 0 0 1 4.1 2h3a2 2 0 0 1 2 1.7c.1 1 .4 1.9.7 2.8a2 2 0 0 1-.5 2.1L8 9.9a16 16 0 0 0 6 6l1.3-1.3a2 2 0 0 1 2.1-.4c.9.3 1.8.6 2.8.7a2 2 0 0 1 1.7 2z" /></svg>;
 const IC_CHAT = <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d="M21 11.5a8.4 8.4 0 0 1-9 8.4 8.5 8.5 0 0 1-3.8-.9L3 21l1.9-5.2A8.4 8.4 0 0 1 12 3a8.4 8.4 0 0 1 9 8.5z" /></svg>;
 
-function Cartao({ o, cor, agora, onAbrir, onArrastar, onSoltarArrasto, arrastando }: {
-  o: Oportunidade; cor: string; agora: Date; onAbrir: () => void; onArrastar: () => void; onSoltarArrasto: () => void; arrastando: boolean;
+function Cartao({ o, codigo, cor, agora, onAbrir, onArrastar, onSoltarArrasto, arrastando }: {
+  o: Oportunidade; codigo: string | null; cor: string; agora: Date; onAbrir: () => void; onArrastar: () => void; onSoltarArrasto: () => void; arrastando: boolean;
 }) {
   const acao = o.etapa === "ganho" || o.etapa === "perdido" ? null : situacaoAcao(o.proxima_acao_em);
   const prod = PRODUTOS.find((p) => p.id === o.produto);
@@ -63,6 +64,7 @@ function Cartao({ o, cor, agora, onAbrir, onArrastar, onSoltarArrasto, arrastand
       <span className="kb-cartao__t">{o.cliente?.nome ?? "—"}</span>
       <span className="kb-cartao__valor">{reais(valor)}</span>
       <span className="kb-cartao__quando">{prod ? `${prod.emoji} ` : ""}{o.titulo}</span>
+      {codigo && <span className="kb-cartao__campo"><span>Cód. da venda</span><span>{codigo}</span></span>}
       <span className="kb-cartao__campo"><span>Dono</span><span>{o.dono?.name ? nomeCurto(o.dono.name) : "sem dono"}</span></span>
       {o.origem !== "manual" && <span className="kb-cartao__campo"><span>Origem</span><span>{ORIGENS[o.origem]}</span></span>}
       <span className="kb-cartao__campo"><span>Dias na coluna</span><span>{dias}</span></span>
@@ -86,8 +88,8 @@ function Cartao({ o, cor, agora, onAbrir, onArrastar, onSoltarArrasto, arrastand
   );
 }
 
-function Quadro({ lista, eu, supervisao, onAbrir, onMover, onNovo }: {
-  lista: Oportunidade[]; eu: string; supervisao: boolean; onAbrir: (id: string) => void; onMover: (o: Oportunidade, e: Etapa) => void; onNovo: () => void;
+function Quadro({ lista, codigos, eu, supervisao, onAbrir, onMover, onNovo }: {
+  lista: Oportunidade[]; codigos: Map<string, string>; eu: string; supervisao: boolean; onAbrir: (id: string) => void; onMover: (o: Oportunidade, e: Etapa) => void; onNovo: () => void;
 }) {
   const [quem, setQuem] = useState<"todos" | "meus" | "sem">("todos");
   const [busca, setBusca] = useState("");
@@ -98,14 +100,14 @@ function Quadro({ lista, eu, supervisao, onAbrir, onMover, onNovo }: {
   const t = busca.trim().toLowerCase();
   const visiveis = lista.filter((o) =>
     (quem === "todos" || (quem === "meus" ? o.dono_id === eu : !o.dono_id))
-    && (!t || `${o.cliente?.nome ?? ""} ${o.titulo}`.toLowerCase().includes(t)));
+    && (!t || `${o.cliente?.nome ?? ""} ${o.titulo} ${codigos.get(o.id) ?? ""}`.toLowerCase().includes(t)));
 
   return (
     <div className="space-y-3">
       <div className="flex flex-wrap items-center gap-2">
         <Segmented label="De quem" value={quem} onChange={(v) => setQuem(v as typeof quem)}
           options={[{ value: "todos", label: "Todos" }, { value: "meus", label: "Meus" }, { value: "sem", label: "Sem dono", count: lista.filter((o) => !o.dono_id && o.etapa !== "ganho" && o.etapa !== "perdido").length || undefined }]} />
-        <div className="flex-1 min-w-[180px] max-w-xs"><Entrada value={busca} onChange={(e) => setBusca(e.target.value)} placeholder="Buscar cliente ou pedido" /></div>
+        <div className="flex-1 min-w-[180px] max-w-xs"><Entrada value={busca} onChange={(e) => setBusca(e.target.value)} placeholder="Buscar cliente, pedido ou código da venda" /></div>
       </div>
       <div className="kb-quadro" style={{ padding: "4px 0 12px", minHeight: 460 }}>
         {ETAPAS.map((et) => {
@@ -139,7 +141,7 @@ function Quadro({ lista, eu, supervisao, onAbrir, onMover, onNovo }: {
               <div className="kb-col__lista">
                 {!col.length && <div className="kb-col__vazia">Nenhuma oportunidade</div>}
                 {col.map((o) => (
-                  <Cartao key={o.id} o={o} cor={cor} agora={agora} arrastando={arrastando === o.id}
+                  <Cartao key={o.id} o={o} codigo={codigos.get(o.id) ?? null} cor={cor} agora={agora} arrastando={arrastando === o.id}
                     onAbrir={() => onAbrir(o.id)} onArrastar={() => setArrastando(o.id)} onSoltarArrasto={() => { setArrastando(null); setSobre(null); }} />
                 ))}
               </div>
@@ -337,12 +339,17 @@ export default function PipelinePage({ abrirId, onAbrirId, onAbrirCliente, onAbr
   const eu = currentUser?.id ?? "";
   const [aba, setAba] = useState<Aba>("quadro");
   const [lista, setLista] = useState<Oportunidade[] | null>(null);
+  const [codigos, setCodigos] = useState<Map<string, string>>(new Map()); // 17/12: Card → código da venda
   const [erro, setErro] = useState<string | null>(null);
   const [nova, setNova] = useState(false);
   const [fechar, setFechar] = useState<{ o: Oportunidade; e: "ganho" | "perdido" } | null>(null);
 
   const carregar = useCallback(() => {
-    listarOportunidades(30).then((l) => { setLista(l); setErro(null); })
+    listarOportunidades(30).then((l) => {
+      setLista(l); setErro(null);
+      // o código é um extra: se falhar, o quadro abre igual, só sem ele
+      vendasDosCards(l).then((m) => setCodigos(new Map([...m].map(([card, venda]) => [card, codigoDaVenda(venda)])))).catch(() => {});
+    })
       .catch((e) => { setLista([]); setErro(e instanceof Error ? e.message : "Não consegui carregar."); });
   }, []);
   useEffect(() => { carregar(); }, [carregar]);
@@ -376,7 +383,7 @@ export default function PipelinePage({ abrirId, onAbrirId, onAbrirCliente, onAbr
         ? <p className="text-[13px]" style={{ color: "var(--ink3)" }}>Carregando…</p>
         : lista.length === 0
           ? <div className="rel-card"><Vazio titulo="Nenhuma oportunidade ainda" texto="Crie a primeira, use a lista de Recompra ou ligue as origens automáticas." acao={<Botao variante="primario" onClick={() => setNova(true)}>Criar</Botao>} /></div>
-          : <Quadro lista={lista} eu={eu} supervisao={supervisao} onAbrir={(id) => onAbrirId(id)} onMover={mover} onNovo={() => setNova(true)} />)}
+          : <Quadro lista={lista} codigos={codigos} eu={eu} supervisao={supervisao} onAbrir={(id) => onAbrirId(id)} onMover={mover} onNovo={() => setNova(true)} />)}
       {aba === "numeros" && <Numeros fechadas={fechadas} />}
       {aba === "origens" && <Origens podeMudar={supervisao} eu={eu} onGerou={carregar} />}
 

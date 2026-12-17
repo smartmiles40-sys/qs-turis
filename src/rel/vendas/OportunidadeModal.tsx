@@ -16,6 +16,7 @@ import type { TipoItem } from "@/propostas/lib";
 import { Aviso, Botao, Campo, Entrada, Etiqueta, Modal } from "../ui";
 import { podeGerirRelacionamento } from "../equipe/permissao";
 import PainelDaVenda from "@/venda/PainelDaVenda";
+import { codigoDaVenda } from "@/venda/codigoVenda";
 import { supabase } from "@/lib/supabase";
 import { ROTULO_ESTADO, TOM_ESTADO } from "@/venda/apiExtra";
 import { PROPOSTAS_NO_QS, TEXTO_EM_BREVE } from "@/propostas/disponivel";
@@ -250,6 +251,7 @@ export default function OportunidadeModal({ id, onFechar, onMudou, onAbrirClient
               {venda ? (
                 <div className="flex flex-wrap items-center gap-2">
                   <Etiqueta tom={TOM_ESTADO[venda.estado ?? ""] ?? "neutro"}>{ROTULO_ESTADO[venda.estado ?? ""] ?? venda.estado ?? "—"}</Etiqueta>
+                  <span className="text-[12.5px]" style={{ color: "var(--ink2)" }} title="Código da venda: vai nos links e acha a venda nas compras no cartão">Cód. <b style={{ color: "var(--ink)" }}>{codigoDaVenda(venda.id)}</b></span>
                   {venda.valor_total ? <b className="text-[13px]" style={{ color: "var(--ink)" }}>{reais(Number(venda.valor_total))}</b> : null}
                   <span className="flex-1" />
                   <Botao variante="primario" onClick={() => setVendaAberta(venda.id)}>Abrir venda · Pix, link, contrato, lançar</Botao>

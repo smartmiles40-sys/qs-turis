@@ -106,6 +106,7 @@ import { linhaDoTempoDaPessoa } from "@/clientes/visaoCruzada";
 import { eventosDaPessoa, type LinhaPessoa } from "@/clientes/visaoCruzadaRegras";
 import { useQsAuth } from "@/contexts/QsAuthContext";
 import AbrirVenda from "@/venda/AbrirVenda";
+import { codigoDaVenda } from "@/venda/codigoVenda";
 import { ROTULO_ESTADO, ROTULO_ORIGEM, TOM_ESTADO, podeSubirVendaRelOps, vendasDoCliente, type VendaDoCliente } from "@/venda/apiExtra";
 import "./ficha/ficha.css";
 
@@ -868,6 +869,7 @@ function VendasDoClienteLista({ clienteId, versao, podeAbrir, onAbrir }: {
               <b>{moeda(Number(v.valor_total) || 0)}</b>
               <span style={{ color: "var(--ink3)" }}> · {ROTULO_ORIGEM[v.origem] ?? v.origem} · {dataBR(quando)}{v.comoViajante ? " · viaja nesta venda (outro titular)" : ""}</span>
             </span>
+            <span className="text-[12.5px]" style={{ color: "var(--ink2)" }} title="Código da venda: vai nos links e acha a venda nas compras no cartão">Cód. <b style={{ color: "var(--ink)" }}>{codigoDaVenda(v.negocio_id ?? v.id)}</b></span>
             <Etiqueta tom={TOM_ESTADO[v.estado ?? ""] ?? "neutro"}>{ROTULO_ESTADO[v.estado ?? ""] ?? v.estado ?? "—"}</Etiqueta>
             {podeAbrir && v.estado !== "cancelada" && <Botao variante="fantasma" onClick={() => onAbrir(v.id)}>Abrir</Botao>}
           </li>
