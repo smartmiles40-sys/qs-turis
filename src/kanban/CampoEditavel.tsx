@@ -32,7 +32,7 @@ export default function CampoEditavel({ campo, valor, usuarios, nomes, moeda, on
   function abrir() {
     if (!podeEditar || salvando) return;
     setErro(null);
-    setTexto(valorParaInput(campo.tipo, valor));
+    setTexto(valorParaInput(campo.tipo, valor, undefined, campo.origem));
     setLista(Array.isArray(valor) ? valor.map(String) : valor == null || valor === "" ? [] : String(valor).split(",").map((s) => s.trim()));
     setEditando(true);
   }

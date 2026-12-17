@@ -241,7 +241,7 @@ function rotuloDaOpcao(opcoes: OpcaoCampo[] | null | undefined, v: unknown): str
  * `usuarios`: id → nome, pros campos de pessoa.
  */
 export function formatarCampo(
-  campo: Pick<KbCampo, "tipo" | "opcoes">,
+  campo: Pick<KbCampo, "tipo" | "opcoes"> & { origem?: KbCampo["origem"] },
   valor: unknown,
   ctx: { usuarios?: Map<string, string>; fuso?: string; moeda?: string } = {},
 ): string {
@@ -262,7 +262,10 @@ export function formatarCampo(
       const moeda = typeof valor === "string" && valor.includes("|") ? valor.split("|")[1] : ctx.moeda;
       return n == null ? String(valor) : formatarDinheiro(n, moeda || "BRL");
     }
-    case "data": return formatarData(String(valor), fuso);
+    case "data": {
+      const dia = campo.origem === "bitrix" ? diaDoBitrix(valor) : null;
+      return dia ? formatarData(dia, fuso) : formatarData(String(valor), fuso);
+    }
     case "data_hora": return formatarDataHora(String(valor), fuso);
     case "lista": return rotuloDaOpcao(campo.opcoes, valor);
     case "multipla": {
@@ -294,9 +297,11 @@ export function valorParaEnviar(tipo: TipoCampo, entrada: unknown): unknown {
 }
 
 /** Valor do campo → o texto que vai no <input> de edição. */
-export function valorParaInput(tipo: TipoCampo, valor: unknown, fuso = FUSO): string {
+export function valorParaInput(tipo: TipoCampo, valor: unknown, fuso = FUSO, origem?: KbCampo["origem"]): string {
   if (valor == null || valor === "") return "";
   if (tipo === "data") {
+    const dia = origem === "bitrix" ? diaDoBitrix(valor) : null;
+    if (dia) return dia;
     const s = String(valor);
     if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return s;
     const d = new Date(s);
@@ -418,4 +423,56 @@ export function tituloDoCartao(c: Pick<KbCartao, "titulo" | "bitrix_deal_id">): 
   const t = (c.titulo ?? "").trim();
   if (t) return t;
   return c.bitrix_deal_id ? `Negociação #${c.bitrix_deal_id}` : "Negócio sem título";
+}
+
+// ── Mês da venda (17/12/2026) ────────────────────────────────────────────────
+// No funil "Vendas Realizadas" o Financeiro confere por mês da VENDA, não por
+// quando o card subiu: venda fechada dia 30 e lançada dia 1º é do mês anterior.
+
+/** "Data da venda realizada" do Bitrix (UF de data, igual em todos os funis). */
+export const CAMPO_DATA_VENDA = "UF_CRM_1767827179708";
+/** Funis em que o quadro filtra por mês da venda (e abre no mês atual). */
+export const FUNIS_POR_MES_DE_VENDA = ["bx-39"];
+export const ehFunilPorMesDeVenda = (funilId: string | null) => !!funilId && FUNIS_POR_MES_DE_VENDA.includes(funilId);
+/** Filtro de mês: "AAAA-MM", "sem" (cards sem a data) ou null (todos). */
+export const SEM_DATA_VENDA = "sem";
+
+/**
+ * Data de um campo de data do Bitrix → "AAAA-MM-DD". O Bitrix manda
+ * "2026-12-09T03:00:00+03:00" (meia-noite no fuso do servidor dele): o dia é o
+ * que está escrito, sem converter fuso (convertendo vira 08/12).
+ */
+export function diaDoBitrix(v: unknown): string | null {
+  const m = /^(\d{4}-\d{2}-\d{2})/.exec(String(v ?? "").trim());
+  return m ? m[1] : null;
+}
+
+/** "AAAA-MM" de hoje no horário de Brasília. */
+export function mesAtual(agora: Date = new Date(), fuso = FUSO): string {
+  return chaveDoDia(agora, fuso).slice(0, 7);
+}
+
+/** ["AAAA-MM-01", 1º dia do mês seguinte) — pra filtrar o texto da data. */
+export function intervaloDoMes(mes: string): [string, string] | null {
+  const m = /^(\d{4})-(\d{2})$/.exec(mes);
+  if (!m) return null;
+  const ano = Number(m[1]); const n = Number(m[2]);
+  if (n < 1 || n > 12) return null;
+  const prox = n === 12 ? `${ano + 1}-01` : `${ano}-${String(n + 1).padStart(2, "0")}`;
+  return [`${mes}-01`, `${prox}-01`];
+}
+
+const NOMES_MES = ["Janeiro", "Fevereiro", "Março", "Abril", "Maio", "Junho", "Julho", "Agosto", "Setembro", "Outubro", "Novembro", "Dezembro"];
+export const MESES_DO_ANO = NOMES_MES.map((nome, i) => ({ id: String(i + 1).padStart(2, "0"), nome }));
+/** "Dezembro de 2026". */
+export function rotuloDoMes(mes: string): string {
+  const m = /^(\d{4})-(\d{2})$/.exec(mes);
+  return m ? `${NOMES_MES[Number(m[2]) - 1]} de ${m[1]}` : mes;
+}
+/** Anos do seletor: de 2025 até o ano que vem (venda lançada adiantada aparece). */
+export function anosDoFiltro(agora: Date = new Date(), desde = 2025): number[] {
+  const fim = Number(mesAtual(agora).slice(0, 4)) + 1;
+  const r: number[] = [];
+  for (let a = fim; a >= desde; a--) r.push(a);
+  return r;
 }

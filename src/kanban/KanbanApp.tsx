@@ -23,10 +23,13 @@ import Configurar from "./Configurar";
 import { CartaoKb, Coluna, NegocioRapido, Zonas, type EstadoColuna } from "./Quadro";
 import { MenuColuna, NovaColuna, NovoFunil } from "./Estrutura";
 import {
-  KanbanSemTabelas, apagarEtapa, carregarColuna, criarEtapa, criarFunil, criarNegocio, editarEtapa, ehDemo, extrasDosLeads,
+  KanbanSemTabelas, apagarEtapa, carregarColuna, somaDasColunas, criarEtapa, criarFunil, criarNegocio, editarEtapa, ehDemo, extrasDosLeads,
   listarCampos, listarEtapas, listarFunis, listarUsuarios, moverCartao, podeCriarFunil, podeEstruturar, type NovoNegocio,
 } from "./api";
-import { camposDoFunil, corDaEtapa, funilInicial, funisDoQuadro, proximoNomeDeFunil, separarEtapas, tituloDoCartao } from "./logica";
+import {
+  MESES_DO_ANO, SEM_DATA_VENDA, anosDoFiltro, camposDoFunil, corDaEtapa, ehFunilPorMesDeVenda, formatarDinheiro, funilInicial, funisDoQuadro,
+  mesAtual, proximoNomeDeFunil, rotuloDoMes, separarEtapas, tituloDoCartao,
+} from "./logica";
 import { origemValida, setorDaOrigem, voltarDoKanban, type OrigemKanban } from "./entrada";
 import type { ExtrasDoLead, FiltrosQuadro, KbCampo, KbCartao, KbEtapa, KbFunil, UsuarioQs } from "./tipos";
 import "./kanban.css";
@@ -58,7 +61,7 @@ const GRUPO_EXPEDICOES = "expedicoes";
 /** Valor especial do seletor de funil que abre o modal "Novo funil de expedições". */
 const OPCAO_NOVO_FUNIL = "__novo_funil_expedicoes";
 
-const FILTROS_INICIAIS: FiltrosQuadro = { busca: "", responsavelId: null, situacao: "abertos", criadoDias: null };
+const FILTROS_INICIAIS: FiltrosQuadro = { busca: "", responsavelId: null, situacao: "abertos", criadoDias: null, mesVenda: null };
 
 /** `embutido`: aberto dentro da casca das áreas (14/12) — o menu lateral já leva de volta, sem "Voltar". */
 export default function KanbanApp({ usuario, embutido = false }: { usuario: UsuarioKanban; embutido?: boolean }) {
@@ -78,6 +81,8 @@ export default function KanbanApp({ usuario, embutido = false }: { usuario: Usua
   const [filtros, setFiltros] = useState<FiltrosQuadro>(FILTROS_INICIAIS);
   const [buscaDigitada, setBuscaDigitada] = useState("");
   const [colunas, setColunas] = useState<Record<string, EstadoColuna>>({});
+  /** Soma exata por coluna (só no funil de vendas, com o filtro de mês). */
+  const [somas, setSomas] = useState<Record<string, number> | null>(null);
   const [extras, setExtras] = useState<Map<string, ExtrasDoLead>>(new Map());
   const [salvando, setSalvando] = useState<Set<string>>(new Set());
   const [arrastando, setArrastando] = useState<KbCartao | null>(null);
@@ -147,6 +152,15 @@ export default function KanbanApp({ usuario, embutido = false }: { usuario: Usua
 
   useEffect(() => { gravarRota(funilId, origem, ficha?.id ?? null); }, [funilId, origem, ficha]);
 
+  // Funil de vendas abre sempre no mês atual (pela data da venda realizada); os outros, sem filtro de mês.
+  const porMes = ehFunilPorMesDeVenda(funilId);
+  useEffect(() => {
+    setFiltros((f) => {
+      const mes = porMes ? mesAtual() : null;
+      return f.mesVenda === mes ? f : { ...f, mesVenda: mes };
+    });
+  }, [funilId, porMes]);
+
   // ── Colunas e campos do funil ──────────────────────────────────────────────
   useEffect(() => {
     if (!funilId) return;
@@ -184,6 +198,23 @@ export default function KanbanApp({ usuario, embutido = false }: { usuario: Usua
         });
     }
   }, [funilId, visiveis, filtros]);
+
+  // Soma exata de cada coluna (funil de vendas): o total do mês tem que bater, não "≥".
+  useEffect(() => {
+    setSomas(null);
+    if (!funilId || !porMes || !visiveis.length) return;
+    let vivo = true;
+    somaDasColunas(funilId, visiveis.map((e) => e.id), filtros)
+      .then((r) => { if (vivo) setSomas(r); })
+      .catch(() => { if (vivo) setSomas(null); });
+    return () => { vivo = false; };
+  }, [funilId, porMes, visiveis, filtros, versao]);
+  const totalDoFiltro = useMemo(() => {
+    if (!porMes) return null;
+    const n = visiveis.reduce((a, e) => (colunas[e.id]?.total == null ? NaN : a + (colunas[e.id]!.total as number)), 0);
+    const v = somas ? Object.values(somas).reduce((a, x) => a + x, 0) : null;
+    return { n: Number.isNaN(n) ? null : n, v };
+  }, [porMes, visiveis, colunas, somas]);
 
   // Próxima tarefa e temperatura dos leads dos cartões que apareceram (só se algum desses campos vai no cartão).
   useEffect(() => {
@@ -279,7 +310,7 @@ export default function KanbanApp({ usuario, embutido = false }: { usuario: Usua
 
   // ── Estrutura: colunas e funis novos (0503) ────────────────────────────────
   const estruturar = !!(funilId && podeEstr[funilId]);
-  const filtrosAtivos = !!(filtros.responsavelId || filtros.criadoDias || filtros.busca);
+  const filtrosAtivos = !!(filtros.responsavelId || filtros.criadoDias || filtros.busca || filtros.mesVenda);
 
   /** Por que esta coluna não pode ser apagada agora (null = pode). */
   function motivoNaoApaga(etapaId: string): string | null {
@@ -419,13 +450,43 @@ export default function KanbanApp({ usuario, embutido = false }: { usuario: Usua
             <option value="30">Criado nos últimos 30 dias</option>
             <option value="90">Criado nos últimos 90 dias</option>
           </select>
+          {porMes && (() => {
+            const mv = filtros.mesVenda;
+            const ehMes = !!mv && mv !== SEM_DATA_VENDA;
+            const ano = ehMes ? mv!.slice(0, 4) : mesAtual().slice(0, 4);
+            const mesSel = ehMes ? mv!.slice(5, 7) : mv === SEM_DATA_VENDA ? SEM_DATA_VENDA : "";
+            const por = (m: string) => setFiltros((f) => ({ ...f, mesVenda: m }));
+            return (
+              <>
+                <select className="kb-sel" value={mesSel} aria-label="Mês da venda realizada" title="Pela data da venda realizada"
+                  onChange={(e) => { const v = e.target.value; setFiltros((f) => ({ ...f, mesVenda: !v ? null : v === SEM_DATA_VENDA ? SEM_DATA_VENDA : `${ano}-${v}` })); }}>
+                  <option value="">Venda: todos os meses</option>
+                  {MESES_DO_ANO.map((m) => <option key={m.id} value={m.id}>Venda em {m.nome}</option>)}
+                  <option value={SEM_DATA_VENDA}>Sem data da venda</option>
+                </select>
+                <select className="kb-sel" value={ano} aria-label="Ano da venda" disabled={!ehMes}
+                  onChange={(e) => por(`${e.target.value}-${mv!.slice(5, 7)}`)}>
+                  {anosDoFiltro().map((a) => <option key={a} value={a}>{a}</option>)}
+                </select>
+                {mv !== mesAtual() && <Btn size="sm" variant="ghost" onClick={() => por(mesAtual())}>Mês atual</Btn>}
+              </>
+            );
+          })()}
           {(filtros.responsavelId || filtros.criadoDias || buscaDigitada) && (
-            <Btn size="sm" variant="ghost" onClick={() => { setFiltros({ ...FILTROS_INICIAIS, situacao: filtros.situacao }); setBuscaDigitada(""); }}>Limpar filtros</Btn>
+            <Btn size="sm" variant="ghost" onClick={() => { setFiltros({ ...FILTROS_INICIAIS, situacao: filtros.situacao, mesVenda: filtros.mesVenda }); setBuscaDigitada(""); }}>Limpar filtros</Btn>
           )}
         </div>
+        {totalDoFiltro && (
+          <div className="kb-resumo-mes" role="status">
+            <strong>{filtros.mesVenda === SEM_DATA_VENDA ? "Vendas sem data da venda realizada" : filtros.mesVenda ? `Vendas de ${rotuloDoMes(filtros.mesVenda)}` : "Vendas de todos os meses"}</strong>
+            <span>{totalDoFiltro.n == null ? "…" : `${totalDoFiltro.n} ${totalDoFiltro.n === 1 ? "venda" : "vendas"}`}</span>
+            <span>{totalDoFiltro.v == null ? "…" : formatarDinheiro(totalDoFiltro.v)}</span>
+            <em>{filtros.mesVenda === SEM_DATA_VENDA ? "Abra o card e preencha a data da venda realizada." : "Pela data da venda realizada, não pela data em que o card foi criado."}</em>
+          </div>
+        )}
         <div className="kb-quadro" onDragEnd={() => { setArrastando(null); setAlvo(null); }}>
           {visiveis.map((e) => (
-            <Coluna key={e.id} etapa={e} estado={colunas[e.id]} alvo={!!arrastando && alvo === e.id && arrastando.etapa_id !== e.id}
+            <Coluna key={e.id} etapa={e} estado={colunas[e.id]} somaExata={porMes && somas ? somas[e.id] ?? 0 : null} alvo={!!arrastando && alvo === e.id && arrastando.etapa_id !== e.id}
               arrastandoAlgo={!!arrastando} onEntrar={() => setAlvo(e.id)} onSoltar={() => soltarEm(e.id)}
               onMais={() => void carregarMais(e.id)} onNovo={() => setNovoNa(novoNa === e.id ? null : e.id)}
               menu={estruturar ? (

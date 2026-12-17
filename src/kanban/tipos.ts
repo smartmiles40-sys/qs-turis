@@ -155,6 +155,8 @@ export interface FiltrosQuadro {
   situacao: "abertos" | "todos";
   /** Criado nos últimos N dias (null = qualquer data). */
   criadoDias: number | null;
+  /** Mês da "Data da venda realizada": "AAAA-MM", "sem" (sem a data) ou null (todos). Só nos funis de venda. */
+  mesVenda: string | null;
 }
 
 /** Página de uma coluna. */
