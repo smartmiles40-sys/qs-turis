@@ -25,6 +25,7 @@ export const VISAO_GERAL: { setor: string; titulo: string; texto: string }[] = [
 ];
 
 export const MUDANCAS: Mudanca[] = [
+  { data: "17/12/2026", setor: "relacionamento", texto: "Indicação que escreve direto pro WhatsApp do Relacionamento: o botão \"Enviar para os SDRs\", na conversa, pede quem indicou e manda a pessoa pra fila dos SDRs como lead quente, com o selo de indicação. A conversa fecha como Encaminhado. Quem já tem viagem comprada não vai: continua com o Relacionamento." },
   { data: "17/12/2026", setor: "relacionamento", texto: "Cadastros (menu do Relacionamento): quadro com todos que já compraram, em Dados incompletos e Dados completos. O cartão mostra o que falta e muda de coluna sozinho quando a ficha é preenchida. Passaporte só é cobrado em viagem internacional; acompanhante não precisa de telefone, e-mail nem endereço (0536)." },
   { data: "17/12/2026", setor: "comercial", texto: "Indicação de clientes: na conversa, \"+ Indicou alguém\" cadastra a pessoa indicada, que entra como lead quente no rodízio dos SDRs, e \"Foi indicado por…\" guarda quem indicou o lead. O selo roxo \"Indicação de Fulano\" aparece na fila, na lista, na ficha e no título do card do Bitrix. O cadastro do cliente mostra quem ele já indicou e em que pé está (0535)." },
   { data: "17/12/2026", setor: "closer", texto: "Lançar venda usa a ficha do cliente que já está na venda. Antes procurava pelo telefone e e-mail do lead: um e-mail mal escrito no lead travava o lançamento, e às vezes nascia ficha repetida (0534)." },

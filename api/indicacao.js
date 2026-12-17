@@ -5,6 +5,9 @@
 //      o cliente indicou alguém → lead novo, QUENTE, no rodízio dos SDRs.
 //   { acao:'quem_indicou', lead_id, quem:{ lead_id?, cliente_id? }, nome }
 //      o lead contou quem o indicou.
+//   { acao:'encaminhar', conversa_id, quem?, quem_nome, nome, observacao }
+//      a pessoa indicada escreveu pro WhatsApp do Relacionamento → vai pros SDRs.
+//      O telefone sai da conversa, nunca da tela.
 // Passa pelo createInboundLead: mesmo rodízio, carteira, cadência e card do
 // Bitrix de qualquer lead novo. Roda no servidor porque o Relacionamento não
 // enxerga leads (RLS) e o SDR não enxerga os leads dos outros.
@@ -37,6 +40,14 @@ async function resolverQuem(quem) {
     return { lead_id: l?.id ?? null, cliente_id: c.id, nome: c.nome, phone: c.telefone };
   }
   return null;
+}
+
+/** Já comprou ou viajou com a gente: cliente da casa fica com o Relacionamento (Bruno, 27/10). */
+async function jaViajaComAGente(clienteId) {
+  const ativa = 'status=eq.ativa&mesclada_em_id=is.null';
+  if (await um(`rel_viagens?select=id&cliente_id=eq.${clienteId}&${ativa}`)) return true;
+  const ids = ((await rest(`rel_viagem_passageiros?select=viagem_id&cliente_id=eq.${clienteId}&limit=50`)) ?? []).map((p) => p.viagem_id);
+  return ids.length > 0 && Boolean(await um(`rel_viagens?select=id&id=in.(${ids.join(',')})&${ativa}`));
 }
 
 async function leadsDoTelefone(phone) {
@@ -90,29 +101,43 @@ async function handler(req, res) {
       return res.status(200).json({ ok: true, nome, quente: aberto });
     }
 
-    if (b.acao === 'criar') {
-      if (id(b.quem?.lead_id)) {
+    if (b.acao === 'criar' || b.acao === 'encaminhar') {
+      let conversa = null;
+      if (b.acao === 'encaminhar') {
+        if (!podeNaFicha(user)) return res.status(403).json({ error: 'Seu acesso não permite enviar esta conversa para os SDRs.' });
+        const cid = id(b.conversa_id);
+        conversa = cid ? await um(`rel_wa_conversas?select=id,telefone,nome_contato,cliente_id,setor&id=eq.${cid}`) : null;
+        if (!conversa) return res.status(400).json({ error: 'Não achei esta conversa.' });
+        if (conversa.setor === 'financeiro') return res.status(400).json({ error: 'Esta conversa está com o Financeiro. Peça para devolverem ao Relacionamento antes.' });
+        if (conversa.cliente_id && await jaViajaComAGente(conversa.cliente_id)) {
+          return res.status(409).json({ error: 'Esta pessoa já é cliente, com viagem comprada. Cliente da casa fica com o Relacionamento: use o Pipeline de vendas.' });
+        }
+      } else if (id(b.quem?.lead_id)) {
         const acesso = await assertCanAccessLead(userId, id(b.quem.lead_id));
         if (!acesso.ok) return res.status(403).json({ error: 'Você não tem acesso a esta conversa.' });
       } else if (!podeNaFicha(user)) return res.status(403).json({ error: 'Seu acesso não permite registrar indicação por esta ficha.' });
       const quem = await resolverQuem(b.quem);
-      if (!quem) return res.status(400).json({ error: 'Não achei quem está indicando.' });
-      const por = limpar(quem.nome, 120) || 'cliente';
+      if (!quem && !conversa) return res.status(400).json({ error: 'Não achei quem está indicando.' });
+      const por = limpar(quem?.nome || (conversa && b.quem_nome), 120) || (conversa ? '' : 'cliente');
+      if (por.length < 2) return res.status(400).json({ error: 'Escreva o nome de quem indicou.' });
       const nome = limpar(b.nome, 120);
-      const phone = normPhone(b.telefone);
+      const phone = normPhone(conversa ? conversa.telefone : b.telefone);
       const obs = limpar(b.observacao, 500);
       if (nome.length < 2) return res.status(400).json({ error: 'Escreva o nome de quem foi indicado.' });
-      if (!phone || phone.length < 10 || phone.length > 15) return res.status(400).json({ error: 'Confira o WhatsApp: precisa do DDD e do número.' });
-      if (quem.phone && waKey(quem.phone) === waKey(phone)) return res.status(400).json({ error: 'Este é o telefone de quem está indicando. Coloque o da pessoa indicada.' });
+      if (!phone || phone.length < 10 || phone.length > 15) {
+        return res.status(400).json({ error: conversa ? 'Esta conversa não tem um número identificado, então não dá para criar o lead.' : 'Confira o WhatsApp: precisa do DDD e do número.' });
+      }
+      if (conversa && quem?.cliente_id && quem.cliente_id === conversa.cliente_id) return res.status(400).json({ error: 'A pessoa não pode indicar a si mesma.' });
+      if (quem?.phone && waKey(quem.phone) === waKey(phone)) return res.status(400).json({ error: conversa ? 'Quem indicou tem o mesmo telefone desta conversa. Escolha outra pessoa.' : 'Este é o telefone de quem está indicando. Coloque o da pessoa indicada.' });
 
-      const texto = `🤝 Indicação de ${por}.${obs ? `\nObservação: ${obs}` : ''}\nRegistrada por ${limpar(user.name, 80) || 'equipe'}.`;
+      const texto = `🤝 Indicação de ${por}.${conversa ? '\nEscreveu para o WhatsApp do Relacionamento, que passou para os SDRs.' : ''}${obs ? `\nObservação: ${obs}` : ''}\nRegistrada por ${limpar(user.name, 80) || 'equipe'}.`;
       let plano = oQueFazer(await leadsDoTelefone(phone));
       let lead = plano.lead;
       if (plano.acao === 'criar') {
         const r = await createInboundLead(
           { full_name: nome, first_name: nome.split(' ')[0], last_name: nome.split(' ').slice(1).join(' ') || null,
             phone, segment: FONTE_INDICACAO, source: 'manual', lead_score: 'Quente' },
-          { indicacao: carimbo(quem, por) },
+          { indicacao: { ...carimbo(quem, por), ...(conversa?.cliente_id ? { cliente_id: conversa.cliente_id } : {}) } },
         );
         lead = r.lead;
         if (r.deduped) plano = { ...oQueFazer([lead]), lead };  // dois cliques ao mesmo tempo

@@ -64,6 +64,7 @@ import BlocoDeNotas from "./BlocoDeNotas";
 import EditorFoto from "./EditorFoto";
 import DadosContato from "./DadosContato";
 import PainelAtendimento, { ConcluirModal } from "./PainelAtendimento";
+import IndicacaoModal from "@/indicacao/IndicacaoModal";
 import IndicacoesDoCliente from "@/indicacao/IndicacoesDoCliente";
 import VendaDaConversa from "./VendaDaConversa";
 import MenuContexto, { ICO, posicaoDoEvento, type ItemMenu, type PosicaoMenu } from "./MenuContexto";
@@ -609,6 +610,8 @@ function Painel({ setor, extraCabecalho, id, meuId, meuNome, carregarTodas, onVo
   const [menuMsg, setMenuMsg] = useState<{ m: Mensagem; pos: PosicaoMenu } | null>(null);
   const [reagirMais, setReagirMais] = useState<{ m: Mensagem; pos: PosicaoMenu } | null>(null);
   const [encaminhando, setEncaminhando] = useState<Mensagem | null>(null);
+  // Indicação que escreveu direto pro Rel (17/12): vai pra fila dos SDRs com o nome de quem indicou.
+  const [aoSdr, setAoSdr] = useState(false);
   const [paraEncaminhar, setParaEncaminhar] = useState<Conversa[]>([]);
   useEffect(() => { if (encaminhando) void carregarTodas().then(setParaEncaminhar); }, [encaminhando, carregarTodas]);
   const [buscaAberta, setBuscaAberta] = useState(false);
@@ -872,6 +875,7 @@ function Painel({ setor, extraCabecalho, id, meuId, meuNome, carregarTodas, onVo
 
   const minha = c.atendente_id === meuId;
   const ehRel = setor === "relacionamento";
+  const podeAoSdr = ehRel && c.setor !== "financeiro" && !semNumero(c.telefone);
   // Assunto sugerido: a última coisa que o CLIENTE escreveu.
   const ultimaDoCliente = [...msgs].reverse().find((m) => m.direcao !== "out" && m.texto)?.texto;
   const indiceDaFoto = (url: string) => Math.max(0, fotos.findIndex((f) => f.url === url));
@@ -921,6 +925,9 @@ function Painel({ setor, extraCabecalho, id, meuId, meuNome, carregarTodas, onVo
               <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><rect x="2" y="7" width="20" height="14" rx="2" /><path d="M16 21V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v16" /></svg>
             </Icone>
           )}
+          {podeAoSdr && c.cliente_id && (
+            <Icone rotulo="É uma indicação: enviar para os SDRs" onClick={() => setAoSdr(true)}><span className="text-[18px]" aria-hidden>🤝</span></Icone>
+          )}
           <Icone rotulo={c.cliente_id ? "Pedir a outro setor (Operações, Financeiro…) — já vai amarrado a este cliente" : "Pedir a outro setor (Operações, Financeiro…)"} onClick={() => setPedirSetor(true)}>
             <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M7 17L17 7" /><polyline points="8 7 17 7 17 16" /><path d="M4 21h16" /></svg>
           </Icone>
@@ -951,6 +958,15 @@ function Painel({ setor, extraCabecalho, id, meuId, meuNome, carregarTodas, onVo
         </div>
       </div>
 
+      {podeAoSdr && !c.cliente_id && c.estado !== "resolvida" && (
+        <div className="px-3 sm:px-4 py-1.5 flex flex-wrap items-center gap-2 flex-shrink-0 text-[12.5px]"
+          style={{ background: "var(--wa-head)", color: "var(--wa-meta)", borderBottom: "1px solid var(--wa-line)" }}>
+          <span>Ainda não é cliente e foi indicado por alguém?</span>
+          <button onClick={() => setAoSdr(true)} className="h-7 px-3 rounded-full text-[12.5px] font-semibold" style={{ background: "#6D28D9", color: "#fff" }}>🤝 Enviar para os SDRs</button>
+        </div>
+      )}
+      {aoSdr && <IndicacaoModal modo="encaminhar" alvo={{ conversaId: c.id, clienteId: c.cliente_id, nome }} onFechar={() => setAoSdr(false)}
+        onSalvo={(t) => { setAoSdr(false); avisar(t); void recarregar(); onMudou(); }} />}
       {fichaSuspeita(c) && confirmouFicha !== c.id && (
         <div role="alert" className="px-3 sm:px-4 py-2 flex flex-wrap items-center gap-2 flex-shrink-0 text-[13px]"
           style={{ background: "var(--warn-bg)", color: "var(--warn-ink)", borderBottom: "1px solid var(--wa-line)" }}>
