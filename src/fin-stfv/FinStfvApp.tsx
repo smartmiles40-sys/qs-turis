@@ -7,7 +7,7 @@
 // ficam no banco PRÓPRIO (./db), com login separado e RLS — quem administra o
 // QS não lê nada dali.
 // -----------------------------------------------------------------------------
-import { useEffect, useState, type FormEvent } from "react";
+import { Suspense, lazy, useCallback, useEffect, useState, type FormEvent } from "react";
 import type { Session } from "@supabase/supabase-js";
 import { useQsAuth } from "@/contexts/QsAuthContext";
 import AppShell from "@/components/ui/AppShell";
@@ -28,7 +28,17 @@ import ComprasCartaoPage from "./ComprasCartaoPage";
 import { FluxoCaixaPage, InadimplentesPage } from "./RelatoriosPages";
 import { ANALISES, AnalisePage, DrePage, RELATORIOS, RelatoriosHub } from "./AnalisesPages";
 import QuadroPagamentos, { contarPagamentosPendentes } from "@/solicitacoes/QuadroPagamentos";
+import AtendimentosPage, { FaixaDoAtendimento } from "@/fin/atendimentos/AtendimentosPage";
+import { supabase } from "@/lib/supabase";
+import { ICONE_KANBAN, ITEM_KANBAN, abrirKanban } from "@/kanban/entrada";
 import { CategoriasPage, CentrosCustoPage, ContasFinanceirasPage, HistoricoPage, PessoasPage } from "./CadastrosPages";
+
+// 17/12: o grupo Atendimento veio do Financeiro antigo (src/fin). São as MESMAS telas e os
+// mesmos dados do banco do QS (fin_atendimentos, rel_wa_fila): nada foi copiado para o
+// banco próprio do financeiro, e nada do financeiro sai para o QS.
+const AtendimentoPage = lazy(() => import("@/rel/atendimento/AtendimentoPage"));
+const ModelosPage = lazy(() => import("@/fin/modelos/ModelosPage"));
+const TELAS_ATENDIMENTO = ["atendimentos", "conversas", "modelos"];
 
 const TELAS: Record<string, { titulo: string; sub: string }> = {
   inicio: { titulo: "Visão geral", sub: "A receber, a pagar e saldo das contas." },
@@ -50,6 +60,9 @@ const TELAS: Record<string, { titulo: string; sub: string }> = {
   centros: { titulo: "Centros de custo", sub: "" },
   clientes: { titulo: "Clientes", sub: "" },
   fornecedores: { titulo: "Fornecedores", sub: "" },
+  atendimentos: { titulo: "Atendimentos", sub: "" },
+  conversas: { titulo: "Conversas (WhatsApp)", sub: "" },
+  modelos: { titulo: "Modelos de mensagem", sub: "" },
   historico: { titulo: "Histórico", sub: "Quem fez o quê, e quando." },
 };
 
@@ -57,16 +70,23 @@ function telaDoHash(): string {
   const t = window.location.hash.replace(/^#\/?financeiro-stfv\/?/, "").split(/[/?]/)[0];
   return TELAS[t] ? t : "inicio";
 }
+/** "#financeiro-stfv/conversas/<id>" → o <id> (só o Atendimento usa). */
+function idDoHash(): string | null {
+  if (!/^#\/?financeiro-stfv\//.test(window.location.hash)) return null;
+  const id = window.location.hash.replace(/^#\/?financeiro-stfv\/?/, "").split("?")[0].split("/")[1];
+  return id ? decodeURIComponent(id) : null;
+}
 
 export default function FinStfvApp() {
   const { currentUser, area } = useQsAuth();
   const [tela, setTela] = useState(telaDoHash);
+  const [idAberto, setIdAberto] = useState(idDoHash);
   const [sessao, setSessao] = useState<Session | null | undefined>(undefined);
   const [membro, setMembro] = useState<boolean | null>(null);
   const [trocarSenha, setTrocarSenha] = useState(false);
 
   useEffect(() => {
-    const on = () => setTela(telaDoHash());
+    const on = () => { setTela(telaDoHash()); setIdAberto(idDoHash()); };
     window.addEventListener("hashchange", on);
     return () => window.removeEventListener("hashchange", on);
   }, []);
@@ -80,7 +100,7 @@ export default function FinStfvApp() {
     fin.rpc("stfv_membro").then(({ data }) => setMembro(data === true));
   }, [sessao]);
 
-  const ir = (t: string) => { window.location.hash = `#financeiro-stfv/${t}`; };
+  const ir = (t: string, id?: string | null) => { window.location.hash = `#financeiro-stfv/${t}${id ? `/${encodeURIComponent(id)}` : ""}`; };
   const item = (id: string, label: string, icon: JSX.Element, count?: number) => ({ id, label, icon, ...(count ? { count, late: true } : {}) });
   // 15/12: bolinha com o que está pendente pro Financeiro (pedidos de pagamento novos/em andamento).
   const [pendPag, setPendPag] = useState(0);
@@ -95,8 +115,27 @@ export default function FinStfvApp() {
     void contar(); const t = setInterval(contar, 60_000);
     return () => { vivo = false; clearInterval(t); };
   }, [tela, sessao, membro]);
+  // Bolinhas do Atendimento: clientes sem dono e conversas esperando resposta (as mesmas do Financeiro antigo).
+  const [atend, setAtend] = useState({ novos: 0, esperando: 0 });
+  const contarAtend = useCallback(async () => {
+    const [a, c] = await Promise.all([
+      supabase.from("fin_atendimentos").select("id", { count: "exact", head: true }).eq("status", "novo"),
+      supabase.from("rel_wa_fila").select("id", { count: "exact", head: true }).eq("setor", "financeiro").not("aguardando_desde", "is", null),
+    ]);
+    setAtend((v) => ({ novos: a.error ? v.novos : a.count ?? 0, esperando: c.error ? v.esperando : c.count ?? 0 }));
+  }, []);
+  useEffect(() => {
+    if (!sessao || membro !== true) return;
+    void contarAtend();
+    const t = setInterval(() => { if (!document.hidden) void contarAtend(); }, 30_000);
+    return () => clearInterval(t);
+  }, [tela, sessao, membro, contarAtend]);
   const groups = [
     { items: [item("inicio", "Visão geral", Icon.inicio)] },
+    { label: "Atendimento", items: [item("atendimentos", "Atendimentos", Icon.inbox, atend.novos), item("conversas", "Conversas (WhatsApp)", Icon.chat, atend.esperando),
+      item("modelos", "Modelos de mensagem", Icon.modelo)] },
+    // Kanban dos negócios (vendas de cada área): o mesmo quadro das outras áreas, aberto dentro desta casca.
+    { label: "Negócios", items: [{ id: ITEM_KANBAN, label: "Kanban", icon: ICONE_KANBAN }] },
     { label: "Financeiro", items: [item("pagar", "Contas a pagar", Icon.pagamento), item("receber", "Contas a receber", Icon.dinheiro),
       item("extrato", "Extrato de movimentações", Icon.doc), item("competencia", "Visão de competência", Icon.grafico), item("inadimplentes", "Inadimplentes", Icon.alerta), item("conciliacao", "Conciliação bancária", Icon.check), item("solicitacoes", "Solicitações de pagamento", Icon.pagamento, pendPag), item("conferencia", "Conferência de vendas", Icon.check, pendConf), item("cartao", "Compras no cartão", Icon.carteira)] },
     { label: "Relatórios", items: [item("relatorios", "Relatórios", Icon.doc), item("fluxo", "Fluxo de caixa", Icon.kpi), item("dre", "DRE Gerencial", Icon.grafico)] },
@@ -113,9 +152,26 @@ export default function FinStfvApp() {
 
   return (
     <AppShell setor={area} naFinStfv groups={logado ? groups : [{ items: [item("inicio", "Entrar", Icon.cadeado)] }]}
-      active={logado ? (/^(rel-|dre-)/.test(tela) ? "relatorios" : tela) : "inicio"} onNavigate={(id) => (logado ? ir(id) : undefined)} notifications={<SinoDeAvisos />}
+      active={logado ? (/^(rel-|dre-)/.test(tela) ? "relatorios" : tela) : "inicio"} onNavigate={(id) => (!logado ? undefined : id === ITEM_KANBAN ? abrirKanban("stfv") : ir(id))} notifications={<SinoDeAvisos />}
       userActions={userActions} comercial={comercialDividido(currentUser, "sdr")} onBeforeSwitch={sairDoFinStfv}>
       <style>{STFV_CSS}</style>
+      {logado && TELAS_ATENDIMENTO.includes(tela) ? (
+        // Mesma moldura da casca antiga: a tela de conversas calcula a altura contando com ela.
+        <div className="qs-area-conteudo px-4 sm:px-6 lg:px-8 py-6 lg:py-8">
+          <Suspense fallback={<p className="text-[13px]" style={{ color: "var(--ink3)" }}>Carregando…</p>}>
+            {tela === "atendimentos" && (
+              <AtendimentosPage abrirId={idAberto} onAbrirId={(id) => ir("atendimentos", id)} onAbrirConversa={(id) => ir("conversas", id)} />
+            )}
+            {tela === "conversas" && (
+              <AtendimentoPage setor="financeiro" conversaId={idAberto} abrir={(id) => ir("conversas", id)} onMudou={() => void contarAtend()}
+                extraCabecalho={(c, recarregar) => (
+                  <FaixaDoAtendimento conversaId={c.id} onAbrir={(id) => ir("atendimentos", id)} onMudou={() => { recarregar(); void contarAtend(); }} />
+                )} />
+            )}
+            {tela === "modelos" && <ModelosPage />}
+          </Suspense>
+        </div>
+      ) : (
       <Page wide>
         {sessao === undefined || (sessao && membro === null) ? <p style={{ color: "var(--ink3)" }}>Carregando…</p>
           : !sessao ? <Login />
@@ -150,6 +206,7 @@ export default function FinStfvApp() {
             </CadastrosProvider>
           )}
       </Page>
+      )}
       {trocarSenha && <TrocarSenha onFechar={() => setTrocarSenha(false)} />}
     </AppShell>
   );
