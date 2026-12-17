@@ -129,10 +129,10 @@ export const OPS: SetorFluxo = {
         },
         {
           id: "ops-rooming", titulo: "Rooming: quem divide quarto", quem: "Operações", tela: "Expedição › Logística › Rooming",
-          oque: "Quartos por hotel com uma vaga desenhada por lugar. O Ops clica na vaga livre e escolhe quem entra; quem pediu pra dividir aparece primeiro. Baixa Excel.",
-          regras: ["Cada um mostra \"divide com X · origem\" (Ops, Venda, Inscrição ou App).", "O banco barra quarto lotado, separar quem viaja junto, cancelado e 2 quartos no mesmo hotel.", "Quem sai da expedição sai do quarto sozinho.", "Clicar no nome (ou no \"divide com\") abre o perfil da pessoa ali mesmo, sem sair do Rooming (10/12)."],
+          oque: "Quartos por hotel com uma vaga desenhada por lugar. O Ops clica na vaga livre e escolhe quem entra; quem pediu pra dividir aparece primeiro. Baixa Excel. Os quartos vêm agrupados por tipo (Single → Duplo → Twin → Triplo → Compartilhado) e, dentro do tipo, pelo número.",
+          regras: ["Cada um mostra \"divide com X · origem\" (Ops, Venda, Inscrição ou App).", "O banco barra quarto lotado, separar quem viaja junto, cancelado e 2 quartos no mesmo hotel.", "Quem sai da expedição sai do quarto sozinho.", "Clicar no nome (ou no \"divide com\") abre o perfil da pessoa ali mesmo, sem sair do Rooming (10/12).", "Ordem dos quartos: por tipo (Single → Duplo → Twin → Triplo → Compartilhado), depois pelo número; quando há divisão G1/G2, primeiro por grupo. Vale no board, no Excel e na conferência (17/12)."],
           proximos: [{ id: "ops-eventos-viagem", quando: "trocou quarto" }, { id: "ops-pronto-app" }],
-          status: "nao-testado", obs: "Clique de alocar não testado com dado real.", arquivos: ["src/expedicoes/rooming/RoomingBoard.tsx"],
+          status: "nao-testado", obs: "Clique de alocar não testado com dado real.", arquivos: ["src/expedicoes/rooming/RoomingBoard.tsx", "src/expedicoes/rooming/calculos.ts"],
         },
         {
           id: "ops-checklist", titulo: "Checklist por fase", quem: "Operações", tela: "Expedição › Checklist (Timeline, Gráfico, Kanban)",

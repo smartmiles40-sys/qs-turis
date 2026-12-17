@@ -28,6 +28,14 @@ export function chaveTrecho(q: { hotel_cidade: string | null; check_in: string |
 export const cmpNumero = (a: QuartoRow, b: QuartoRow) =>
   String(a.numero).localeCompare(String(b.numero), "pt-BR", { numeric: true }) || a.created_at.localeCompare(b.created_at) || a.id.localeCompare(b.id);
 
+/** 17/12 (Bruno): ordem dos tipos de quarto no Rooming (board, Excel e conferência).
+ *  Case-insensitive; tipo fora da lista (ou vazio) vai pro fim. */
+const ORDEM_TIPO_QUARTO = ["single", "duplo", "twin", "triplo", "compartilhado"];
+export const prioridadeTipoQuarto = (q: QuartoRow) => {
+  const i = ORDEM_TIPO_QUARTO.indexOf(String(q.tipo ?? "").trim().toLowerCase());
+  return i < 0 ? ORDEM_TIPO_QUARTO.length : i;
+};
+
 export interface Trecho {
   key: string;
   hotel_cidade: string | null;
@@ -132,8 +140,13 @@ export function calcularRooming(d: DadosRooming, aloc: AlocacaoQuartoRow[]) {
     return g2 ? "G2" : null;
   };
   const prioridadeQuarto = (q: QuartoRow) => { const g = grupoDoQuarto(q); return g === "G1" ? 0 : g === "G2" ? 1 : 2; };
+  // 17/12: dentro de cada hotel (e de cada grupo G1/G2, quando há divisão), os quartos ficam
+  // agrupados por TIPO (Single → Duplo → Twin → Triplo → Compartilhado) e, dentro do tipo, pelo número.
   const quartosOrdenados = (t: Trecho) =>
-    [...t.quartos].sort((a, b) => (temGrupos ? prioridadeQuarto(a) - prioridadeQuarto(b) : 0) || cmpNumero(a, b));
+    [...t.quartos].sort((a, b) =>
+      (temGrupos ? prioridadeQuarto(a) - prioridadeQuarto(b) : 0)
+      || prioridadeTipoQuarto(a) - prioridadeTipoQuarto(b)
+      || cmpNumero(a, b));
 
   const grupoDoTrecho = (t: Trecho): GrupoTrecho => {
     const gs = new Set<Grupo>();
