@@ -64,6 +64,7 @@ export function ContasFinanceirasPage() {
                 <td>{c.ativa ? "Ativa" : "Inativa"}</td>
                 <td><MenuAcoes itens={[
                   { rotulo: "Editar", onClick: () => setEditar(c) },
+                  { rotulo: "Movimentações", onClick: () => { try { sessionStorage.setItem("stfv_mov_conta", c.id); } catch { /* */ } window.location.hash = "#financeiro-stfv/movimentacoes"; } },
                   { rotulo: c.ativa ? "Inativar" : "Ativar", onClick: async () => { try { ok(await fin.from("stfv_contas").update({ ativa: !c.ativa }).eq("id", c.id)); await cad.recarregar(); } catch (e) { avisar(msgErro(e), true); } } },
                   { rotulo: "Excluir", perigo: true, onClick: async () => { if (!confirm(`Excluir a conta "${c.nome}"? Só é possível se não tiver movimentação.`)) return; try { ok(await fin.from("stfv_contas").delete().eq("id", c.id)); await cad.recarregar(); avisar("Conta excluída."); } catch (e) { avisar("Não excluiu: a conta tem movimentação. Inative em vez de excluir.", true); void e; } } },
                 ]} /></td>
