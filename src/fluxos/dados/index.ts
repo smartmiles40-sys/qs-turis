@@ -25,6 +25,7 @@ export const VISAO_GERAL: { setor: string; titulo: string; texto: string }[] = [
 ];
 
 export const MUDANCAS: Mudanca[] = [
+  { data: "18/12/2026", setor: "geral", texto: "Meu e-mail agora abre dentro do setor, com o menu do lado (igual ao Kanban): não some mais o menu. Clicar em qualquer outro item do menu fecha o e-mail." },
   { data: "18/12/2026", setor: "closer", texto: "Kanban: o cartão procura primeiro a venda do próprio negócio; a do \"ID pai\" (titular da família) só quando o negócio não tem venda. \"Começar a venda\" cria sempre no negócio do próprio cartão — antes, um negócio com \"ID pai\" antigo abriu e criou a venda no cliente errado." },
   { data: "18/12/2026", setor: "comercial", texto: "Remarcar reunião: agora dá pra ANTECIPAR. A escolha de dia abria no dia da reunião antiga, então a de amanhã não mostrava o hoje. Agora abre em hoje (com o dia da reunião já marcado) e o \"‹ semana\" para em hoje, sem cair em dias que já passaram." },
   { data: "18/12/2026", setor: "geral", texto: "Caixa de e-mail dentro do QS, com cara de Gmail: cada pessoa conecta uma vez o próprio e-mail da TurboCloud (a senha fica guardada no cofre do QS) e lê, responde, encaminha, escreve, anexa, busca e apaga sem sair do QS. Os e-mails novos chegam sozinhos a cada 2 minutos (ou no botão Atualizar), e o que é enviado pelo QS também aparece em Enviados no webmail. Cada um vê só o próprio e-mail (0541)." },

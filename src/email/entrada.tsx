@@ -2,21 +2,35 @@
 // Porta de entrada da Caixa de e-mail (18/12/2026). Leve: menus e App importam daqui.
 //   #email  → caixa de e-mail da pessoa logada (cada um vê só o próprio)
 
+import { useSyncExternalStore } from "react";
+
 export const ITEM_EMAIL = "email";
 
 export const ehHashDoEmail = () => /^#\/?email(\/|\?|$)/.test(window.location.hash);
 
 const CHAVE_VOLTA = "qs_email_volta";
 
-/** Abre a caixa de e-mail lembrando de onde a pessoa veio (o "Voltar" leva pra lá). */
+// Aberta pelo menu (18/12, pedido do usuário): o e-mail entra no lugar das telas,
+// DENTRO da casca (menu lateral continua), sem trocar o endereço nem o setor.
+// Clicar em qualquer outro item do menu fecha. #email direto continua em tela cheia.
+let aberto = false;
+const ouvintes = new Set<() => void>();
+const avisar = () => ouvintes.forEach((f) => f());
+
 export function abrirEmail() {
-  try {
-    if (!ehHashDoEmail()) sessionStorage.setItem(CHAVE_VOLTA, window.location.hash);
-  } catch { /* sem storage */ }
-  window.location.hash = "#email";
+  if (!aberto) { aberto = true; avisar(); }
+}
+
+export function fecharEmail() {
+  if (aberto) { aberto = false; avisar(); }
+}
+
+export function useEmailAberto(): boolean {
+  return useSyncExternalStore((cb) => { ouvintes.add(cb); return () => { ouvintes.delete(cb); }; }, () => aberto);
 }
 
 export function voltarDoEmail() {
+  if (aberto) { fecharEmail(); return; }
   let h = "";
   try { h = sessionStorage.getItem(CHAVE_VOLTA) ?? ""; } catch { /* nada */ }
   if (h && !/^#\/?email(\/|\?|$)/.test(h)) { window.location.hash = h; return; }
