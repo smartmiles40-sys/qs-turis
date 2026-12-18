@@ -50,14 +50,29 @@ export interface VendaDoCartaoKb {
 const soDigitos = (v: unknown) => String(v ?? "").replace(/\D/g, "");
 
 /**
- * O negócio do Bitrix que tem o cartão do Pipeline. Card de pessoa da família
- * (tem "ID pai") → o do titular, que é onde a venda mora.
+ * O negócio do Bitrix do PRÓPRIO cartão. É nele que "Começar a venda" cria a venda.
+ * 18/12: antes ia direto pro "ID pai" e a venda de uma cliente abriu (e foi criada)
+ * no negócio antigo de outra pessoa que estava no campo "ID pai".
  */
 export function dealDaVenda(c: Pick<KbCartao, "bitrix_deal_id" | "campos_bitrix">): string | null {
-  const pai = soDigitos((c.campos_bitrix ?? {})[CAMPO_ID_PAI]);
-  if (pai) return pai;
   const d = soDigitos(c.bitrix_deal_id);
   return d || null;
+}
+
+/** Os negócios onde a venda do cartão pode estar: o próprio e, se houver, o do "ID pai". */
+export function dealsDoCartao(c: Pick<KbCartao, "bitrix_deal_id" | "campos_bitrix">): string[] {
+  const proprio = dealDaVenda(c);
+  const pai = soDigitos((c.campos_bitrix ?? {})[CAMPO_ID_PAI]);
+  return [...new Set([proprio, pai].filter((d): d is string => !!d))];
+}
+
+/**
+ * A venda do cartão: a do próprio negócio primeiro. Só sem ela vale a do "ID pai"
+ * (pessoa da família cuja venda mora no cartão do titular).
+ */
+export function acharVenda<V>(c: Pick<KbCartao, "bitrix_deal_id" | "campos_bitrix">, vendas: Map<string, V>): V | undefined {
+  for (const d of dealsDoCartao(c)) { const v = vendas.get(d); if (v) return v; }
+  return undefined;
 }
 
 /** O cartão é de uma pessoa da família (não do titular)? */

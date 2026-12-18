@@ -34,7 +34,8 @@ export function BarraDaVenda({ cartao, venda, deal, usuario, usuarios, onAbrir, 
   const [erro, setErro] = useState<string | null>(null);
 
   if (venda === undefined) return <div className="kb-venda"><span className="kb-venda__sub">Procurando a venda deste cliente…</span></div>;
-  const familiar = ehCardDeFamiliar(cartao);
+  // A venda achada é a do "ID pai" (titular da família), não a deste negócio.
+  const familiar = !!venda && ehCardDeFamiliar(cartao) && venda.deal_id !== deal;
 
   if (venda) {
     const selos = selosDaVenda(venda);

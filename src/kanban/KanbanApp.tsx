@@ -35,7 +35,7 @@ import type { ExtrasDoLead, FiltrosQuadro, KbCampo, KbCartao, KbEtapa, KbFunil, 
 import { PainelDaVenda } from "./VendaNaFicha";
 import PerguntaDaVenda, { type Pergunta, type Resposta } from "./PerguntaDaVenda";
 import { moverVenda, salvarForecast, vendasDosCartoes } from "./vendaApi";
-import { FUNIL_DO_PIPELINE, dealDaVenda, decidirSoltar, selosDaVenda, type VendaDoCartaoKb } from "./vendaPipeline";
+import { FUNIL_DO_PIPELINE, acharVenda, dealsDoCartao, decidirSoltar, selosDaVenda, type VendaDoCartaoKb } from "./vendaPipeline";
 import type { Etapa } from "@/closer/lib";
 import "./kanban.css";
 
@@ -285,8 +285,7 @@ export default function KanbanApp({ usuario, embutido = false }: { usuario: Usua
       // o Pipeline escolhe a coluna do Bitrix pela etapa (ex.: "Gerar Pagamento" → "Em Emissão")
       if (novo.funil_id !== funilId) trocarNaTela(novo, para, null);
       else trocarNaTela(novo, para, novo.etapa_id, 0);
-      const deal = dealDaVenda(cartao);
-      if (deal) setVendas((m) => { const n = new Map(m); const v = n.get(deal); if (v) n.set(deal, { ...v, etapa }); return n; });
+      setVendas((m) => { const n = new Map(m); const v = n.get(venda.deal_id); if (v) n.set(venda.deal_id, { ...v, etapa }); return n; });
       if (r.avisoBitrix) setAviso({ tom: "erro", texto: r.avisoBitrix });
       return novo;
     } catch (e) {
@@ -302,7 +301,7 @@ export default function KanbanApp({ usuario, embutido = false }: { usuario: Usua
     const de = cartao.etapa_id;
     if (de === para) return cartao;
     // Comercial 1 com venda no Pipeline: as regras do Pipeline valem aqui (18/12).
-    const venda = cartao.funil_id === FUNIL_DO_PIPELINE ? vendas.get(dealDaVenda(cartao) ?? "") : undefined;
+    const venda = cartao.funil_id === FUNIL_DO_PIPELINE ? acharVenda(cartao, vendas) : undefined;
     const col = etapas.find((e) => e.id === para);
     if (venda && col) {
       const d = decidirSoltar(venda, col);
@@ -355,7 +354,7 @@ export default function KanbanApp({ usuario, embutido = false }: { usuario: Usua
 
   // Lê a venda de cada cartão do Comercial 1 que apareceu no quadro (uma vez por negócio).
   const dealsDoQuadro = useMemo(() => (funilId !== FUNIL_DO_PIPELINE ? "" : [...new Set(
-    Object.values(colunas).flatMap((c) => c.cartoes.map((x) => dealDaVenda(x)).filter((d): d is string => !!d)),
+    Object.values(colunas).flatMap((c) => c.cartoes.flatMap((x) => dealsDoCartao(x))),
   )].sort().join(",")), [colunas, funilId]);
   const versaoLida = useRef(0);
   useEffect(() => {
@@ -592,7 +591,7 @@ export default function KanbanApp({ usuario, embutido = false }: { usuario: Usua
                   arrastando={arrastando?.id === c.id} agora={agora} hashDoLead={hashDoLead}
                   onAbrir={() => setFicha({ id: c.id })} onAtividade={() => setFicha({ id: c.id, focar: true })}
                   onArrastar={() => setArrastando(c)} onSoltarArrasto={() => { setArrastando(null); setAlvo(null); }}
-                  selos={funilId === FUNIL_DO_PIPELINE ? (() => { const v = vendas.get(dealDaVenda(c) ?? ""); return v ? selosDaVenda(v, agora) : undefined; })() : undefined} />
+                  selos={funilId === FUNIL_DO_PIPELINE ? (() => { const v = acharVenda(c, vendas); return v ? selosDaVenda(v, agora) : undefined; })() : undefined} />
               ))}
             </Coluna>
           ))}
