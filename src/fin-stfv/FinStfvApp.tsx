@@ -62,7 +62,7 @@ const TELAS: Record<string, { titulo: string; sub: string }> = {
   conferencia: { titulo: "Conferência de vendas", sub: "Toda venda nova do Comercial, Relacionamento e Operacional: valor, links/Pix e se o dinheiro caiu." },
   cartao: { titulo: "Compras no cartão", sub: "Tudo o que os setores gastaram no cartão da empresa: cartão, centro de custo e venda. Confira ou marque divergência." },
   conciliacao: { titulo: "Conciliação bancária", sub: "Importe o extrato .OFX e concilie com os lançamentos." },
-  movimentacoes: { titulo: "Movimentações por banco", sub: "Dia a dia de cada banco: o que está lançado no sistema × o que mexeu no extrato. Mostra o dia sem extrato e o valor não conciliado." },
+  movimentacoes: { titulo: "Extrato de movimentações", sub: "Por banco, dia a dia: o que está lançado no sistema × o que mexeu no extrato. Concilie, edite ou exclua pela linha." },
   contas: { titulo: "Contas financeiras", sub: "Bancos, aplicações e cartões, com saldo." },
   categorias: { titulo: "Categorias financeiras", sub: "Plano de contas." },
   centros: { titulo: "Centros de custo", sub: "" },
@@ -156,7 +156,7 @@ export default function FinStfvApp() {
     // Kanban dos negócios (vendas de cada área): o mesmo quadro das outras áreas, aberto dentro desta casca.
     { label: "Negócios", items: [{ id: ITEM_KANBAN, label: "Kanban", icon: ICONE_KANBAN }] },
     { label: "Financeiro", items: [item("pagar", "Contas a pagar", Icon.pagamento), item("receber", "Contas a receber", Icon.dinheiro),
-      item("extrato", "Extrato de movimentações", Icon.doc), item("competencia", "Visão de competência", Icon.grafico), item("inadimplentes", "Inadimplentes", Icon.alerta), item("conciliacao", "Conciliação bancária", Icon.check), item("movimentacoes", "Movimentações por banco", Icon.carteira), item("solicitacoes", "Solicitações de pagamento", Icon.pagamento, pendPag), item("conferencia", "Conferência de vendas", Icon.check, pendConf), item("cartao", "Compras no cartão", Icon.carteira)] },
+      item("extrato", "Extrato de movimentações", Icon.doc), item("competencia", "Visão de competência", Icon.grafico), item("inadimplentes", "Inadimplentes", Icon.alerta), item("conciliacao", "Conciliação bancária", Icon.check), item("solicitacoes", "Solicitações de pagamento", Icon.pagamento, pendPag), item("conferencia", "Conferência de vendas", Icon.check, pendConf), item("cartao", "Compras no cartão", Icon.carteira)] },
     { label: "Relatórios", items: [item("relatorios", "Relatórios", Icon.doc), item("fluxo", "Fluxo de caixa", Icon.kpi), item("dre", "DRE Gerencial", Icon.grafico)] },
     { label: "Cadastros", items: [item("contas", "Contas financeiras", Icon.carteira), item("categorias", "Categorias financeiras", Icon.funil),
       item("centros", "Centros de custo", Icon.mapa), item("clientes", "Clientes", Icon.cliente), item("fornecedores", "Fornecedores", Icon.fornecedor)] },
@@ -171,7 +171,7 @@ export default function FinStfvApp() {
 
   return (
     <AppShell setor={area} naFinStfv groups={logado ? groups : [{ items: [item("inicio", "Entrar", Icon.cadeado)] }]}
-      active={logado ? (/^(rel-|dre-)/.test(tela) ? "relatorios" : tela) : "inicio"} onNavigate={(id) => (!logado ? undefined : id === ITEM_KANBAN ? abrirKanban("stfv") : ir(id))} notifications={<SinoDeAvisos />}
+      active={logado ? (/^(rel-|dre-)/.test(tela) ? "relatorios" : tela === "movimentacoes" ? "extrato" : tela) : "inicio"} onNavigate={(id) => (!logado ? undefined : id === ITEM_KANBAN ? abrirKanban("stfv") : ir(id))} notifications={<SinoDeAvisos />}
       userActions={userActions} comercial={comercialDividido(currentUser, "sdr")} onBeforeSwitch={sairDoFinStfv}>
       <style>{STFV_CSS}</style>
       {logado && TELAS_ATENDIMENTO.includes(tela) ? (
@@ -201,6 +201,12 @@ export default function FinStfvApp() {
               {tela === "inicio" && <VisaoGeral />}
               {tela === "pagar" && <ContasPage key="pagar" tipo="pagar" />}
               {tela === "receber" && (soReceber ? <ReceberConsulta /> : <ContasPage key="receber" tipo="receber" />)}
+              {(tela === "extrato" || tela === "movimentacoes") && (
+                <div className="mvb-abas" role="tablist" style={{ marginTop: 0 }}>
+                  <button type="button" role="tab" data-on={tela === "extrato" ? "1" : undefined} onClick={() => ir("extrato")}>Todas as contas</button>
+                  <button type="button" role="tab" data-on={tela === "movimentacoes" ? "1" : undefined} onClick={() => ir("movimentacoes")}>Por banco (dia a dia × extrato)</button>
+                </div>
+              )}
               {tela === "extrato" && <ExtratoPage />}
               {tela === "competencia" && <CompetenciaPage />}
               {tela === "fluxo" && <FluxoCaixaPage />}

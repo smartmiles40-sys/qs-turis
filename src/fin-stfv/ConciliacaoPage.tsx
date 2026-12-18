@@ -153,7 +153,7 @@ export default function ConciliacaoPage() {
   );
 }
 
-function LinhaConc({ l, abertos, onFeito, onErro }: { l: LinhaBanco; abertos: ParcelaV[]; onFeito: (m: string) => void; onErro: (m: string) => void }) {
+export function LinhaConc({ l, abertos, onFeito, onErro }: { l: LinhaBanco; abertos: ParcelaV[]; onFeito: (m: string) => void; onErro: (m: string) => void }) {
   const idx = useIndices();
   const cadL = useCad();
   /** 14/12 (Milena): cadastrar cliente/fornecedor direto daqui — 15/12: no formulário completo (CPF/CNPJ…), nome já preenchido. */

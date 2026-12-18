@@ -8,11 +8,15 @@
 // -----------------------------------------------------------------------------
 import { useEffect, useMemo, useState } from "react";
 import { fin, ok, todos } from "./db";
-import { saldos } from "./api";
-import { ultimoPeriodo } from "./conciliacao";
-import { Botao, Sel, useAviso, useCad, msgErro } from "./comp";
+import { excluirLancamentos, excluirTransferencia, saldos } from "./api";
+import { abertosParaConciliar, arquivar, desfazerConciliacao, janela, ultimoPeriodo, type LinhaBanco } from "./conciliacao";
+import { Botao, MenuAcoes, Modal, Sel, useAviso, useCad, msgErro } from "./comp";
+import type { ParcelaV, TipoLanc } from "./db";
+import { LinhaConc } from "./ConciliacaoPage";
+import LancamentoForm from "./LancamentoForm";
+import { DetalheModal } from "./Janelas";
 import { brl, dataBR, deYmd, hoje, nomeMes, somaDias, ymd } from "./fmt";
-import { diaTemPendencia, montarDias, ROTULO_SITUACAO, type Dia, type LinhaExt, type MovSis, type Par, type Situacao } from "./movBancoRegras";
+import { diaTemPendencia, montarDias, ROTULO_SITUACAO, type Dia, type MovSis, type Par, type Situacao } from "./movBancoRegras";
 
 const CHAVE_CONTA = "stfv_mov_conta";
 const SEMANA = ["domingo", "segunda-feira", "terça-feira", "quarta-feira", "quinta-feira", "sexta-feira", "sábado"];
@@ -27,7 +31,7 @@ const COR: Record<Situacao, { bg: string; ink: string }> = {
   arquivado: { bg: "var(--zebra, #F1F3F5)", ink: "var(--ink3)" },
 };
 
-interface Dados { dias: Dia[]; pendentesTotal: { n: number; valor: number }; ult: Awaited<ReturnType<typeof ultimoPeriodo>>; saldoAtual: number }
+interface Dados { dias: Dia[]; linhas: Record<string, LinhaBanco>; pendentesTotal: { n: number; valor: number }; ult: Awaited<ReturnType<typeof ultimoPeriodo>>; saldoAtual: number }
 
 export default function MovimentacoesBanco() {
   const cad = useCad();
@@ -42,6 +46,12 @@ export default function MovimentacoesBanco() {
   const [dados, setDados] = useState<Dados | null>(null);
   const [carregando, setCarregando] = useState(false);
   const [abertos, setAbertos] = useState<Record<string, boolean>>({});
+  const [rodada, setRodada] = useState(0);
+  const [conc, setConc] = useState<{ l: LinhaBanco; abertos: ParcelaV[] | null } | null>(null);
+  const [detalhe, setDetalhe] = useState<string | null>(null);
+  const [editar, setEditar] = useState<{ id: string; tipo: TipoLanc } | null>(null);
+  const recarregar = (msg?: string) => { if (msg) avisar(msg); setRodada((n) => n + 1); };
+  const rodar = async (fn: () => Promise<unknown>, msg: string) => { try { await fn(); recarregar(msg); } catch (e) { avisar(msgErro(e), true); } };
 
   useEffect(() => {
     if (contaId || !contasLista.length) return;
@@ -61,9 +71,9 @@ export default function MovimentacoesBanco() {
       // Janela ±10 dias para achar o par de um lançamento conciliado com o extrato de outro dia.
       const jDe = somaDias(de, -10), jAte = somaDias(ate, 10);
       const [movs, exts, sal, ult, pend, depois] = await Promise.all([
-        todos<MovSis>((a, b) => fin.from("stfv_v_movimentos").select("id, origem, data, valor, descricao, categoria_id, pessoa_id, lancamento_id")
+        todos<MovSis>((a, b) => fin.from("stfv_v_movimentos").select("id, origem, tipo, data, valor, descricao, categoria_id, pessoa_id, lancamento_id")
           .eq("conta_id", conta.id).gte("data", jDe).lte("data", jAte).order("data").order("id").range(a, b)),
-        todos<LinhaExt>((a, b) => fin.from("stfv_extrato_bancario").select("id, data, valor, descricao, status, baixa_id, transferencia_id, auto")
+        todos<LinhaBanco>((a, b) => fin.from("stfv_extrato_bancario").select("*")
           .eq("conta_id", conta.id).gte("data", jDe).lte("data", jAte).order("data").order("id").range(a, b)),
         saldos(),
         ultimoPeriodo(conta.id),
@@ -83,18 +93,57 @@ export default function MovimentacoesBanco() {
       const desdeInicial = (d: string) => !conta.saldo_inicial_data || d >= conta.saldo_inicial_data;
       const saldoAntes = saldoAtual - depois.filter((x) => desdeInicial(x.data)).reduce((s, x) => s + Number(x.valor), 0);
       const dias = montarDias({ de, ate, movs: ms, exts: es, extratoDe, saldoAntes });
-      if (vivo) setDados({ dias, ult, saldoAtual, pendentesTotal: { n: pend.length, valor: pend.reduce((s, x) => s + Number(x.valor), 0) } });
+      if (vivo) setDados({ dias, ult, linhas: Object.fromEntries(es.map((e) => [e.id, e])), saldoAtual, pendentesTotal: { n: pend.length, valor: pend.reduce((s, x) => s + Number(x.valor), 0) } });
     })().catch((e) => avisar(msgErro(e), true)).finally(() => { if (vivo) setCarregando(false); });
     return () => { vivo = false; };
-  }, [conta, de, ate, avisar]);
+  }, [conta, de, ate, avisar, rodada]);
 
   const dias = dados?.dias ?? [];
   const comPend = dias.filter(diaTemPendencia);
-  const visiveis = (filtro === "ok" ? dias.filter((d) => !diaTemPendencia(d)) : filtro === "pend" ? comPend : dias).slice().reverse();
+  const filtroEf: Filtro = aba === "pend" ? "pend" : filtro;
+  const visiveis = (filtroEf === "ok" ? dias.filter((d) => !diaTemPendencia(d)) : filtroEf === "pend" ? comPend : dias).slice().reverse();
   const mover = (n: number) => { const d = deYmd(de); setMes(ymd(new Date(d.getFullYear(), d.getMonth() + n, 1)).slice(0, 7)); };
   const irConc = () => { try { sessionStorage.setItem("stfv_conc_conta", contaId); } catch { /* */ } window.location.hash = "#financeiro-stfv/conciliacao"; };
   const nomeCat = (id: string | null) => (id ? cad.categorias.find((c) => c.id === id)?.nome ?? "" : "");
   const nomePessoa = (id: string | null) => (id ? cad.pessoas.find((p) => p.id === id)?.nome ?? "" : "");
+
+  async function abrirConciliar(id: string) {
+    const l = dados?.linhas[id];
+    if (!l) return;
+    setConc({ l, abertos: null });
+    try { const j = janela([l]); const ab = await abertosParaConciliar(j.de, j.ate); setConc((c) => (c && c.l.id === l.id ? { ...c, abertos: ab } : c)); }
+    catch (e) { avisar(msgErro(e), true); setConc(null); }
+  }
+  /** Ações da linha: as do lançamento do sistema (m) e, na 1ª linha do par, as do extrato. */
+  const acoes = (p: Par, m: MovSis | undefined, primeira: boolean) => {
+    const itens: { rotulo: string; onClick: () => void; perigo?: boolean }[] = [];
+    const l = p.ext ? dados?.linhas[p.ext.id] : undefined;
+    if (primeira && l) {
+      if (l.status === "pendente") {
+        itens.push({ rotulo: "Conciliar", onClick: () => void abrirConciliar(l.id) });
+        itens.push({ rotulo: "Ignorar (arquivar)", onClick: () => void rodar(() => arquivar(l), "Linha do banco ignorada.") });
+      } else if (l.status === "conciliado") {
+        itens.push({ rotulo: "Desfazer conciliação", perigo: true, onClick: () => { if (confirm("Desfazer a conciliação? A baixa/transferência criada por ela será apagada e a linha do banco volta para pendente.")) void rodar(() => desfazerConciliacao(l), "Conciliação desfeita."); } });
+      } else {
+        itens.push({ rotulo: "Voltar para pendentes", onClick: () => void rodar(() => arquivar(l, true), "Voltou para pendentes.") });
+      }
+    }
+    if (m) {
+      const nome = p.sis.length > 1 ? ` · ${(m.descricao ?? "").slice(0, 28)}` : "";
+      if (m.origem === "baixa" && m.lancamento_id) {
+        const tipo: TipoLanc = m.tipo === "pagar" ? "pagar" : "receber";
+        itens.push({ rotulo: `Ver detalhes${nome}`, onClick: () => setDetalhe(m.lancamento_id) });
+        itens.push({ rotulo: `Editar lançamento${nome}`, onClick: () => setEditar({ id: m.lancamento_id!, tipo }) });
+        if (!p.ext) {
+          itens.push({ rotulo: `Voltar para em aberto${nome}`, onClick: () => { if (confirm(`Apagar este ${tipo === "pagar" ? "pagamento" : "recebimento"} (R$ ${brl(m.valor)})? O lançamento continua, só volta para em aberto.`)) void rodar(async () => ok(await fin.from("stfv_baixas").delete().eq("id", m.id)), "Voltou para em aberto."); } });
+          itens.push({ rotulo: `Excluir lançamento${nome}`, perigo: true, onClick: () => { if (confirm(`Excluir o lançamento "${m.descricao ?? ""}" inteiro (todas as parcelas)?`)) void rodar(() => excluirLancamentos([m.lancamento_id!]), "Lançamento excluído."); } });
+        }
+      } else if (m.origem !== "baixa" && !p.ext) {
+        itens.push({ rotulo: `Excluir transferência${nome}`, perigo: true, onClick: () => { if (confirm("Excluir esta transferência (sai das duas contas)?")) void rodar(() => excluirTransferencia(m.id), "Transferência excluída."); } });
+      }
+    }
+    return itens;
+  };
 
   return (
     <div>
@@ -131,19 +180,20 @@ export default function MovimentacoesBanco() {
       )}
 
       <div className="mvb-abas">
-        <button type="button" data-on={aba === "pend" ? "1" : undefined} onClick={() => { setAba("pend"); irConc(); }}>
+        <button type="button" data-on={aba === "pend" ? "1" : undefined} onClick={() => setAba("pend")}>
           Conciliações pendentes {dados?.pendentesTotal.n ? <i>{dados.pendentesTotal.n}</i> : null}
         </button>
         <button type="button" data-on={aba === "mov" ? "1" : undefined} onClick={() => setAba("mov")}>Movimentações</button>
       </div>
 
-      <div className="mvb-filtros">
+      {aba === "mov" && <div className="mvb-filtros">
         {([["tudo", "Tudo", dias.length], ["ok", "Dias sem pendências", dias.length - comPend.length], ["pend", "Dias com pendências", comPend.length]] as const).map(([id, rot, n]) => (
           <button key={id} type="button" className="stfv-card" data-on={filtro === id ? "1" : undefined} onClick={() => setFiltro(id)}>
             <span>{rot}</span><b style={{ color: id === "pend" && n ? "var(--warn-ink)" : undefined }}>{n}</b>
           </button>
         ))}
-      </div>
+      </div>}
+      {aba === "pend" && <p style={{ fontSize: 13, color: "var(--ink2)", margin: "0 0 10px" }}>Só os dias com pendência neste mês. Use <b>Ações › Conciliar</b> na linha do banco. <button type="button" style={{ color: "var(--rel-ink)", fontWeight: 600 }} onClick={irConc}>Abrir a Conciliação bancária completa (importar .OFX)</button></p>}
 
       {carregando && !dados ? <p style={{ color: "var(--ink3)" }}>Carregando…</p>
         : !visiveis.length ? <div className="rel-card" style={{ padding: 24, color: "var(--ink3)", textAlign: "center" }}>
@@ -171,8 +221,8 @@ export default function MovimentacoesBanco() {
                   </button>
                   {aberto && (
                     <table className="stfv-tab mvb-tab">
-                      <thead><tr><th style={{ width: "40%" }}>Lançado no sistema</th><th className="num">Valor</th><th style={{ width: 130 }}>Conciliação</th><th style={{ width: "30%" }}>Movimentado no banco</th><th className="num">Valor</th></tr></thead>
-                      <tbody>{d.pares.map((p) => <LinhaPar key={p.chave} p={p} cat={nomeCat} pessoa={nomePessoa} />)}</tbody>
+                      <thead><tr><th style={{ width: "40%" }}>Lançado no sistema</th><th className="num">Valor</th><th style={{ width: 130 }}>Conciliação</th><th style={{ width: "30%" }}>Movimentado no banco</th><th className="num">Valor</th><th style={{ width: 60 }} /></tr></thead>
+                      <tbody>{d.pares.map((p) => <LinhaPar key={p.chave} p={p} cat={nomeCat} pessoa={nomePessoa} acoes={acoes} />)}</tbody>
                     </table>
                   )}
                 </section>
@@ -184,12 +234,22 @@ export default function MovimentacoesBanco() {
         "Banco" é a soma das linhas do extrato importado no dia (o extrato .OFX não traz o saldo do banco dia a dia; o saldo mostrado é o do sistema).
         "Sem extrato" = o sistema tem lançamento num dia em que nenhum extrato foi importado.
       </p>
+      {conc && (
+        <Modal aberto titulo="Conciliar lançamento do banco" largura={980} onFechar={() => setConc(null)}>
+          {conc.abertos === null ? <p style={{ color: "var(--ink3)" }}>Carregando sugestões…</p>
+            : <LinhaConc l={conc.l} abertos={conc.abertos} onFeito={(m) => { setConc(null); recarregar(m); }} onErro={(m) => avisar(m, true)} />}
+        </Modal>
+      )}
+      {detalhe && <DetalheModal lancId={detalhe} onFechar={() => setDetalhe(null)} onMudou={(m) => recarregar(m)}
+        onEditar={(id, tipo) => { setDetalhe(null); setEditar({ id, tipo }); }} onClonar={() => avisar("Para clonar, use Contas a pagar/receber.")} />}
+      {editar && <LancamentoForm tipo={editar.tipo} editarId={editar.id} onFechar={() => setEditar(null)} onSalvo={(m) => { setEditar(null); recarregar(m); }} />}
       {aviso}
     </div>
   );
 }
 
-function LinhaPar({ p, cat, pessoa }: { p: Par; cat: (id: string | null) => string; pessoa: (id: string | null) => string }) {
+type Acoes = (p: Par, m: MovSis | undefined, primeira: boolean) => { rotulo: string; onClick: () => void; perigo?: boolean }[];
+function LinhaPar({ p, cat, pessoa, acoes }: { p: Par; cat: (id: string | null) => string; pessoa: (id: string | null) => string; acoes: Acoes }) {
   const cor = COR[p.situacao];
   const rot = p.situacao === "conciliado" ? (p.automatico ? "Conciliado automático" : "Conciliado") : ROTULO_SITUACAO[p.situacao];
   const linhas = Math.max(1, p.sis.length);
@@ -211,6 +271,7 @@ function LinhaPar({ p, cat, pessoa }: { p: Par; cat: (id: string | null) => stri
               {p.ext.data !== (m?.data ?? p.ext.data) && <small style={{ color: "var(--ink3)" }}>no banco em {dataBR(p.ext.data)}</small>}
             </> : <span style={{ color: "var(--ink3)" }}>{p.situacao === "sem_extrato" ? "— extrato do dia não importado" : "— não aparece no extrato"}</span>}</td>}
             {i === 0 && <td rowSpan={linhas} className="num" style={{ color: p.ext && p.ext.valor < 0 ? "var(--err-ink)" : undefined }}>{p.ext ? brl(p.ext.valor) : ""}</td>}
+            <td>{(() => { const it = acoes(p, m, i === 0); return it.length ? <MenuAcoes itens={it} /> : null; })()}</td>
           </tr>
         );
       })}
@@ -229,10 +290,6 @@ const CSS = `
 .mvb-topo span { font-size: 12px; color: var(--ink3); }
 .mvb-topo b { font-size: 18px; font-variant-numeric: tabular-nums; }
 .mvb-topo small { font-size: 11.5px; color: var(--ink3); }
-.mvb-abas { display: flex; gap: 4px; border-bottom: 1px solid var(--line, #E5E7EB); margin: 8px 0 12px; }
-.mvb-abas button { padding: 9px 14px; font-size: 13.5px; font-weight: 600; color: var(--ink3); border-bottom: 2px solid transparent; margin-bottom: -1px; display: inline-flex; gap: 6px; align-items: center; }
-.mvb-abas button[data-on] { color: var(--rel-ink); border-bottom-color: var(--rel); }
-.mvb-abas i { font-style: normal; font-size: 11px; background: var(--warn-bg); color: var(--warn-ink); border-radius: 999px; padding: 1px 7px; }
 .mvb-filtros { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; margin-bottom: 12px; }
 .mvb-dias { display: flex; flex-direction: column; gap: 10px; }
 .mvb-dia { padding: 0; overflow-x: auto; }
