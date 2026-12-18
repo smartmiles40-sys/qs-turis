@@ -7,7 +7,9 @@
 // Correções em relação ao antigo: a data do "Adicionar dia" não pula por fuso,
 // título vazio não é gravado (a coluna é obrigatória) e excluir o dia apaga as
 // fotos do Storage em vez de deixá-las órfãs.
-import { useRef, useState } from "react";
+// 18/12 (Bruno): as "Fotos do dia" aceitam ARRASTAR do computador — solta em
+// cima do bloco e já sobe. O que não for imagem fica de fora, com aviso.
+import { useRef, useState, type DragEvent } from "react";
 import { addDays, format, parseISO } from "date-fns";
 import { Botao, Campo, Entrada } from "@/rel/ui";
 import { useExp } from "../contexto";
@@ -168,11 +170,19 @@ function FotosDia({ expedicaoId, diaId, fotos, arquivos, links, onMudou }: {
 }) {
   const { avisar } = useExp();
   const [enviando, setEnviando] = useState<string | null>(null);
+  // 18/12 (Bruno): arrastar a foto do computador direto pra cá, sem abrir o seletor.
+  const [arrastando, setArrastando] = useState(false);
+  // dragenter/dragleave disparam também nos filhos: conta a profundidade pra não piscar.
+  const profundidade = useRef(0);
   const ref = useRef<HTMLInputElement>(null);
 
-  async function enviar(lista: FileList | null) {
-    const fs = Array.from(lista ?? []);
-    if (!fs.length) return;
+  async function enviar(lista: FileList | File[] | null) {
+    const todos = Array.from(lista ?? []);
+    if (!todos.length) return;
+    // Arrastar aceita qualquer coisa: só sobem imagens (o seletor já filtra por accept).
+    const fs = todos.filter((f) => f.type.startsWith("image/"));
+    if (!fs.length) { avisar("Aqui só entram imagens.", "erro"); return; }
+    if (todos.length > fs.length) avisar(`${todos.length - fs.length} arquivo(s) que não são imagem ficaram de fora.`);
     let falhas = 0;
     for (const [i, f] of fs.entries()) {
       setEnviando(`${i + 1}/${fs.length}`);
@@ -187,14 +197,24 @@ function FotosDia({ expedicaoId, diaId, fotos, arquivos, links, onMudou }: {
     onMudou();
   }
 
+  /** Só reage a arquivo vindo de fora — arrastar texto ou algo da própria página não acende. */
+  const temArquivo = (e: DragEvent<HTMLDivElement>) => Array.from(e.dataTransfer?.types ?? []).includes("Files");
+  const limpar = () => { profundidade.current = 0; setArrastando(false); };
+
   return (
-    <div className="space-y-2">
+    <div className="space-y-2 rounded-lg transition-colors"
+      style={arrastando ? { outline: "2px dashed var(--rel)", outlineOffset: 4, background: "var(--rel-soft)" } : undefined}
+      onDragEnter={(e) => { if (!temArquivo(e)) return; e.preventDefault(); profundidade.current++; setArrastando(true); }}
+      onDragOver={(e) => { if (temArquivo(e)) e.preventDefault(); }}
+      onDragLeave={(e) => { if (!temArquivo(e)) return; profundidade.current--; if (profundidade.current <= 0) limpar(); }}
+      onDrop={(e) => { if (!temArquivo(e)) return; e.preventDefault(); limpar(); void enviar(e.dataTransfer.files); }}>
       <div className="flex items-center justify-between gap-2">
         <span className="inline-flex items-center gap-1.5 text-[12px] font-bold" style={{ color: "var(--ink)" }}><IconeSvg nome="imagem" tamanho={13} /> Fotos do dia</span>
         <Botao onClick={() => ref.current?.click()} disabled={Boolean(enviando)}><IconeSvg nome="upload" tamanho={13} /> {enviando ? `Enviando ${enviando}…` : "Enviar fotos"}</Botao>
         <input ref={ref} type="file" accept="image/*" multiple hidden onChange={(e) => void enviar(e.target.files)} />
       </div>
-      {fotos.length === 0 ? <p className="text-[11px]" style={{ color: "var(--ink3)" }}>Nenhuma foto ainda.</p> : (
+      {arrastando && <p className="text-[11px] font-semibold" style={{ color: "var(--rel-ink)" }}>Solte as fotos aqui.</p>}
+      {fotos.length === 0 ? <p className="text-[11px]" style={{ color: "var(--ink3)" }}>Nenhuma foto ainda — arraste as fotos do computador pra cá ou use “Enviar fotos”.</p> : (
         <div className="grid grid-cols-3 sm:grid-cols-4 gap-2">
           {fotos.map((f) => {
             const a = arquivos.get(f.arquivo_id);
