@@ -11,6 +11,11 @@ export const STFV_CSS = `${REL_CSS}
 :root { --rel: #0F766E; --rel-hover: #115E59; --rel-ink: #0F766E; --rel-soft: #E6F4F2; }
 html.dark { --rel-ink: #5EEAD4; --rel-soft: rgba(45, 212, 191, .14); }
 /* 13/12 (v2): visual limpo — estrutura em cinza neutro, cor só onde tem significado (negativo em vermelho). */
+/* 18/12: abas do Extrato de movimentações (Todas as contas | Por banco). */
+.mvb-abas { display: flex; gap: 4px; border-bottom: 1px solid var(--line, #E5E7EB); margin: 8px 0 12px; }
+.mvb-abas button { padding: 9px 14px; font-size: 13.5px; font-weight: 600; color: var(--ink3); border-bottom: 2px solid transparent; margin-bottom: -1px; display: inline-flex; gap: 6px; align-items: center; }
+.mvb-abas button[data-on] { color: var(--rel-ink); border-bottom-color: var(--rel); }
+.mvb-abas i { font-style: normal; font-size: 11px; background: var(--warn-bg); color: var(--warn-ink); border-radius: 999px; padding: 1px 7px; }
 .stfv-tab { width: 100%; border-collapse: collapse; font-size: 13.5px; --zebra: #F8F9FA; --hover: #F1F3F5; --tot: #F1F3F5; --grade: #E9ECEF; --grade-forte: #D5D9DE; }
 html.dark .stfv-tab { --zebra: rgba(255,255,255,.025); --hover: rgba(255,255,255,.05); --tot: rgba(255,255,255,.05); --grade: rgba(255,255,255,.07); --grade-forte: rgba(255,255,255,.16); }
 .stfv-tab th { text-align: left; font-size: 11px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--ink3); padding: 10px 12px; background: transparent; border-bottom: 1px solid var(--grade-forte); white-space: nowrap; user-select: none; }

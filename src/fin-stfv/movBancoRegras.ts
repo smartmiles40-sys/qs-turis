@@ -10,6 +10,7 @@
 export interface MovSis {
   id: string; origem: "baixa" | "transf_saida" | "transf_entrada"; data: string; valor: number;
   descricao: string | null; categoria_id: string | null; pessoa_id: string | null; lancamento_id: string | null;
+  tipo?: string | null;
 }
 export interface LinhaExt {
   id: string; data: string; valor: number; descricao: string | null;
