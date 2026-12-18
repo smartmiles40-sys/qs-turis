@@ -67,6 +67,9 @@
     },
     "api/*.js": {
       "maxDuration": 60
+    },
+    "api/email.js": {
+      "maxDuration": 60
     }
   },
   "crons": [
@@ -225,6 +228,10 @@
     {
       "path": "/api/expedicoes?acao=portal-sync",
       "schedule": "*/2 * * * *"
+    },
+    {
+      "path": "/api/email",
+      "schedule": "1-59/2 * * * *"
     }
   ],
   "headers": [
