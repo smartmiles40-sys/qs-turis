@@ -153,10 +153,11 @@ export const OPS: SetorFluxo = {
       etapas: [
         {
           id: "ops-app-aba", titulo: "Ops edita o que o viajante vê", quem: "Operações", tela: "Expedição › App do viajante",
-          oque: "Prévia da tela do viajante com cada seção (roteiro, voos, voucher, passeios, avisos) marcada ✓ ½ ✗ e botão Editar. Mostra quem já entrou.",
-          regras: ["A prévia só lê.", "O app não mostra valores."],
+          oque: "Prévia da tela do viajante com cada seção (roteiro, voos, voucher, passeios, avisos) marcada ✓ ½ ✗ e botão Editar. Mostra quem já entrou. No roteiro, as \"Fotos do dia\" aceitam arrastar a imagem do computador direto pra cima do bloco.",
+          regras: ["A prévia só lê.", "O app não mostra valores.", "Fotos do dia: dá pra arrastar do computador ou usar \"Enviar fotos\". Arquivo que não é imagem fica de fora, com aviso (18/12)."],
           proximos: [{ id: "ops-eventos-viagem" }, { id: "ops-sync-portal" }],
-          status: "parcial", obs: "Não testado logado; o \"app novo\" ainda não existe (só a API).", arquivos: ["src/expedicoes/detalhe/abas/AbaApp.tsx"],
+          status: "parcial", obs: "Não testado logado; o \"app novo\" ainda não existe (só a API).",
+          arquivos: ["src/expedicoes/detalhe/abas/AbaApp.tsx", "src/expedicoes/portal/RoteiroInline.tsx"],
         },
         {
           id: "ops-acesso-portal-link", titulo: "Mandar o link de acesso", quem: "Operações", tela: "Vendas novas / Acessos ao portal / perfil (botão WhatsApp)",
