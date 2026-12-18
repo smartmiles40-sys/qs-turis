@@ -127,3 +127,26 @@ Respostas: `{ ok: true, ... }` ou `{ ok: false, erro: "texto pra pessoa" }`.
 - Lê direto do Supabase: `kb_funis`, `kb_etapas`, `kb_cartoes` (por coluna, paginado), `kb_campos`, `rpc('kb_linha_do_tempo', {p_cartao})`.
 - Escreve só pela API acima.
 - Entrada pelo menu de cada área ("Kanban") e pelo endereço `#kanban/<funil_id>`.
+
+## Kanban como tela principal do closer (18/12/2026, 0540)
+Pedido (18/12): "quero que só fique 1 deles" — no fim, o Kanban substitui a TELA do Pipeline.
+O Pipeline (`qs_closer_negocios`) continua sendo o motor: venda, família, Pix, contrato,
+comissão, Dashboard e o envio ao Bitrix leem dele. Só no funil **Comercial 1 (bx-0)**.
+
+- **Ligação cartão → venda:** negócio do Bitrix → `qs_leads.bitrix_id` → `qs_closer_negocios`
+  (não arquivado). Card de familiar (campo "Número do ID pai", `UF_CRM_1790891281841`) usa o do titular.
+- **Resumo pra todos:** `kb_vendas_dos_cartoes(p_deals text[])` (0540, security definer, só pra
+  quem vê o bx-0): etapa, selos, próxima ação, dono, `pode_ver` (dono ou gestão) e `pode_mexer`
+  (`closer_pode_mexer`). A venda em si continua lida só pelo dono e pela gestão (RLS de sempre).
+- **Cartão:** selos (`selosDaVenda`). **Ficha:** `BarraDaVenda` — "Abrir a venda" abre o
+  `NegocioPainel` por cima do Kanban (`PainelDaVenda`, com o estilo do closer de `src/closer/estilo.ts`);
+  sem venda, "Começar a venda" = `importar` do `api/closer.js` (closer → fica com ele; gestão → com o
+  responsável do cartão, se for closer).
+- **Arrastar/setas da ficha** num cartão com venda: `decidirSoltar` (mesmas regras do
+  `PipelinePage.soltar`) → `closer_negocio_mover` + espelhar no Bitrix → `puxar-historico` relê o
+  negócio. A coluna final é a que o Pipeline escolhe pela etapa. Coluna sem etapa no Pipeline
+  ("Leads - Qualificação", "SQL - Orçamentos e Propostas") recusa. Cartão sem venda: como antes (só Bitrix).
+- `etapaDaColuna` é cópia de `etapaParaColuna` (api/_closerBitrixPlano.js); o teste
+  `tests/kanban/vendaPipeline.test.ts` confere as duas com as colunas reais.
+- Próximo passo combinado: closers usam os dois por alguns dias; depois o Pipeline sai do menu
+  e o link antigo cai no Kanban.

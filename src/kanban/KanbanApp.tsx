@@ -32,6 +32,11 @@ import {
 } from "./logica";
 import { origemValida, setorDaOrigem, voltarDoKanban, type OrigemKanban } from "./entrada";
 import type { ExtrasDoLead, FiltrosQuadro, KbCampo, KbCartao, KbEtapa, KbFunil, UsuarioQs } from "./tipos";
+import { PainelDaVenda } from "./VendaNaFicha";
+import PerguntaDaVenda, { type Pergunta, type Resposta } from "./PerguntaDaVenda";
+import { moverVenda, salvarForecast, vendasDosCartoes } from "./vendaApi";
+import { FUNIL_DO_PIPELINE, dealDaVenda, decidirSoltar, selosDaVenda, type VendaDoCartaoKb } from "./vendaPipeline";
+import type { Etapa } from "@/closer/lib";
 import "./kanban.css";
 
 export interface UsuarioKanban { id: string; name: string; role: string; setores?: string[] | null }
@@ -98,6 +103,12 @@ export default function KanbanApp({ usuario, embutido = false }: { usuario: Usua
   const [novoFunilAberto, setNovoFunilAberto] = useState(false);
   const geracao = useRef(0); // ignora resposta atrasada de um filtro/funil antigo
   const pedidosExtras = useRef(new Set<string>());
+  // ── Comercial 1 (18/12): a venda do Pipeline de cada cartão ────────────────
+  const [vendas, setVendas] = useState<Map<string, VendaDoCartaoKb>>(new Map());
+  const [versaoVendas, setVersaoVendas] = useState(0);
+  const pedidosVendas = useRef(new Set<string>());
+  const [painel, setPainel] = useState<{ negocioId: string; titulo: string } | null>(null);
+  const [pergunta, setPergunta] = useState<{ p: Pergunta; cartao: KbCartao; venda: VendaDoCartaoKb; para: string } | null>(null);
 
   // relógio do "19 minutos atrás" / tempo no rodapé: anda a cada minuto
   useEffect(() => { const t = setInterval(() => setAgora(new Date()), 60_000); return () => clearInterval(t); }, []);
@@ -261,9 +272,55 @@ export default function KanbanApp({ usuario, embutido = false }: { usuario: Usua
     });
   }
 
+  /** Comercial 1: move a VENDA no Pipeline (que manda pro Bitrix) e o cartão acompanha. */
+  const moverPeloPipeline = useCallback(async (cartao: KbCartao, venda: VendaDoCartaoKb, etapa: Etapa, para: string, motivo?: string): Promise<KbCartao> => {
+    const de = cartao.etapa_id;
+    const indice = colunas[de]?.cartoes.findIndex((c) => c.id === cartao.id) ?? -1;
+    const provisorio: KbCartao = { ...cartao, etapa_id: para, etapa_desde: new Date().toISOString() };
+    trocarNaTela(provisorio, de, para);
+    setSalvando((s) => new Set(s).add(cartao.id));
+    try {
+      const r = await moverVenda(cartao, venda.negocio_id, etapa, motivo);
+      const novo = r.cartao ?? provisorio;
+      // o Pipeline escolhe a coluna do Bitrix pela etapa (ex.: "Gerar Pagamento" → "Em Emissão")
+      if (novo.funil_id !== funilId) trocarNaTela(novo, para, null);
+      else trocarNaTela(novo, para, novo.etapa_id, 0);
+      const deal = dealDaVenda(cartao);
+      if (deal) setVendas((m) => { const n = new Map(m); const v = n.get(deal); if (v) n.set(deal, { ...v, etapa }); return n; });
+      if (r.avisoBitrix) setAviso({ tom: "erro", texto: r.avisoBitrix });
+      return novo;
+    } catch (e) {
+      trocarNaTela(cartao, para, de, indice < 0 ? 0 : indice);
+      setAviso({ tom: "erro", texto: `Não moveu “${tituloDoCartao(cartao)}”: ${e instanceof Error ? e.message : "erro desconhecido"}` });
+      throw e;
+    } finally {
+      setSalvando((s) => { const n = new Set(s); n.delete(cartao.id); return n; });
+    }
+  }, [colunas, funilId]);
+
   const mover = useCallback(async (cartao: KbCartao, para: string): Promise<KbCartao> => {
     const de = cartao.etapa_id;
     if (de === para) return cartao;
+    // Comercial 1 com venda no Pipeline: as regras do Pipeline valem aqui (18/12).
+    const venda = cartao.funil_id === FUNIL_DO_PIPELINE ? vendas.get(dealDaVenda(cartao) ?? "") : undefined;
+    const col = etapas.find((e) => e.id === para);
+    if (venda && col) {
+      const d = decidirSoltar(venda, col);
+      const titulo = tituloDoCartao(cartao);
+      if (d.acao === "aviso") { setAviso({ tom: "erro", texto: d.texto }); return cartao; }
+      if (d.acao === "abrir") {
+        setAviso({ tom: "ok", texto: d.texto });
+        if (venda.pode_ver) setPainel({ negocioId: venda.negocio_id, titulo });
+        return cartao;
+      }
+      if (d.acao === "motivo") { setPergunta({ p: { tipo: "motivo", etapa: d.etapa, titulo }, cartao, venda, para }); return cartao; }
+      if (d.acao === "forecast") {
+        setPergunta({ p: { tipo: "forecast", etapa: d.etapa, titulo, nomeEtapa: col.nome, tipoVenda: venda.tipo_venda, valor: venda.valor_previsto }, cartao, venda, para });
+        return cartao;
+      }
+      if (d.etapa === venda.etapa) { setAviso({ tom: "ok", texto: `“${titulo}” já está nessa etapa no Pipeline.` }); return cartao; }
+      return moverPeloPipeline(cartao, venda, d.etapa, para);
+    }
     const indice = colunas[de]?.cartoes.findIndex((c) => c.id === cartao.id) ?? -1;
     const provisorio: KbCartao = { ...cartao, etapa_id: para, etapa_desde: new Date().toISOString(), modificado_em_bitrix: new Date().toISOString() };
     trocarNaTela(provisorio, de, para);
@@ -283,7 +340,39 @@ export default function KanbanApp({ usuario, embutido = false }: { usuario: Usua
     } finally {
       setSalvando((s) => { const n = new Set(s); n.delete(cartao.id); return n; });
     }
-  }, [colunas, funilId]);
+  }, [colunas, funilId, vendas, etapas, moverPeloPipeline]);
+
+  /** Respondeu a pergunta (motivo ou forecast): agora move. */
+  async function responder(r: Resposta) {
+    if (!pergunta) return;
+    const { p, cartao, venda, para } = pergunta;
+    if ("tipoVenda" in r) await salvarForecast(venda.negocio_id, r.tipoVenda, r.valor);
+    setPergunta(null);
+    const v = "tipoVenda" in r ? { ...venda, tipo_venda: r.tipoVenda, valor_previsto: r.valor } : venda;
+    await moverPeloPipeline(cartao, v, p.etapa, para, "motivo" in r ? r.motivo : undefined).catch(() => undefined);
+    setVersaoVendas((n) => n + 1);
+  }
+
+  // Lê a venda de cada cartão do Comercial 1 que apareceu no quadro (uma vez por negócio).
+  const dealsDoQuadro = useMemo(() => (funilId !== FUNIL_DO_PIPELINE ? "" : [...new Set(
+    Object.values(colunas).flatMap((c) => c.cartoes.map((x) => dealDaVenda(x)).filter((d): d is string => !!d)),
+  )].sort().join(",")), [colunas, funilId]);
+  const versaoLida = useRef(0);
+  useEffect(() => {
+    // A venda pode ter mudado (painel fechado, pergunta respondida): relê tudo.
+    if (versaoLida.current !== versaoVendas) { pedidosVendas.current.clear(); versaoLida.current = versaoVendas; }
+    if (!dealsDoQuadro) return;
+    const faltam = dealsDoQuadro.split(",").filter((d) => !pedidosVendas.current.has(d));
+    if (!faltam.length) return;
+    faltam.forEach((d) => pedidosVendas.current.add(d));
+    vendasDosCartoes(faltam)
+      .then((m) => setVendas((prev) => {
+        const n = new Map(prev);
+        for (const d of faltam) { const v = m.get(d); if (v) n.set(d, v); else n.delete(d); }
+        return n;
+      }))
+      .catch(() => faltam.forEach((d) => pedidosVendas.current.delete(d)));
+  }, [dealsDoQuadro, versaoVendas]);
 
   function soltarEm(etapaId: string) {
     const c = arrastando;
@@ -502,7 +591,8 @@ export default function KanbanApp({ usuario, embutido = false }: { usuario: Usua
                   extras={c.lead_id ? extras.get(c.lead_id) ?? null : null} nomes={nomes} salvando={salvando.has(c.id)}
                   arrastando={arrastando?.id === c.id} agora={agora} hashDoLead={hashDoLead}
                   onAbrir={() => setFicha({ id: c.id })} onAtividade={() => setFicha({ id: c.id, focar: true })}
-                  onArrastar={() => setArrastando(c)} onSoltarArrasto={() => { setArrastando(null); setAlvo(null); }} />
+                  onArrastar={() => setArrastando(c)} onSoltarArrasto={() => { setArrastando(null); setAlvo(null); }}
+                  selos={funilId === FUNIL_DO_PIPELINE ? (() => { const v = vendas.get(dealDaVenda(c) ?? ""); return v ? selosDaVenda(v, agora) : undefined; })() : undefined} />
               ))}
             </Coluna>
           ))}
@@ -528,8 +618,15 @@ export default function KanbanApp({ usuario, embutido = false }: { usuario: Usua
       )}
       {ficha && (
         <Ficha key={ficha.id} cartaoId={ficha.id} usuarios={usuarios} focarComentario={ficha.focar} onFechar={fecharFicha}
-          onMover={mover} onAtualizado={atualizarNaTela} hashDoLead={hashDoLead} />
+          onMover={mover} onAtualizado={atualizarNaTela} hashDoLead={hashDoLead}
+          usuario={usuario} versaoVenda={versaoVendas} onAviso={(t) => { setAviso({ tom: "ok", texto: t }); setVersaoVendas((n) => n + 1); }}
+          onAbrirVenda={(negocioId, titulo) => setPainel({ negocioId, titulo })} />
       )}
+      {painel && (
+        <PainelDaVenda negocioId={painel.negocioId} titulo={painel.titulo}
+          onVoltar={() => { setPainel(null); setVersaoVendas((n) => n + 1); setVersao((n) => n + 1); }} />
+      )}
+      {pergunta && <PerguntaDaVenda pergunta={pergunta.p} onResponder={responder} onCancelar={() => setPergunta(null)} />}
       {aviso && (
         <div className={`kb-aviso kb-aviso--${aviso.tom}`} role={aviso.tom === "erro" ? "alert" : "status"}>
           <span>{aviso.texto}</span>
