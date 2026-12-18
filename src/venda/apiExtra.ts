@@ -138,3 +138,26 @@ export async function espelharVendaLigadaNoBitrix(vendaId: string): Promise<{ ok
   if (!r.ok) return { ok: false, mensagem: j.error ?? null };
   return { ok: !!j.ok, mensagem: j.mensagem ?? null };
 }
+
+// ── 0537 (17/12/2026): data da venda realizada da venda do Rel/Ops ────────────
+/** O que a venda já tem gravado pra sugerir a data (select=* funciona antes e depois da 0537). */
+export async function datasDaVenda(vendaId: string): Promise<{ data_venda_realizada: string | null; reservada_em: string | null; consolidada_em: string | null } | null> {
+  const { data, error } = await supabase.from("qs_vendas").select("*").eq("id", vendaId).maybeSingle();
+  if (error || !data) return null;
+  const v = data as Record<string, unknown>;
+  const s = (k: string) => (typeof v[k] === "string" ? (v[k] as string) : null);
+  return { data_venda_realizada: s("data_venda_realizada"), reservada_em: s("reservada_em"), consolidada_em: s("consolidada_em") };
+}
+/**
+ * Grava a data na venda (e no cartão ligado e na viagem). Devolve null se gravou,
+ * ou o aviso pra mostrar (a venda já foi salva: a data não trava o resto).
+ */
+export async function gravarDataDaVenda(vendaId: string, dia: string): Promise<string | null> {
+  const { error } = await supabase.rpc("venda_data_venda", { p_venda: vendaId, p_data: dia });
+  if (!error) return null;
+  const m = `${error.message ?? ""} ${error.code ?? ""}`;
+  if (/PGRST202|venda_data_venda/.test(m) && /not find|não|PGRST202/i.test(m)) return " A data da venda ainda não foi gravada: falta aplicar a migration 0537 no banco.";
+  if (/data-da-venda-futura/.test(m)) return " A data da venda não pode ser no futuro.";
+  if (/sem-permissao/.test(m)) return " Sem permissão para gravar a data da venda.";
+  return ` A data da venda não foi gravada (${error.message}).`;
+}

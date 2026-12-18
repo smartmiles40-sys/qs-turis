@@ -85,3 +85,10 @@ test("16/12: campos que o Dashboard lê — tipo do maior item, data (Brasília)
   assert.equal(f.UF_CRM_1767800716195, "879");
   assert.equal(f.UF_CRM_1746633208073, "Beatriz Galvão");
 });
+test("17/12 (0537): data da venda confirmada vale mais que o dia do lançamento", () => {
+  const f = camposDaVenda({
+    venda: { valor_total: 1000, data_venda_realizada: "2026-11-30", reservada_em: "2026-12-01T13:00:00Z", consolidada_em: null, criado_em: "2026-12-01T12:00:00Z" },
+    itens: [{ tipo: "expedicao", valor: 1000 }], nomeVendedor: null, opcoesVendedor: OPC,
+  });
+  assert.equal(f.UF_CRM_1767827179708, "2026-11-30");
+});

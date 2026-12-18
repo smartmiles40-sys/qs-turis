@@ -66,7 +66,9 @@ export function camposDaVenda({ venda, itens, nomeVendedor, opcoesVendedor }) {
   const principal = [...(itens || [])].sort((a, b) => (Number(b.valor) || 0) - (Number(a.valor) || 0))[0];
   const f = {};
   if (principal?.tipo) f[CAMPO_TIPO_VENDA] = ID_TIPO_VENDA[principal.tipo] || '79';
-  const dia = diaSp(venda.reservada_em || venda.consolidada_em || venda.criado_em);
+  // 0537 (17/12): a data que quem lançou confirmou; sem ela, o dia em que a venda foi reservada/lançada.
+  const confirmada = /^\d{4}-\d{2}-\d{2}/.test(String(venda.data_venda_realizada || '')) ? String(venda.data_venda_realizada).slice(0, 10) : null;
+  const dia = confirmada || diaSp(venda.reservada_em || venda.consolidada_em || venda.criado_em);
   if (dia) f[CAMPO_DATA_VENDA] = dia;
   if (Number(venda.valor_total) > 0) f[CAMPO_VALOR_TOTAL] = String(Number(venda.valor_total));
   if (nomeVendedor) {
@@ -83,7 +85,7 @@ export function camposDaVenda({ venda, itens, nomeVendedor, opcoesVendedor }) {
  */
 export async function espelharVendaRel(vendaId, deps) {
   const { rest, bx, usuariosDoBitrix } = deps;
-  const v = primeiro(await rest(`qs_vendas?select=id,origem,estado,valor_total,cliente_id,negocio_id,vendedor_id,rel_responsavel_id,criado_por,criado_em,reservada_em,consolidada_em&id=eq.${vendaId}&limit=1`));
+  const v = primeiro(await rest(`qs_vendas?select=*&id=eq.${vendaId}&limit=1`));
   if (!v) return { ok: false, mensagem: 'Venda não encontrada.' };
   const funil = FUNIL_DO_SETOR[v.origem];
   if (v.negocio_id || !funil) return { ok: true, mensagem: 'Não é venda do Rel/Operacional sem cartão.' };
