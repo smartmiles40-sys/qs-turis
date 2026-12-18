@@ -35,6 +35,7 @@ import {
 } from "@/lib/qs/closerAgenda";
 import type { CloserAvailability, CloserBlock, CloserConfig, Meeting, SdrUser } from "../types";
 import { WEEKDAY_SHORT, hhmm } from "@/lib/qs/calendarLayout";
+import { diaInicial, inicioDaRegua, voltarSemana } from "./reguaDeDias";
 
 /** Quantos dias pra frente o seletor deixa navegar. */
 const HORIZON_DAYS = 56;
@@ -97,8 +98,10 @@ export default function SlotPicker({
   const [loading, setLoading] = useState(true);
 
   const [closerId, setCloserId] = useState<string | null>(initialCloserId ?? null);
-  const [day, setDay] = useState<Date>(startOfDay(initialDate ?? new Date()));
-  const [stripStart, setStripStart] = useState<Date>(startOfDay(initialDate ?? new Date()));
+  // A régua abre em HOJE quando o dia da reunião cabe nela: remarcar a de
+  // amanhã para hoje (cliente que pode antes) precisa ver o hoje (18/12/2026).
+  const [day, setDay] = useState<Date>(() => diaInicial(initialDate));
+  const [stripStart, setStripStart] = useState<Date>(() => inicioDaRegua(diaInicial(initialDate), STRIP_DAYS));
   const [manual, setManual] = useState(false);
   const [manualTime, setManualTime] = useState("");
   // Horário comercial da grade (09:00–19:30 por padrão, ajustável em qs_settings).
@@ -357,7 +360,7 @@ export default function SlotPicker({
               <div className="flex items-center gap-1">
                 <button
                   type="button"
-                  onClick={() => setStripStart(addDays(stripStart, -7))}
+                  onClick={() => setStripStart(voltarSemana(stripStart))}
                   disabled={stripStart.getTime() <= startOfDay(new Date()).getTime()}
                   className="qs-tam-sm px-2 py-0.5 rounded text-xs text-gray-500 hover:bg-gray-100 disabled:opacity-30 disabled:cursor-not-allowed"
                 >

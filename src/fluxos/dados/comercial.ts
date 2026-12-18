@@ -271,7 +271,7 @@ export const COMERCIAL: SetorFluxo = {
         {
           id: "sdr-confirmar", titulo: "SDR confirma a presença", quem: "SDR", tela: "Fila de hoje (tarefa confirmar)",
           oque: "O SDR confirma o cliente pelo WhatsApp e remarca se precisar. Daqui pra frente a reunião é do closer.",
-          regras: ["O SDR continua vendo o lead."],
+          regras: ["O SDR continua vendo o lead.", "Remarcar também ANTECIPA: a escolha de dia abre em hoje, então a reunião de amanhã pode vir para hoje se o cliente puder antes."],
           proximos: [{ id: "clo-agenda" }], status: "no-ar",
         },
       ],
