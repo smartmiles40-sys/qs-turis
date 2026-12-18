@@ -14,6 +14,7 @@ import {
 } from "./logica";
 import type { NovoNegocio } from "./api";
 import type { ExtrasDoLead, KbCampo, KbCartao, KbEtapa } from "./tipos";
+import type { SeloKb } from "./vendaPipeline";
 
 export interface EstadoColuna {
   cartoes: KbCartao[];
@@ -89,7 +90,7 @@ export function Coluna({ etapa, estado, alvo, arrastandoAlgo, onEntrar, onSoltar
 }
 
 // ── Cartão ───────────────────────────────────────────────────────────────────
-export function CartaoKb({ cartao, cor, campos, extras, nomes, salvando, arrastando, agora, onAbrir, onAtividade, onArrastar, onSoltarArrasto, hashDoLead }: {
+export function CartaoKb({ cartao, cor, campos, extras, nomes, salvando, arrastando, agora, onAbrir, onAtividade, onArrastar, onSoltarArrasto, hashDoLead, selos }: {
   cartao: KbCartao;
   cor: string;
   /** Campos marcados "no cartão" (já filtrados e ordenados). */
@@ -104,6 +105,8 @@ export function CartaoKb({ cartao, cor, campos, extras, nomes, salvando, arrasta
   onArrastar: () => void;
   onSoltarArrasto: () => void;
   hashDoLead: (leadId: string) => string;
+  /** Selos da venda do Pipeline (Comercial 1, 18/12). */
+  selos?: SeloKb[];
 }) {
   const resp = (cartao.responsavel_id ? nomes.get(cartao.responsavel_id) : null) ?? cartao.responsavel_nome ?? null;
   const linhas = campos.filter((c) => !JA_NO_CARTAO.has(c.chave))
@@ -135,6 +138,9 @@ export function CartaoKb({ cartao, cor, campos, extras, nomes, salvando, arrasta
           : <span style={{ fontSize: 13 }}>{cartao.contato_nome}</span>
       )}
       <span className="kb-cartao__quando">{quandoFoiCriado(cartao.criado_em_bitrix ?? cartao.criado_em, agora)}</span>
+      {selos && selos.length > 0 && (
+        <span className="kb-selos">{selos.map((x) => <span key={x.texto} className={`kb-sl${x.tom === "neutro" ? "" : ` kb-sl--${x.tom}`}`}>{x.texto}</span>)}</span>
+      )}
       {linhas.map(({ c, t }) => (
         <span key={c.id} className="kb-cartao__campo"><span>{c.rotulo}</span><span>{t}</span></span>
       ))}
