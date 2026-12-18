@@ -1,4 +1,4 @@
-// api/email.js
+// api/_caixaEmail.js (servida por /api/rel-email-reservas?caixa=1: teto de funções da Vercel)
 // -----------------------------------------------------------------------------
 // CAIXA DE E-MAIL DO QS (18/12/2026): cada pessoa lê e envia pelo próprio e-mail
 // da TurboCloud (IMAP/SMTP). A tela (src/email/) lê a lista direto da tabela
@@ -14,7 +14,6 @@ import { simpleParser } from 'mailparser';
 import nodemailer from 'nodemailer';
 import { rest } from './_supabaseAdmin.js';
 import { getSupabaseUserId } from './_wa.js';
-import { comSentry } from './_sentry.js';
 import {
   HOST_PADRAO, LIMITE_ANEXOS_BYTES, UUID, limpo, emailValido, enderecos, acharPastas,
   uidsNovos, recorteInicial, pessoa, pessoas, trecho, erroAmigavel, ehErroDeSenha,
@@ -312,7 +311,7 @@ async function rodadaCron() {
   return saida;
 }
 
-async function handler(req, res) {
+export async function caixaEmail(req, res) {
   if (req.method === 'GET') {
     const segredo = limpo(process.env.CRON_SECRET);
     const veio = String(req.headers.authorization || '').replace(/^Bearer\s+/i, '').trim();
@@ -365,4 +364,3 @@ async function handler(req, res) {
   }
 }
 
-export default comSentry(handler);

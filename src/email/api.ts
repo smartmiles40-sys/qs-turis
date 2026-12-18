@@ -1,6 +1,6 @@
 // src/email/api.ts — caixa de e-mail (18/12/2026; api/email.js + SQL 0541)
 // Leitura da lista direto na tabela qs_email_mensagens (RLS: só as do próprio usuário).
-// Tudo que fala com o servidor de e-mail (conectar, enviar, sincronizar…) passa por /api/email.
+// Tudo que fala com o servidor de e-mail (conectar, enviar, sincronizar…) passa por /api/rel-email-reservas?caixa=1 (teto de funções da Vercel).
 import { supabase } from "@/lib/supabase";
 
 export type Pasta = "entrada" | "enviados" | "lixeira";
@@ -39,7 +39,7 @@ export const MSG_FALTA_SQL = "Falta rodar o SQL 0541 (caixa de e-mail) no Supaba
 
 async function chamar<T>(corpo: Record<string, unknown>, falha = "O servidor de e-mail não respondeu. Tente de novo."): Promise<T> {
   const { data } = await supabase.auth.getSession();
-  const r = await fetch("/api/email", {
+  const r = await fetch("/api/rel-email-reservas?caixa=1", {
     method: "POST",
     headers: { "Content-Type": "application/json", Authorization: `Bearer ${data.session?.access_token ?? ""}` },
     body: JSON.stringify(corpo),

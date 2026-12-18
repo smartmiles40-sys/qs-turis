@@ -67,9 +67,6 @@
     },
     "api/*.js": {
       "maxDuration": 60
-    },
-    "api/email.js": {
-      "maxDuration": 60
     }
   },
   "crons": [
@@ -230,7 +227,7 @@
       "schedule": "*/2 * * * *"
     },
     {
-      "path": "/api/email",
+      "path": "/api/rel-email-reservas?caixa=1",
       "schedule": "1-59/2 * * * *"
     }
   ],
