@@ -2,7 +2,7 @@
 // -----------------------------------------------------------------------------
 // Juntar duas fichas PARECIDAS (telefone, e-mail ou nome iguais): é só suspeita,
 // então pede o CPF (ou o passaporte) da pessoa. Sem documento, só com a
-// confirmação extra — e o banco confere a permissão (0537, 17/12/2026).
+// confirmação extra — e o banco confere a permissão (0538, 17/12/2026).
 // -----------------------------------------------------------------------------
 import { useState } from "react";
 import { cpfValido, juntarPeloDocumento, mascaraCpf, soDigitos } from "@/clientes/cadastro/api";

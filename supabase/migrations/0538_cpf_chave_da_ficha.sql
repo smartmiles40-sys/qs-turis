@@ -1,4 +1,5 @@
--- 0537_cpf_chave_da_ficha.sql — 17/12/2026
+-- 0538_cpf_chave_da_ficha.sql — 17/12/2026 (escrita como 0537; o número 0537 ficou com a data da venda do Everton.
+-- As marcas "0537" dentro das funções ficam assim de propósito: já estão no banco desde 18/12.)
 -- -----------------------------------------------------------------------------
 -- CPF é a chave da pessoa; passaporte é a segunda chave (pedido de 17/12).
 --   1. Juntar fichas passa a levar TUDO: antes vendas, plano de pagamento,

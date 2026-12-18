@@ -1,5 +1,5 @@
 // api/_fichaPorCpf.js
-// CPF é a chave da pessoa, passaporte é a segunda (0537, 17/12/2026). A mesma regra
+// CPF é a chave da pessoa, passaporte é a segunda (0538, 17/12/2026). A mesma regra
 // do banco (_cad_pode_ser): com CPF em mãos, ficha achada por telefone só serve se
 // for do mesmo CPF, ou se não tiver CPF e o primeiro nome bater.
 const SEM_NOME = /^cliente( \d+| do bitrix)$/i;

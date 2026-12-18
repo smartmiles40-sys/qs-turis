@@ -18,7 +18,7 @@
 //   • ID pai preenchido (≠ "0", ≠ o próprio ID): o negócio é de ACOMPANHANTE
 //     (casal, família) — a pessoa entra como passageira na viagem do pai.
 //   • O cliente é achado pela ficha única: CPF → passaporte → contato do
-//     Bitrix → telefone (com CPF, o telefone só vale se a pessoa bater — 0537).
+//     Bitrix → telefone (com CPF, o telefone só vale se a pessoa bater — 0538).
 //     Nunca apaga o que já está na ficha; só completa o que falta.
 //   • Na viagem que já existe, campo que vier vazio do Bitrix NÃO apaga o que o
 //     time editou à mão.

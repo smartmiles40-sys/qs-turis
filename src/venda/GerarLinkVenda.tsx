@@ -161,7 +161,7 @@ export default function GerarLinkVenda({ refCard, setor, cliente, descricao, val
       } catch (e) {
         // O CPF já é de OUTRA ficha.
         if (!(e instanceof DocumentoDeOutraFicha)) throw e;
-        // 0537: mostra as duas fichas e junta; depois é só clicar em gerar de novo.
+        // 0538: mostra as duas fichas e junta; depois é só clicar em gerar de novo.
         setFichaId(id); setRepetida({ id, cpf: c });
         return false;
       }

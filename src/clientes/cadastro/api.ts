@@ -93,7 +93,7 @@ export class CadastroInativo extends Error {
   constructor() { super("O cadastro único (0213) ainda não foi ativado no banco."); this.name = "CadastroInativo"; }
 }
 
-/** O CPF ou o passaporte digitado já está em OUTRA ficha (0537): a tela oferece juntar. */
+/** O CPF ou o passaporte digitado já está em OUTRA ficha (0538): a tela oferece juntar. */
 export class DocumentoDeOutraFicha extends Error {
   constructor(msg: string) { super(msg); this.name = "DocumentoDeOutraFicha"; }
 }
@@ -149,7 +149,7 @@ export async function juntarPeloDocumento(clienteId: string, outra: string, d: D
 }
 const erroDeJuntar = (e: ErroBanco) => {
   const x = erro(e);
-  return x instanceof CadastroInativo ? new Error("Juntar pelo CPF ainda não foi ligado no banco (0537). Peça pro Relacionamento juntar as fichas.") : x;
+  return x instanceof CadastroInativo ? new Error("Juntar pelo CPF ainda não foi ligado no banco (0538). Peça pro Relacionamento juntar as fichas.") : x;
 };
 
 export async function buscarOuCriarPessoa(

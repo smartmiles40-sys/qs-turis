@@ -1,6 +1,6 @@
 // src/clientes/cadastro/JuntarFichas.tsx
 // -----------------------------------------------------------------------------
-// CPF é a chave da pessoa, passaporte é a segunda (0537, 17/12/2026).
+// CPF é a chave da pessoa, passaporte é a segunda (0538, 17/12/2026).
 // Digitou um CPF/passaporte que já está em outra ficha: mostra as DUAS e junta
 // com um clique. Nunca junta sozinho. Fica a ficha aberta (o id da tela não muda).
 // -----------------------------------------------------------------------------

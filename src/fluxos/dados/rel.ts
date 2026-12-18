@@ -92,7 +92,7 @@ export const REL: SetorFluxo = {
           regras: [
             "Ninguém arrasta: preencheu o último dado, o cartão passa sozinho pra completos; apagou, volta.",
             "Todos: nome completo, CPF e nascimento. Quem comprou: também telefone, e-mail e endereço.",
-            "CPF é a chave da pessoa, passaporte é a segunda. CPF que já está em outra ficha: mostra as duas e junta com um clique. CPF diferente nunca junta (0537).",
+            "CPF é a chave da pessoa, passaporte é a segunda. CPF que já está em outra ficha: mostra as duas e junta com um clique. CPF diferente nunca junta (0538).",
             "Passaporte e validade só em viagem internacional; validade que acaba antes da volta conta como falta.",
             "Acompanhante tem cartão próprio e não precisa de telefone, e-mail nem endereço.",
             "Abre em \"Viagem pela frente\", quem embarca antes no topo; \"Todos que compraram\" traz os antigos.",
