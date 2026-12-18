@@ -81,7 +81,7 @@ const ICONE_DO_ITEM: Record<string, ReactNode> = {
 };
 
 export default function CascaDeArea({
-  setor, css, grupos, ativo, onIr, temConfig, inicioId = "inicio", rotuloInicio = "Início", iconeInicio, children,
+  setor, css, grupos, ativo, onIr, temConfig, inicioId = "inicio", rotuloInicio = "Início", iconeInicio, kanbanProprio = false, funilKanban, children,
 }: {
   setor: Setor;
   nome: string;
@@ -101,6 +101,10 @@ export default function CascaDeArea({
   /** Nome do 1º item (03/12: no Operacional o 1º item é "Expedições", o quadro por fase). */
   rotuloInicio?: string;
   iconeInicio?: ReactNode;
+  /** A área já põe o item "Kanban" nos grupos dela (18/12: Closer, no lugar do Pipeline): não repete o grupo "Negócios". */
+  kanbanProprio?: boolean;
+  /** Funil em que o item "Kanban" abre (Closer: Comercial 1, bx-0). */
+  funilKanban?: string;
   children: ReactNode;
 }) {
   const { currentUser } = useQsAuth();
@@ -113,13 +117,13 @@ export default function CascaDeArea({
       items: g.itens.map((i) => ({ id: i.id, label: i.rotulo, icon: i.icone ?? ICONE_DO_ITEM[i.id] ?? g.icone, count: i.badge, late: i.alerta, selo: i.selo })),
     })),
     // Kanban igual ao Bitrix (07/12/2026): abre em tela cheia no 1º funil do setor.
-    { label: "Negócios", items: [{ id: ITEM_KANBAN, label: "Kanban", icon: ICONE_KANBAN }] },
+    ...(kanbanProprio ? [] : [{ label: "Negócios", items: [{ id: ITEM_KANBAN, label: "Kanban", icon: ICONE_KANBAN }] }]),
     // Fluxos do QS (09/12/2026): o mapa de como tudo funciona.
     GRUPO_FLUXOS,
   ];
   // Closer usa esta casca com setor "comercial": a volta do Kanban é pro #closer.
   const origemKanban: OrigemKanban = setor === "comercial" ? "closer" : setor === "financeiro" ? "fin" : setor === "operacional" ? "ops" : setor === "marketing" ? "mkt" : "rel";
-  const irOuKanban = (tela: string) => (tela === ITEM_KANBAN ? abrirKanban(origemKanban) : abrirItemComoFunciona(tela) ? undefined : onIr(tela));
+  const irOuKanban = (tela: string) => (tela === ITEM_KANBAN ? abrirKanban(origemKanban, funilKanban) : abrirItemComoFunciona(tela) ? undefined : onIr(tela));
   return (
     <>
       <style>{css}</style>
