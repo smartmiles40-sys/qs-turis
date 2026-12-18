@@ -19,7 +19,7 @@ import {
 import type { ExtrasDoLead, ItemLinhaDoTempo, KbCampo, KbCartao, KbEtapa, UsuarioQs } from "./tipos";
 import { BarraDaVenda } from "./VendaNaFicha";
 import { vendasDosCartoes } from "./vendaApi";
-import { FUNIL_DO_PIPELINE, dealDaVenda, type VendaDoCartaoKb } from "./vendaPipeline";
+import { FUNIL_DO_PIPELINE, dealDaVenda, dealsDoCartao, type VendaDoCartaoKb } from "./vendaPipeline";
 
 const ic = (d: ReactNode) => (
   <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>{d}</svg>
@@ -78,6 +78,8 @@ export default function Ficha({ cartaoId, usuarios, focarComentario, onFechar, o
   const [lerVenda, setLerVenda] = useState(0);
   const ehDoPipeline = cartao?.funil_id === FUNIL_DO_PIPELINE;
   const dealVenda = cartao ? dealDaVenda(cartao) : null;
+  // Onde procurar a venda: o próprio negócio e, sem venda nele, o do "ID pai".
+  const ondeProcurar = cartao ? dealsDoCartao(cartao).join(",") : "";
   // A venda mudou por fora (pergunta respondida, painel fechado): relê o cartão (coluna nova).
   useEffect(() => {
     if (!versaoVenda) return;
@@ -89,12 +91,14 @@ export default function Ficha({ cartaoId, usuarios, focarComentario, onFechar, o
     if (!ehDoPipeline) return;
     let vivo = true;
     setVenda(undefined);
-    if (!dealVenda) { setVenda(null); return; }
-    vendasDosCartoes([dealVenda])
-      .then((m) => { if (vivo) setVenda(m.get(dealVenda) ?? null); })
+    if (!ondeProcurar) { setVenda(null); return; }
+    const deals = ondeProcurar.split(",");
+    vendasDosCartoes(deals)
+      // na ordem: o próprio negócio primeiro, o "ID pai" só sem venda no próprio
+      .then((m) => { if (vivo) setVenda(deals.map((d) => m.get(d)).find(Boolean) ?? null); })
       .catch(() => { if (vivo) setVenda(null); });
     return () => { vivo = false; };
-  }, [ehDoPipeline, dealVenda, versaoVenda, lerVenda]);
+  }, [ehDoPipeline, ondeProcurar, versaoVenda, lerVenda]);
 
   const nomes = useMemo(() => new Map(usuarios.map((u) => [u.id, u.name])), [usuarios]);
 

@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import * as P from "../../api/_closerBitrixPlano.js";
 import {
-  dealDaVenda, decidirSoltar, ehCardDeFamiliar, etapaDaColuna, quando, selosDaVenda, type VendaDoCartaoKb,
+  acharVenda, dealDaVenda, dealsDoCartao, decidirSoltar, ehCardDeFamiliar, etapaDaColuna, quando, selosDaVenda, type VendaDoCartaoKb,
 } from "../../src/kanban/vendaPipeline.ts";
 
 const FUNIS = JSON.parse(readFileSync(new URL("../closer/funis-03-11.json", import.meta.url), "utf8")) as Record<string, { STATUS_ID: string; NAME: string }[]>;
@@ -56,7 +56,10 @@ test("coluna → etapa: as do Comercial 1 de hoje", () => {
 
 test("negócio da venda: card de familiar aponta pro titular", () => {
   assert.equal(dealDaVenda({ bitrix_deal_id: 555, campos_bitrix: {} }), "555");
-  assert.equal(dealDaVenda({ bitrix_deal_id: 556, campos_bitrix: { UF_CRM_1790891281841: "555" } }), "555");
+  // 18/12: "Começar a venda" é sempre no próprio negócio, nunca no do "ID pai".
+  assert.equal(dealDaVenda({ bitrix_deal_id: 556, campos_bitrix: { UF_CRM_1790891281841: "555" } }), "556");
+  assert.deepEqual(dealsDoCartao({ bitrix_deal_id: 556, campos_bitrix: { UF_CRM_1790891281841: "555" } }), ["556", "555"]);
+  assert.deepEqual(dealsDoCartao({ bitrix_deal_id: 555, campos_bitrix: { UF_CRM_1790891281841: "555" } }), ["555"]);
   assert.equal(dealDaVenda({ bitrix_deal_id: null, campos_bitrix: {} }), null);
   assert.equal(ehCardDeFamiliar({ bitrix_deal_id: 556, campos_bitrix: { UF_CRM_1790891281841: "555" } }), true);
   assert.equal(ehCardDeFamiliar({ bitrix_deal_id: 555, campos_bitrix: { UF_CRM_1790891281841: "555" } }), false);
@@ -109,4 +112,14 @@ test("quando: hoje, amanhã, ontem e data, no fuso de São Paulo", () => {
   assert.equal(quando("2026-12-18T20:00:00Z", agora), "hoje");
   assert.equal(quando("2026-12-19T12:00:00Z", agora), "amanhã");
   assert.equal(quando("2026-12-25T12:00:00Z", agora), "25/12");
+});
+
+test("acharVenda: a venda do próprio negócio vem antes da do ID pai", () => {
+  const filha = { bitrix_deal_id: 60393, campos_bitrix: { UF_CRM_1790891281841: "39653" } };
+  // só o pai tem venda → é a do titular (família)
+  assert.equal(acharVenda(filha, new Map([["39653", "venda do titular"]])), "venda do titular");
+  // os dois têm → a do próprio negócio
+  assert.equal(acharVenda(filha, new Map([["39653", "venda do titular"], ["60393", "venda dela"]])), "venda dela");
+  // nenhum → nada (aí a ficha oferece "Começar a venda" no próprio negócio)
+  assert.equal(acharVenda(filha, new Map()), undefined);
 });
