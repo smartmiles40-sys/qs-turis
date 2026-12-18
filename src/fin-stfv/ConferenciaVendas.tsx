@@ -18,6 +18,7 @@ import { supabase } from "@/lib/supabase";
 import PainelDaVenda from "@/venda/PainelDaVenda";
 import { ROTULO_ORIGEM } from "@/venda/apiExtra";
 import { ROTULO_FORMA, type FormaLinha } from "@/venda/vendaFinal";
+import { conferirComprovante, urlComprovante } from "@/venda/GerarComprovanteVenda";
 import type { OrigemVenda } from "@/venda/api";
 import { fin, ok } from "./db";
 import { brlR, dataBR, r2, semAcento, somaDias, hoje } from "./fmt";
@@ -31,10 +32,14 @@ interface VendaQs {
 interface LinhaPg { venda_id: string; ordem: number; forma: string; valor: number; data: string | null; parcelas: number | null; obs: string | null }
 interface LinkFin { id: string; gateway: string; valor: number; parcelas: number | null; url: string | null; status: string; pago_em: string | null; pago_valor: number | null; qs_ref: string | null; criado_em: string; cliente_cpf: string | null; vencimento: string | null; pagador_tipo?: string | null; cliente_nome?: string | null }
 interface PixFin { id: string; valor: number; status: string; recebido_em: string | null; copia_e_cola: string; qs_ref: string | null; criado_em: string }
+/** 18/12: comprovante de Pix pago direto na chave, anexado pelo vendedor no Subir venda (QS, 0524). */
+interface CompQs { id: string; qs_ref: string; ordem: number; valor: number; status: "a_conferir" | "conferido" | "recusado"; arquivo_path: string; criado_em: string; recusa_motivo: string | null }
 interface Conf { venda_id: string; status: "conferido" | "divergencia"; motivo: string | null; por_email: string | null; em: string }
 
 interface Linha {
   v: VendaQs; cliente: string; linhas: LinhaPg[]; links: LinkFin[]; pix: PixFin[]; conf: Conf | null;
+  /** Comprovantes anexados (conferido soma no recebido; a conferir não vira atraso). */
+  comps: CompQs[]; compAConferir: number;
   total: number; declarado: number; recebido: number;
   /** 16/12: o que já venceu (data da linha de pagamento < hoje) e não caiu pelo QS. */
   atraso: number; atrasoDesde: string | null;
@@ -69,13 +74,14 @@ async function carregarTudo(desde: string): Promise<Linha[]> {
   const clientes = [...new Set(vendas.map((v) => v.cliente_id).filter(Boolean) as string[])];
   const refs = [...new Set([...ids, ...clientes, ...vendas.map((v) => v.negocio_id).filter(Boolean) as string[]])];
 
-  const [pgs, cls, links, pix, confs, poss] = await Promise.all([
+  const [pgs, cls, links, pix, confs, poss, comps] = await Promise.all([
     emLotes<LinhaPg>(ids, (l) => supabase.from("qs_venda_pagamentos").select("venda_id,ordem,forma,valor,data,parcelas,obs").in("venda_id", l)).catch(() => [] as LinhaPg[]),
     emLotes<{ id: string; nome: string }>(clientes, (l) => supabase.from("rel_clientes").select("id,nome").in("id", l)).catch(() => []),
     emLotes<LinkFin>(refs, (l) => fin.from("stfv_links_qs").select("id,gateway,valor,parcelas,url,status,pago_em,pago_valor,qs_ref,criado_em,cliente_cpf,vencimento,pagador_tipo,cliente_nome").in("qs_ref", l)),
     emLotes<PixFin>(refs, (l) => fin.rpc("stfv_conferencia_pix", { p_refs: l })),
     emLotes<Conf>(ids, (l) => fin.from("stfv_conferencia_vendas").select("venda_id,status,motivo,por_email,em").in("venda_id", l)),
     emLotes<{ venda_id: string; coluna_id: string }>(ids, (l) => fin.from("stfv_conferencia_posicao").select("venda_id,coluna_id").in("venda_id", l)).catch(() => []),
+    emLotes<CompQs>(refs, (l) => supabase.from("qs_venda_comprovantes").select("id,qs_ref,ordem,valor,status,arquivo_path,criado_em,recusa_motivo").in("qs_ref", l)).catch(() => [] as CompQs[]),
   ]);
   const posicao = new Map(poss.map((p) => [p.venda_id, p.coluna_id]));
   const nome = new Map(cls.map((c) => [c.id, c.nome]));
@@ -85,12 +91,16 @@ async function carregarTudo(desde: string): Promise<Linha[]> {
     const lk = links.filter((x) => x.qs_ref && minhas.has(x.qs_ref)).map((x) => ({ ...x, valor: Number(x.valor), pago_valor: x.pago_valor != null ? Number(x.pago_valor) : null }));
     const px = pix.filter((x) => x.qs_ref && minhas.has(x.qs_ref)).map((x) => ({ ...x, valor: Number(x.valor) }));
     const ln = pgs.filter((p) => p.venda_id === v.id).map((p) => ({ ...p, valor: Number(p.valor) || 0 })).sort((a, b) => a.ordem - b.ordem);
+    const cp = comps.filter((x) => minhas.has(x.qs_ref)).map((x) => ({ ...x, valor: Number(x.valor) })).sort((a, b) => a.ordem - b.ordem);
+    const compAConferir = r2(cp.filter((x) => x.status === "a_conferir").reduce((s, x) => s + x.valor, 0));
     const recebido = r2(lk.filter((x) => x.status === "pago").reduce((s, x) => s + (x.pago_valor ?? x.valor), 0)
-      + px.filter((x) => x.status === "recebido").reduce((s, x) => s + x.valor, 0));
+      + px.filter((x) => x.status === "recebido").reduce((s, x) => s + x.valor, 0)
+      + cp.filter((x) => x.status === "conferido").reduce((s, x) => s + x.valor, 0));
     return {
       v, cliente: (v.cliente_id && nome.get(v.cliente_id)) || "—", linhas: ln, links: lk, pix: px, conf: conf.get(v.id) ?? null,
+      comps: cp, compAConferir,
       total: r2(Number(v.valor_total) || 0), declarado: r2(ln.reduce((s, p) => s + p.valor, 0)), recebido,
-      ...cronograma(ln, recebido, hoje(), {
+      ...cronograma(ln, r2(recebido + compAConferir), hoje(), {
         inicioVenda: v.criado_em,
         vencLink: new Map(lk.filter((k) => k.vencimento).map((k) => [k.id, k.vencimento!.slice(0, 10)])),
       }),
@@ -129,7 +139,7 @@ const DICA: Record<Regra, string> = {
   sem_cobranca: "Nenhum link nem Pix gerado pelo QS: conferir se o cliente pagou por fora (transferência, link manual).",
   aguardando: "Tem link ou Pix gerado, ainda não pago, e nada venceu: o cliente paga na data combinada (ex.: janeiro).",
   atraso: "Passou a data combinada e não caiu: cobrar o cliente.",
-  pago_conferir: "Tudo o que foi gerado pelo QS já foi pago: falta a Milena conferir (o que vence depois aparece no cartão).",
+  pago_conferir: "Tudo o que foi gerado pelo QS já foi pago, ou o vendedor anexou o comprovante do Pix: falta o Financeiro conferir (o que vence depois aparece no cartão).",
   conferida: "Conferida pelo Financeiro.",
   divergencia: "Marcada com problema: valor, link ou pagamento. Volta para o setor ajustar.",
   manual: "Coluna criada por vocês: entra quem for arrastado pra cá.",
@@ -145,9 +155,11 @@ const PADRAO: ColunaCfg[] = [
 const abertoCob = (x: Linha) => x.links.filter((l) => l.status === "aberto").length + x.pix.filter((p) => p.status === "pendente" || p.status === "conferir").length;
 const pago = (x: Linha) => x.total > 0 && x.recebido >= x.total - 0.01;
 /** A situação automática da venda. */
-export function regraDe(x: Pick<Linha, "conf" | "atraso" | "recebido" | "links" | "pix">): Exclude<Regra, "manual"> {
+export function regraDe(x: Pick<Linha, "conf" | "atraso" | "recebido" | "links" | "pix"> & { compAConferir?: number }): Exclude<Regra, "manual"> {
   if (x.conf?.status === "divergencia") return "divergencia";
   if (x.conf?.status === "conferido") return "conferida";
+  // 18/12: o vendedor anexou o comprovante do Pix pago na chave: falta o Financeiro olhar.
+  if ((x.compAConferir ?? 0) > 0) return "pago_conferir";
   if (x.atraso > 0) return "atraso";
   if (abertoCob(x as Linha) > 0) return "aguardando";
   if (x.recebido > 0) return "pago_conferir";
@@ -238,6 +250,25 @@ export default function ConferenciaVendas({ onMudou, podeEditarColunas = true }:
   }
   const x = aberta ? (lista ?? []).find((l) => l.v.id === aberta) ?? null : null;
 
+  /** 18/12: conferir/recusar o comprovante do Pix pago na chave (função do QS, 0524). */
+  async function decidirComprovante(c: CompQs, decisao: "conferido" | "recusado") {
+    let motivo: string | undefined;
+    if (decisao === "recusado") {
+      const m = window.prompt("Por que recusar o comprovante? (o vendedor vê o motivo)");
+      if (m === null) return;
+      motivo = m.trim() || "Comprovante não confere.";
+    }
+    setSalvando(true);
+    try {
+      await conferirComprovante(c.id, decisao, motivo);
+      avisar(decisao === "conferido" ? "Comprovante conferido: conta como recebido." : "Comprovante recusado: voltou para o vendedor.");
+      await carregar(); onMudou?.();
+    } catch (e) {
+      const m = msgErro(e);
+      avisar(/sem-permissao/.test(m) ? "Seu usuário do QS não tem o setor Financeiro para conferir comprovante." : m, true);
+    } finally { setSalvando(false); }
+  }
+
   async function marcar(l: Linha, status: "conferido" | "divergencia" | null, mot?: string) {
     setSalvando(true);
     try {
@@ -270,6 +301,7 @@ export default function ConferenciaVendas({ onMudou, podeEditarColunas = true }:
           {l.conf?.status === "conferido" && <Etq cor="#15803D">✓ Conferida</Etq>}
           {l.atraso > 0 && <Etq cor="#C2410C">{brlR(l.atraso)} em atraso desde {dataBR(l.atrasoDesde)}</Etq>}
           {l.atraso <= 0 && l.proximo && !pago(l) && <Etq cor="#1D4ED8">{abertoCob(l) > 0 ? "Paga até" : "Próximo"}: {dataBR(l.proximo.data)} · {brlR(l.proximo.valor)}</Etq>}
+          {l.compAConferir > 0 && <Etq cor="#7C3AED">Comprovante anexado: conferir · {brlR(l.compAConferir)}</Etq>}
           {l.datasEstranhas > 0 && <Etq cor="#B91C1C">Data do pagamento antes da venda: conferir</Etq>}
           {!valorBate(l) && <Etq cor="#DC2626">Valor não bate</Etq>}
           {pend > 0 && <Etq cor="#B45309">{pend} link/Pix aguardando pagamento</Etq>}
@@ -382,9 +414,32 @@ export default function ConferenciaVendas({ onMudou, podeEditarColunas = true }:
                 </table>
               )}
             </section>
+            {x.comps.length > 0 && (
+              <section>
+                <h4 style={{ margin: "0 0 6px", fontSize: 13 }}>Comprovantes anexados pelo vendedor</h4>
+                <p style={{ margin: "0 0 6px", fontSize: 12.5, color: "var(--ink2)" }}>Pix pago direto na chave. Abra o comprovante e confira no banco: conferido conta como recebido; recusado volta para o vendedor com o motivo.</p>
+                <div style={{ display: "grid", gap: 6 }}>
+                  {x.comps.map((c) => (
+                    <div key={c.id} style={{ display: "flex", flexWrap: "wrap", gap: "4px 12px", alignItems: "center", fontSize: 13 }}>
+                      <span style={{ minWidth: 120 }}>Pagamento {c.ordem}</span>
+                      <span style={{ fontWeight: 600 }}>{brlR(c.valor)}</span>
+                      <span style={{ color: c.status === "conferido" ? "var(--green, #15803D)" : c.status === "recusado" ? "var(--err-ink)" : "#B45309" }}>
+                        {c.status === "conferido" ? "Conferido" : c.status === "recusado" ? `Recusado${c.recusa_motivo ? `: ${c.recusa_motivo}` : ""}` : "A conferir"} · anexado em {dataBR(c.criado_em.slice(0, 10))}
+                      </span>
+                      <button type="button" style={{ textDecoration: "underline", color: "var(--ink2)" }}
+                        onClick={() => void urlComprovante(c.arquivo_path).then((u) => (u ? window.open(u, "_blank", "noopener") : avisar("Não consegui abrir o arquivo.", true)))}>Ver comprovante</button>
+                      {c.status === "a_conferir" && <>
+                        <Botao variante="primario" disabled={salvando} onClick={() => void decidirComprovante(c, "conferido")}>Conferir</Botao>
+                        <Botao variante="secundario" disabled={salvando} onClick={() => void decidirComprovante(c, "recusado")}>Recusar</Botao>
+                      </>}
+                    </div>
+                  ))}
+                </div>
+              </section>
+            )}
             <section>
               <h4 style={{ margin: "0 0 6px", fontSize: 13 }}>Links e Pix gerados pelo QS</h4>
-              {!(x.links.length + x.pix.length) ? <p style={{ fontSize: 13, color: "var(--ink3)", margin: 0 }}>Nenhum link ou Pix gerado pelo QS para esta venda. Se o cliente pagou por fora (transferência, link manual), confira no extrato.</p> : (
+              {!(x.links.length + x.pix.length) ? <p style={{ fontSize: 13, color: "var(--ink3)", margin: 0 }}>Nenhum link ou Pix gerado pelo QS para esta venda.{x.comps.length ? "" : " Se o cliente pagou por fora (transferência, link manual), confira no extrato."}</p> : (
                 <div style={{ display: "grid", gap: 6 }}>
                   {x.links.map((l) => (
                     <div key={l.id} style={{ display: "flex", flexWrap: "wrap", gap: "4px 12px", alignItems: "center", fontSize: 13 }}>
