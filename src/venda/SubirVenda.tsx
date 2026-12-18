@@ -49,7 +49,9 @@
 // A etapa vem da prop `etapa` ou, sem ela, do estado da venda. "Abrir a venda completa"
 // mostra os 5 passos de antes (correções, voucher, aéreo com IATA…). Mesmas regras do banco.
 // -----------------------------------------------------------------------------
-import { espelharVendaLigadaNoBitrix } from "@/venda/apiExtra";
+import { datasDaVenda, espelharVendaLigadaNoBitrix, gravarDataDaVenda } from "@/venda/apiExtra";
+import { CampoDataVenda } from "@/closer/DataDaVenda";
+import { dataVendaSugerida, problemaDataVenda } from "@/closer/dataVenda";
 import { emailDaFichaSpin } from "@/clientes/visaoCruzada";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { buscarOuCriarPessoa } from "@/clientes/cadastro";
@@ -193,6 +195,9 @@ export default function SubirVenda({ origem, aberto, onFechar, onSalvo, negocio,
   const arquivo = useRef<HTMLInputElement>(null);
   // Venda gravada: id, estado (negociação/reservada/consolidada) e se o banco já tem o modelo da sprint final.
   const [vendaId, setVendaId] = useState<string | null>(null);
+  // 0537 (17/12): Rel/Ops também confirmam a data da venda realizada (o closer confirma no cartão, 0533).
+  const [diaVenda, setDiaVenda] = useState("");
+  const [diaVendaGravado, setDiaVendaGravado] = useState<string | null>(null);
   const [estado, setEstado] = useState<EstadoVenda>("negociacao");
   const [modeloNovo, setModeloNovo] = useState(false);
   // Rascunho: só grava depois de carregar (senão a tela vazia apagaria o rascunho bom).
@@ -299,7 +304,7 @@ export default function SubirVenda({ origem, aberto, onFechar, onSalvo, negocio,
     setCarregando(true); setPronto(false); setErro(null); setInfo(null); setFaltas(null); setPasso(0); setVerOutros(false); setModo(null);
     setLinhas([linhaVazia()]); setObsFin(""); setEspecial(false); setEspecialObs(""); setObs(""); setRelResp("");
     setAnalise(null); setErroAnalise(null); setRestaurado(null);
-    setPropostasJa([]); setPropostasNovas([]); setDaFicha([]); setOutros([]); setVendaId(null); setAcompsFicha([]);
+    setPropostasJa([]); setPropostasNovas([]); setDaFicha([]); setOutros([]); setVendaId(null); setAcompsFicha([]); setDiaVenda(""); setDiaVendaGravado(null);
     setVendedorId(""); setCartaoLigado(null); setBuscaCartao(""); setPeriodoViagemRel(null); setAtivosPorExp({}); setPasta(null); setDoContrato(null);
     if (ehCloser) listarPropostasDaVenda({ negocioId: negocio!.id }).then((l) => vivo && setPropostasJa(l)).catch(() => undefined);
     else if (abrirPorId) listarPropostasDaVenda({ negocioId: null, vendaId: vendaIdProp }).then((l) => vivo && setPropostasJa(l)).catch(() => undefined);
@@ -459,6 +464,13 @@ export default function SubirVenda({ origem, aberto, onFechar, onSalvo, negocio,
       setAcompsFicha(acomps);
       setEstado(est);
       setVendaId(venda?.id ?? null);
+      if (!ehCloser && venda?.id) {
+        void datasDaVenda(venda.id).then((d) => {
+          if (!vivo || !d) return;
+          setDiaVendaGravado(d.data_venda_realizada?.slice(0, 10) ?? null);
+          setDiaVenda(dataVendaSugerida({ data_venda_realizada: d.data_venda_realizada, pre_venda_em: d.reservada_em, consolidada_em: d.consolidada_em }));
+        });
+      }
       setPasta(fam);
       setPeriodoViagemRel(datasRel);
       if (!ehCloser) {
@@ -998,8 +1010,19 @@ export default function SubirVenda({ origem, aberto, onFechar, onSalvo, negocio,
         return;
       }
     }
+    // 0537: Rel/Ops — virou venda (ou já é), a data da venda realizada é obrigatória, igual ao Comercial.
+    const contaComoVenda = !ehCloser && (acao !== "salvar" || estado !== "negociacao");
+    const problemaDia = contaComoVenda ? problemaDataVenda(diaVenda) : null;
+    if (problemaDia) { setErro(problemaDia); return; }
     const reconsolidar = acao === "consolidar" && consolidada;
     setErro(null); setFaltas(null); setSalvando(acao);
+    /** Grava a data antes de ir pro Bitrix (devolve aviso, nunca trava a venda já salva). */
+    const gravarDia = async (id: string, sempre = false): Promise<string> => {
+      if (!contaComoVenda || !id || (!sempre && diaVenda === diaVendaGravado)) return "";
+      const a = await gravarDataDaVenda(id, diaVenda);
+      if (!a) setDiaVendaGravado(diaVenda);
+      return a ?? "";
+    };
     let idFinal: string | undefined = vendaId ?? undefined;
     const fim = (x: ResultadoPreVenda) => onSalvo({ ...x, acao, vendaId: idFinal });
     try {
@@ -1049,8 +1072,8 @@ A regra é subir a venda com a maior parte já emitida. Consolidar mesmo assim? 
       const eraNegociacao = estado === "negociacao";
       const gravada = await gravarVenda(acao === "salvar" ? "salvar" : eraNegociacao ? "reservar" : "salvar");
       const r = gravada.r;
-      const aviso = gravada.aviso + (semReserva ? ` A vaga ainda NÃO foi reservada: ${semReserva}` : "");
       idFinal = r.venda_id || idFinal;
+      const aviso = gravada.aviso + (semReserva ? ` A vaga ainda NÃO foi reservada: ${semReserva}` : "") + (await gravarDia(r.venda_id));
 
       // ── Pré-venda (Dashboard + Bitrix "Em emissão"): ao reservar; NUNCA em venda consolidada ──
       let pv: ResultadoPreVenda | null = null;
@@ -1074,6 +1097,8 @@ A regra é subir a venda com a maior parte já emitida. Consolidar mesmo assim? 
           return;
         }
         setEstado("consolidada");
+        // A viagem do Relacionamento pode ter nascido agora: leva a data pra ela também.
+        const avisoDia = await gravarDia(r.venda_id, true);
         // Consolidou: o cartão (e os filhos da família) andam no Bitrix agora. Erro aparece; o cartão tem "Tentar agora".
         let bx = "";
         if (ehCloser) {
@@ -1089,7 +1114,7 @@ A regra é subir a venda com a maior parte já emitida. Consolidar mesmo assim? 
         const cabeca = reconsolidar
           ? `Alterações salvas e Financeiro/Relacionamento atualizados. ${brl(r.total)}.`
           : `Venda consolidada! ${brl(r.total)} — a viagem nasce no Relacionamento e as contas a receber no Financeiro.${rel}`;
-        fim({ tom: bx || avc || pv?.tom === "aviso" ? "aviso" : "ok", mensagem: `${cabeca}${aviso}${an}${avc}${pv && pv.tom === "aviso" ? ` ${pv.mensagem}` : ""}${bx}` });
+        fim({ tom: bx || avc || avisoDia || pv?.tom === "aviso" ? "aviso" : "ok", mensagem: `${cabeca}${aviso}${avisoDia}${an}${avc}${pv && pv.tom === "aviso" ? ` ${pv.mensagem}` : ""}${bx}` });
         return;
       }
 
@@ -1280,6 +1305,9 @@ A regra é subir a venda com a maior parte já emitida. Consolidar mesmo assim? 
       <input ref={arquivo} type="file" accept=".pdf,image/*" className="hidden" onChange={(e) => void usarVoucher(e.target.files?.[0])} />
 
       {carregando ? <p className="text-[13px]" style={{ color: "var(--ink3)" }}>Carregando…</p> : <>
+        {!ehCloser && !cancelada && (
+          <div className="mb-3 max-w-sm"><CampoDataVenda valor={diaVenda} onValor={setDiaVenda} /></div>
+        )}
         {(vendaId || estado !== "negociacao") && (
           <div className="mb-2 flex flex-wrap items-center gap-2 text-[12.5px]" style={{ color: "var(--ink3)" }}>
             <Etiqueta tom={ESTADOS_VENDA[estado].tom}>{ESTADOS_VENDA[estado].rotulo}</Etiqueta>
