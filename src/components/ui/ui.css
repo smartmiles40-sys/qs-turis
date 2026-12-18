@@ -224,6 +224,7 @@ html.dark .qs-side .qs-pop {
 .qs-shell:has(.qs-main--kanban) { height: calc(100dvh/var(--qs-zoom,1)); overflow: hidden; }
 .qs-main--kanban { min-height: 0; overflow: hidden; }
 .qs-main--kanban > .kb-app { flex: 1; min-height: 0; height: auto; }
+.qs-main--kanban > .qs-email-app { flex: 1; min-height: 0; }
 
 /* O sino do Comercial (NotificationsPanel) abria pra baixo e à direita do
    botão do topo; no rodapé da sidebar ele sobe e abre pra direita. */

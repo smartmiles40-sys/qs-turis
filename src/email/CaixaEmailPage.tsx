@@ -71,7 +71,7 @@ function Conectar({ erroConta, onConectado }: { erroConta?: string; onConectado:
 }
 
 // ── Página ───────────────────────────────────────────────────────────────────
-export default function CaixaEmailPage() {
+export default function CaixaEmailPage({ embutida = false }: { embutida?: boolean }) {
   const [conta, setConta] = useState<Conta | null | undefined>(undefined);
   const [erroGeral, setErroGeral] = useState("");
   const [pasta, setPasta] = useState<Pasta>("entrada");
@@ -198,10 +198,10 @@ export default function CaixaEmailPage() {
 
   // ── Desenho ────────────────────────────────────────────────────────────────
   return (
-    <div className="h-screen flex flex-col" style={{ background: "var(--bg)", color: "var(--ink)" }}>
+    <div className={embutida ? "qs-email-app flex flex-col" : "h-screen flex flex-col"} style={{ background: "var(--bg)", color: "var(--ink)" }}>
       {/* Topo */}
       <header className="flex items-center gap-3 px-4 py-2 border-b" style={{ borderColor: "var(--line)", background: "var(--card)" }}>
-        <button type="button" onClick={voltarDoEmail} className="px-3 py-1.5 rounded-lg text-sm border" style={{ borderColor: "var(--line)", color: "var(--ink2)" }}>← Voltar ao QS</button>
+        {!embutida && <button type="button" onClick={voltarDoEmail} className="px-3 py-1.5 rounded-lg text-sm border" style={{ borderColor: "var(--line)", color: "var(--ink2)" }}>← Voltar ao QS</button>}
         <span className="font-semibold">E-mail</span>
         {conta ? (
           <>

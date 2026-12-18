@@ -28,7 +28,7 @@
 // em "Mais detalhes da venda". O Subir venda abre guiado na etapa clicada.
 // -----------------------------------------------------------------------------
 import { codigoDaVenda } from "@/venda/codigoVenda";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { supabase } from "@/lib/supabase";
 import { useQsAuth, coordena } from "@/contexts/QsAuthContext";
 import { notifyError, notifySuccess } from "@/lib/qs/notify";
@@ -100,7 +100,11 @@ function Bloco({ titulo, children, acao }: { titulo: string; children: React.Rea
 }
 const Nada = ({ t }: { t: string }) => <p className="text-[13px]" style={{ color: "var(--ink3)" }}>{t}</p>;
 
-export default function NegocioPainel({ id, onVoltar, links }: { id: string; onVoltar: () => void; links: LinksDoPainel }) {
+export default function NegocioPainel({ id, onVoltar, links, abrirRegistrar = false }: {
+  id: string; onVoltar: () => void; links: LinksDoPainel;
+  /** Kanban › "Lançar Venda" (18/12): já abre o Registrar venda assim que o cartão carrega. */
+  abrirRegistrar?: boolean;
+}) {
   const [n, setN] = useState<Negocio | null>(null);
   const [erro, setErro] = useState<string | null>(null);
   const [aviso, setAviso] = useState<{ tom: "ok" | "aviso" | "erro"; t: string } | null>(null);
@@ -207,6 +211,14 @@ export default function NegocioPainel({ id, onVoltar, links }: { id: string; onV
     });
     return () => { vivo = false; };
   }, [n?.id, n?.consolidada_em, n?.status_contrato, n?.status_pagamento, versaoFamilia]);
+  // Kanban › "Lançar Venda": abre o Registrar venda uma vez, sem o segundo clique.
+  const jaAbriuRegistrar = useRef(false);
+  useEffect(() => {
+    if (!abrirRegistrar || !n || jaAbriuRegistrar.current) return;
+    jaAbriuRegistrar.current = true;
+    setEtapaVenda(undefined);
+    setRegistrarAberto(true);
+  }, [abrirRegistrar, n]);
   if (erro) return <div className="space-y-3"><Botao onClick={onVoltar}>← Voltar ao pipeline</Botao><Aviso tom="erro">{erro}</Aviso></div>;
   if (!n) return <p className="text-sm" style={{ color: "var(--ink3)" }}>Carregando…</p>;
   const nome = nomeDoLead(n.lead);
