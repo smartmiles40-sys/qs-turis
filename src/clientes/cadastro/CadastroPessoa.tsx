@@ -16,10 +16,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent, type InputHTMLAttributes } from "react";
 import { Aviso, Botao, Campo, Entrada, Etiqueta } from "@/rel/ui";
 import {
-  CadastroInativo, VINCULOS, avisoPassaporte, buscarCep, buscarOuCriarPessoa, cpfValido, desligarAcompanhante, lerPessoa,
+  CadastroInativo, DocumentoDeOutraFicha, VINCULOS, avisoPassaporte, buscarCep, buscarOuCriarPessoa, cpfValido, desligarAcompanhante, lerPessoa,
   ligarAcompanhante, mascaraCep, mascaraCpf, mascaraTelefone, oQueFalta, salvarPessoa, soDigitos,
   type Acompanhante, type CampoPessoa, type CamposPessoa, type Pessoa, type Vinculo,
 } from "./api";
+import JuntarFichas from "./JuntarFichas";
 
 export type SecaoCadastro = "dados" | "endereco" | "acompanhantes";
 
@@ -90,6 +91,7 @@ export default function CadastroPessoa({ clienteId, secoes, dataViagem, somenteL
   const [aviso, setAviso] = useState<{ tom: "ok" | "erro" | "aviso"; t: string } | null>(null);
   const [salvando, setSalvando] = useState(false);
   const [tentouSalvar, setTentouSalvar] = useState(false);
+  const [repetida, setRepetida] = useState(false);
 
   const carregar = useCallback(async () => {
     try {
@@ -160,6 +162,7 @@ export default function CadastroPessoa({ clienteId, secoes, dataViagem, somenteL
       setTentouSalvar(false);
       setAviso({ tom: "ok", t: "Cadastro salvo. Vale pra todos os setores e pras viagens da pessoa." });
     } catch (e) {
+      if (e instanceof DocumentoDeOutraFicha) setRepetida(true);
       setAviso({ tom: "erro", t: e instanceof Error ? e.message : "Não consegui salvar." });
     } finally { setSalvando(false); }
   }
@@ -219,6 +222,8 @@ export default function CadastroPessoa({ clienteId, secoes, dataViagem, somenteL
         </div>
       )}
       {aviso && <Aviso tom={aviso.tom}>{aviso.t}</Aviso>}
+      {repetida && <JuntarFichas clienteId={p.id} documento={{ cpf: mudou.includes("cpf") ? soDigitos(f.cpf) : null, passaporte: mudou.includes("passaporte") ? f.passaporte : null }}
+        onFechar={() => setRepetida(false)} onJuntou={() => { setRepetida(false); void salvar(); }} />}
 
       {mostrar.has("acompanhantes") && (
         <div className="cadp-sec">

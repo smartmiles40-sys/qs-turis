@@ -26,9 +26,10 @@ import { Btn, StatusChip } from "@/components/ui";
 import { Aviso, Modal } from "../../ui";
 import type { Cliente } from "../../lib/clientes";
 import {
-  buscarCep, cpfValido, mascaraCep, mascaraCpf, mascaraTelefone, salvarPessoa, soDigitos,
+  DocumentoDeOutraFicha, buscarCep, cpfValido, mascaraCep, mascaraCpf, mascaraTelefone, salvarPessoa, soDigitos,
   type CampoPessoa, type Pessoa,
 } from "@/clientes/cadastro";
+import JuntarFichas from "@/clientes/cadastro/JuntarFichas";
 import { PERGUNTAS_SAUDE } from "@/expedicoes/lib/saude";
 import type { SaudePassageiro } from "@/expedicoes/lib/database";
 import {
@@ -126,6 +127,7 @@ export default function PreencherPorTelefone({ aberto, c, pessoa, perfil, perfil
   const [congelado, setCongelado] = useState<{ chaves: Set<string>; saude: Set<string> } | null>(null);
   const [mudou, setMudou] = useState(false);
   const [aviso, setAviso] = useState<string | null>(null);
+  const [repetida, setRepetida] = useState<{ campos: Partial<Record<CampoPessoa, string>>; chave: string } | null>(null);
   // a saúde grava numa fila: um clique não atropela o outro
   const filaSaude = useRef<Promise<void>>(Promise.resolve());
   const saudeSemeada = useRef(pe0.saude.origem !== "inscricao");
@@ -159,7 +161,10 @@ export default function PreencherPorTelefone({ aberto, c, pessoa, perfil, perfil
       await salvarPessoa(c.id, enviar);
       setPGravado((g) => ({ ...g, ...campos }));
       setMudou(true); ok(chave);
-    } catch (e) { falhou(chave, e); }
+    } catch (e) {
+      if (e instanceof DocumentoDeOutraFicha) setRepetida({ campos, chave });
+      falhou(chave, e);
+    }
   }
 
   function sairPessoa(k: CampoPessoa) {
@@ -342,6 +347,8 @@ export default function PreencherPorTelefone({ aberto, c, pessoa, perfil, perfil
         </div>
         <p className="fc-bloco__s" style={{ margin: 0 }}>Cada campo salva sozinho quando você sai dele (Enter passa pro próximo). Tudo fica no histórico da ficha.</p>
         {aviso && <Aviso>{aviso}</Aviso>}
+        {repetida && <JuntarFichas clienteId={c.id} documento={{ cpf: repetida.campos.cpf ? soDigitos(repetida.campos.cpf) : null, passaporte: repetida.campos.passaporte }}
+          onFechar={() => setRepetida(null)} onJuntou={() => { const r = repetida; setRepetida(null); void gravarPessoa(r.campos, r.chave); }} />}
         {perfilErro && <Aviso tom="erro">O perfil de viagem não carregou ({perfilErro}). Emergência, camiseta, preferências e saúde ficam travados — feche e tente de novo.</Aviso>}
         {perfil === null && !perfilErro && <Aviso>Emergência, camiseta, preferências e saúde só gravam na ficha depois da migration 0228. Dados pessoais, documentos e endereço já gravam.</Aviso>}
 
