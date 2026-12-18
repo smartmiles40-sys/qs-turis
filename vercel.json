@@ -225,6 +225,10 @@
     {
       "path": "/api/expedicoes?acao=portal-sync",
       "schedule": "*/2 * * * *"
+    },
+    {
+      "path": "/api/rel-email-reservas?caixa=1",
+      "schedule": "1-59/2 * * * *"
     }
   ],
   "headers": [
