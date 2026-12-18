@@ -49,7 +49,7 @@ export function BarraDaVenda({ cartao, venda, deal, usuario, usuarios, onAbrir, 
             <span className="kb-venda__aviso">Este cliente está com <b>{dono}</b>. Você vê o cartão, mas só {dono} ou a gestão abrem e lançam a venda.</span>
           )}
         </div>
-        {venda.pode_ver && <Btn variant="primary" onClick={() => onAbrir(venda.negocio_id)}>Abrir a venda →</Btn>}
+        {venda.pode_ver && <Btn variant="primary" onClick={() => onAbrir(venda.negocio_id)}>Lançar Venda</Btn>}
       </div>
     );
   }
@@ -72,9 +72,13 @@ export function BarraDaVenda({ cartao, venda, deal, usuario, usuarios, onAbrir, 
     setOcupado(true); setErro(null);
     try {
       const r = await comecarVenda(deal, ehCloser ? null : closerDaGestao?.id ?? null);
-      onComecou(r.comOutro
-        ? `${r.cliente || "Este cliente"} já está com ${r.com} no Pipeline. Se for seu, peça pra ${r.com} ou pra gestão trocar o responsável.`
-        : `Venda começada${r.com ? ` com ${r.com}` : ""}. Agora é só abrir a venda.`);
+      if (r.comOutro) {
+        onComecou(`${r.cliente || "Este cliente"} já está com ${r.com} no Pipeline. Se for seu, peça pra ${r.com} ou pra gestão trocar o responsável.`);
+        return;
+      }
+      // 18/12 (pedido do usuário): criou a venda → já abre direto, sem o segundo clique.
+      onComecou(`Venda criada${r.com ? ` com ${r.com}` : ""}.`);
+      if (r.negocioId) onAbrir(r.negocioId);
     } catch (e) {
       setErro(e instanceof Error ? e.message : "Não deu pra começar a venda.");
     } finally {
@@ -94,7 +98,7 @@ export function BarraDaVenda({ cartao, venda, deal, usuario, usuarios, onAbrir, 
         {erro && <span className="kb-erro-txt">{erro}</span>}
       </div>
       <Btn variant="primary" disabled={ocupado || (!ehCloser && !closerDaGestao)} onClick={() => void comecar()}>
-        {ocupado ? "Começando…" : "Começar a venda"}
+        {ocupado ? "Abrindo a venda…" : "Lançar Venda"}
       </Btn>
     </div>
   );
@@ -113,7 +117,7 @@ export function PainelDaVenda({ negocioId, titulo, onVoltar }: { negocioId: stri
       </div>
       <div className="kb-painel__corpo">
         <Suspense fallback={<p style={{ color: "var(--muted)", fontSize: 13 }}>Carregando a venda…</p>}>
-          <NegocioPainel id={negocioId} onVoltar={onVoltar} links={{
+          <NegocioPainel id={negocioId} onVoltar={onVoltar} abrirRegistrar links={{
             onAbrirLead: (id) => abrir(`#closer/lead/${encodeURIComponent(id)}`),
             onNovaProposta: (id) => abrir(`#closer/proposta-nova/${encodeURIComponent(id)}`),
             onAbrirProposta: (id) => abrir(`#closer/propostas/${encodeURIComponent(id)}`),
