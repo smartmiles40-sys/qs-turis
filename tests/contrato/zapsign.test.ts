@@ -69,12 +69,17 @@ beforeEach(() => {
   docZap = null;
 });
 
-test("webhook sem segredo / segredo errado → 401, nada gravado", async () => {
+test("webhook sem segredo / segredo errado → 401; só registra a recusa (sem segredo), nada no contrato", async () => {
   const r1 = await chamar("acao=zapsign-webhook", corpoAssinado("pending"));
   assert.equal(r1.status, 401);
   const r2 = await chamar("acao=zapsign-webhook&s=errado", corpoAssinado("pending"));
   assert.equal(r2.status, 401);
-  assert.equal(chamadas.length, 0);
+  // 19/12: a recusa fica no log (qs_contrato_webhooks) para dar para ver que o ZapSign chamou.
+  assert.equal(chamadas.length, 2);
+  const txt = JSON.stringify(chamadas);
+  assert.ok(chamadas.every((c) => JSON.stringify(c).includes("qs_contrato_webhooks")), txt);
+  assert.ok(txt.includes("sem segredo") && txt.includes("segredo diferente"), txt);
+  assert.ok(!txt.includes("errado") && !txt.includes("segredo-longo-123"), "não grava o segredo");
 });
 
 test("segredo aceito na URL (&s=), no X-QS-Secret e no Authorization: Bearer", async () => {
