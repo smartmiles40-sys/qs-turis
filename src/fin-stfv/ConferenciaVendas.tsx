@@ -23,6 +23,7 @@ import type { OrigemVenda } from "@/venda/api";
 import { fin, ok } from "./db";
 import { brlR, dataBR, r2, semAcento, somaDias, hoje } from "./fmt";
 import { cronograma } from "./cronogramaVenda";
+import { ROTULO_CONTRATO, situacaoDoContrato, type ContratoQs, type PessoaVenda, type SituacaoContrato } from "./contratoConferencia";
 import { Botao, Campo, Entrada, Modal, msgErro, useAviso } from "./comp";
 
 interface VendaQs {
@@ -49,6 +50,8 @@ interface Linha {
   datasEstranhas: number;
   /** Coluna manual para onde a Milena moveu o card (sem = regra automática). */
   posicao: string | null;
+  /** 19/12: contrato por pessoa (assinados/total). null = não deu para ler os contratos. */
+  contrato: SituacaoContrato | null;
 }
 
 const ESTADOS = ["reservada", "consolidada"];
@@ -74,15 +77,24 @@ async function carregarTudo(desde: string): Promise<Linha[]> {
   const clientes = [...new Set(vendas.map((v) => v.cliente_id).filter(Boolean) as string[])];
   const refs = [...new Set([...ids, ...clientes, ...vendas.map((v) => v.negocio_id).filter(Boolean) as string[]])];
 
-  const [pgs, cls, links, pix, confs, poss, comps] = await Promise.all([
+  const negocios = vendas.map((v) => v.negocio_id).filter(Boolean) as string[];
+  const [pgs, cls, links, pix, confs, poss, comps, pessoas, contratos] = await Promise.all([
     emLotes<LinhaPg>(ids, (l) => supabase.from("qs_venda_pagamentos").select("venda_id,ordem,forma,valor,data,parcelas,obs").in("venda_id", l)).catch(() => [] as LinhaPg[]),
-    emLotes<{ id: string; nome: string }>(clientes, (l) => supabase.from("rel_clientes").select("id,nome").in("id", l)).catch(() => []),
+    emLotes<{ id: string; nome: string }>(clientes, (l) => supabase.from("rel_clientes").select("id,nome").in("id", l)).catch(() => [] as { id: string; nome: string }[]),
     emLotes<LinkFin>(refs, (l) => fin.from("stfv_links_qs").select("id,gateway,valor,parcelas,url,status,pago_em,pago_valor,qs_ref,criado_em,cliente_cpf,vencimento,pagador_tipo,cliente_nome").in("qs_ref", l)),
     emLotes<PixFin>(refs, (l) => fin.rpc("stfv_conferencia_pix", { p_refs: l })),
     emLotes<Conf>(ids, (l) => fin.from("stfv_conferencia_vendas").select("venda_id,status,motivo,por_email,em").in("venda_id", l)),
     emLotes<{ venda_id: string; coluna_id: string }>(ids, (l) => fin.from("stfv_conferencia_posicao").select("venda_id,coluna_id").in("venda_id", l)).catch(() => []),
     emLotes<CompQs>(refs, (l) => supabase.from("qs_venda_comprovantes").select("id,qs_ref,ordem,valor,status,arquivo_path,criado_em,recusa_motivo").in("qs_ref", l)).catch(() => [] as CompQs[]),
+    emLotes<PessoaVenda>(ids, (l) => supabase.from("qs_venda_pessoas").select("id,venda_id,cliente_id,comprador,removida_em").in("venda_id", l)).catch(() => null),
+    Promise.all([
+      emLotes<ContratoQs>(ids, (l) => supabase.from("qs_contratos").select("venda_id,negocio_id,venda_pessoa_id,status,criado_em").in("venda_id", l)),
+      emLotes<ContratoQs>(negocios, (l) => supabase.from("qs_contratos").select("venda_id,negocio_id,venda_pessoa_id,status,criado_em").in("negocio_id", l)),
+    ]).then(([a, b]) => [...a, ...b]).catch(() => null),
   ]);
+  // Nome de quem viaja junto (as pessoas da venda que não são o cliente principal).
+  const outros = [...new Set((pessoas ?? []).map((p) => p.cliente_id).filter((id) => !clientes.includes(id)))];
+  if (outros.length) cls.push(...await emLotes<{ id: string; nome: string }>(outros, (l) => supabase.from("rel_clientes").select("id,nome").in("id", l)).catch(() => []));
   const posicao = new Map(poss.map((p) => [p.venda_id, p.coluna_id]));
   const nome = new Map(cls.map((c) => [c.id, c.nome]));
   const conf = new Map(confs.map((c) => [c.venda_id, c]));
@@ -105,9 +117,13 @@ async function carregarTudo(desde: string): Promise<Linha[]> {
         vencLink: new Map(lk.filter((k) => k.vencimento).map((k) => [k.id, k.vencimento!.slice(0, 10)])),
       }),
       posicao: posicao.get(v.id) ?? null,
+      contrato: pessoas && contratos ? comNomes(situacaoDoContrato(v, pessoas, contratos), nome) : null,
     };
   });
 }
+
+const comNomes = (sc: SituacaoContrato, nome: Map<string, string>): SituacaoContrato =>
+  ({ ...sc, pessoas: sc.pessoas.map((p) => ({ ...p, nome: nome.get(p.clienteId) ?? "—" })) });
 
 /** Bolinha do menu: vendas dos últimos 30 dias sem conferência. */
 export async function contarVendasAConferir(): Promise<number> {
@@ -133,14 +149,15 @@ function copiar(t: string, avisar: (m: string) => void) {
 // Cada coluna automática tem uma REGRA; as novas são "manuais": só entra quem a Milena arrasta pra lá.
 //   Com divergência → Conferida → (coluna manual) → Em atraso · cobrar → Aguardando pagamento · no prazo
 //   → Pago · conferir → Sem link/Pix gerado
-type Regra = "sem_cobranca" | "aguardando" | "atraso" | "pago_conferir" | "conferida" | "divergencia" | "manual";
+type Regra = "sem_cobranca" | "aguardando" | "atraso" | "pago_conferir" | "contrato_pendente" | "conferida" | "divergencia" | "manual";
 interface ColunaCfg { id: string; nome: string; cor: string; ordem: number; regra: Regra; ativa: boolean }
 const DICA: Record<Regra, string> = {
   sem_cobranca: "Nenhum link nem Pix gerado pelo QS: conferir se o cliente pagou por fora (transferência, link manual).",
   aguardando: "Tem link ou Pix gerado, ainda não pago, e nada venceu: o cliente paga na data combinada (ex.: janeiro).",
   atraso: "Passou a data combinada e não caiu: cobrar o cliente.",
   pago_conferir: "Tudo o que foi gerado pelo QS já foi pago, ou o vendedor anexou o comprovante do Pix: falta o Financeiro conferir (o que vence depois aparece no cartão).",
-  conferida: "Conferida pelo Financeiro.",
+  contrato_pendente: "Pagamento conferido, mas falta assinar o contrato: cada pessoa da venda assina o seu (menor de idade, pelo responsável).",
+  conferida: "Conferida pelo Financeiro e com o contrato de todas as pessoas assinado.",
   divergencia: "Marcada com problema: valor, link ou pagamento. Volta para o setor ajustar.",
   manual: "Coluna criada por vocês: entra quem for arrastado pra cá.",
 };
@@ -149,15 +166,17 @@ const PADRAO: ColunaCfg[] = [
   { id: "aguardando", nome: "Aguardando pagamento · no prazo", cor: "#2563EB", ordem: 20, regra: "aguardando", ativa: true },
   { id: "atraso", nome: "Em atraso · cobrar", cor: "#EA580C", ordem: 30, regra: "atraso", ativa: true },
   { id: "pago_conferir", nome: "Pago · conferir", cor: "#7C3AED", ordem: 40, regra: "pago_conferir", ativa: true },
+  { id: "contrato_pendente", nome: "Pendente de assinatura de contrato", cor: "#CA8A04", ordem: 45, regra: "contrato_pendente", ativa: true },
   { id: "conferida", nome: "Conferida", cor: "#16A34A", ordem: 50, regra: "conferida", ativa: true },
   { id: "divergencia", nome: "Com divergência", cor: "#DC2626", ordem: 60, regra: "divergencia", ativa: true },
 ];
 const abertoCob = (x: Linha) => x.links.filter((l) => l.status === "aberto").length + x.pix.filter((p) => p.status === "pendente" || p.status === "conferir").length;
 const pago = (x: Linha) => x.total > 0 && x.recebido >= x.total - 0.01;
 /** A situação automática da venda. */
-export function regraDe(x: Pick<Linha, "conf" | "atraso" | "recebido" | "links" | "pix"> & { compAConferir?: number }): Exclude<Regra, "manual"> {
+export function regraDe(x: Pick<Linha, "conf" | "atraso" | "recebido" | "links" | "pix"> & { compAConferir?: number; contrato?: SituacaoContrato | null }): Exclude<Regra, "manual"> {
   if (x.conf?.status === "divergencia") return "divergencia";
-  if (x.conf?.status === "conferido") return "conferida";
+  // 19/12: o dinheiro foi conferido, mas o contrato de alguém ainda não foi assinado.
+  if (x.conf?.status === "conferido") return x.contrato?.pendente ? "contrato_pendente" : "conferida";
   // 18/12: o vendedor anexou o comprovante do Pix pago na chave: falta o Financeiro olhar.
   if ((x.compAConferir ?? 0) > 0) return "pago_conferir";
   if (x.atraso > 0) return "atraso";
@@ -168,7 +187,7 @@ export function regraDe(x: Pick<Linha, "conf" | "atraso" | "recebido" | "links" 
 function colunaDe(x: Linha, cols: ColunaCfg[]): string {
   const r = regraDe(x);
   // Conferida e divergência mandam; depois, a coluna para onde a Milena moveu; depois, a regra.
-  if (r !== "conferida" && r !== "divergencia" && x.posicao && cols.some((c) => c.id === x.posicao && c.ativa)) return x.posicao;
+  if (r !== "conferida" && r !== "divergencia" && r !== "contrato_pendente" && x.posicao && cols.some((c) => c.id === x.posicao && c.ativa)) return x.posicao;
   return cols.find((c) => c.regra === r && c.ativa)?.id ?? cols.find((c) => c.ativa)?.id ?? r;
 }
 const falta = (x: Linha) => Math.max(0, r2(x.total - x.recebido));
@@ -198,7 +217,12 @@ export default function ConferenciaVendas({ onMudou, podeEditarColunas = true }:
 
   const carregarCols = useCallback(async () => {
     const { data } = await fin.from("stfv_conferencia_colunas").select("id,nome,cor,ordem,regra,ativa").order("ordem");
-    if (data?.length) setCols(data as ColunaCfg[]);
+    if (data?.length) {
+      const salvas = data as ColunaCfg[];
+      // 19/12: coluna nova de contrato entra mesmo se as colunas já foram salvas antes dela.
+      const faltam = PADRAO.filter((p) => p.regra !== "manual" && !salvas.some((c) => c.regra === p.regra));
+      setCols([...salvas, ...faltam]);
+    }
   }, []);
   const carregar = useCallback(async () => {
     try { setLista(await carregarTudo(desde)); } catch (e) { avisar(msgErro(e), true); setLista([]); }
@@ -301,6 +325,9 @@ export default function ConferenciaVendas({ onMudou, podeEditarColunas = true }:
           {l.conf?.status === "conferido" && <Etq cor="#15803D">✓ Conferida</Etq>}
           {l.atraso > 0 && <Etq cor="#C2410C">{brlR(l.atraso)} em atraso desde {dataBR(l.atrasoDesde)}</Etq>}
           {l.atraso <= 0 && l.proximo && !pago(l) && <Etq cor="#1D4ED8">{abertoCob(l) > 0 ? "Paga até" : "Próximo"}: {dataBR(l.proximo.data)} · {brlR(l.proximo.valor)}</Etq>}
+          {l.contrato && (l.contrato.pendente
+            ? <Etq cor="#A16207">Contrato: {l.contrato.assinados}/{l.contrato.total} assinado{l.contrato.total > 1 ? "s" : ""}</Etq>
+            : <Etq cor="#15803D">✓ Contrato assinado{l.contrato.total > 1 ? ` (${l.contrato.total})` : ""}</Etq>)}
           {l.compAConferir > 0 && <Etq cor="#7C3AED">Comprovante anexado: conferir · {brlR(l.compAConferir)}</Etq>}
           {l.datasEstranhas > 0 && <Etq cor="#B91C1C">Data do pagamento antes da venda: conferir</Etq>}
           {!valorBate(l) && <Etq cor="#DC2626">Valor não bate</Etq>}
@@ -414,6 +441,20 @@ export default function ConferenciaVendas({ onMudou, podeEditarColunas = true }:
                 </table>
               )}
             </section>
+            {x.contrato && (
+              <section>
+                <h4 style={{ margin: "0 0 6px", fontSize: 13 }}>Contrato ({x.contrato.assinados}/{x.contrato.total} assinado{x.contrato.total > 1 ? "s" : ""})</h4>
+                <p style={{ margin: "0 0 6px", fontSize: 12.5, color: "var(--ink2)" }}>Um contrato por pessoa da venda (menor de idade: assina o responsável). Enviado e acompanhado pelo vendedor no QS.</p>
+                <table className="stfv-tab" style={{ fontSize: 13 }}>
+                  <tbody>{x.contrato.pessoas.map((p, i) => (
+                    <tr key={p.pessoaId || i}>
+                      <td>{p.nome}{p.comprador ? <span style={{ fontSize: 11.5, color: "var(--ink3)" }}> · titular</span> : null}</td>
+                      <td style={{ textAlign: "right", fontWeight: 600, color: p.status === "assinado" ? "var(--green, #15803D)" : p.status === "sem_contrato" || p.status === "recusado" ? "var(--err-ink)" : "#B45309" }}>{ROTULO_CONTRATO[p.status]}</td>
+                    </tr>
+                  ))}</tbody>
+                </table>
+              </section>
+            )}
             {x.comps.length > 0 && (
               <section>
                 <h4 style={{ margin: "0 0 6px", fontSize: 13 }}>Comprovantes anexados pelo vendedor</h4>
