@@ -8,6 +8,7 @@
 //          de MESMO NOME do funil em que o card está. "Tudo vai ser feito
 //          dentro do QS e depois vai pro Bitrix" (Bruno, 26/10).
 //   GET  ?acao=cron-bitrix (Vercel Cron, Bearer CRON_SECRET, a cada 10 min)
+//        + 1x/hora relê no ZapSign os contratos enviado/visualizado (&contratos=1 força e só faz isso)
 //        → reenvia os cartões com bitrix_status = 'pendente' (a reunião move
 //          o cartão no banco; é o cron que leva isso pro Bitrix) e, 1x por
 //          hora cada, os que ficaram em 'erro'. Nunca tira uma venda do Bitrix.
@@ -503,6 +504,31 @@ async function situacaoDaConfig() {
   return { cfg, falta: oQueFalta(cfg) };
 }
 
+/**
+ * 19/12: rede de segurança do webhook — relê no ZapSign os contratos que estão
+ * "enviado"/"visualizado" (do mais antigo pro mais novo) e aplica o status.
+ * Roda no cron-bitrix, uma vez por hora. Só lê o ZapSign; o status passa pela
+ * mesma RPC do webhook (só anda pra frente).
+ */
+async function conferirContratosAbertos({ limite = 60, orcamentoMs = 45_000 } = {}) {
+  if (!env('ZAPSIGN_API_TOKEN')) return { pulado: 'sem ZAPSIGN_API_TOKEN' };
+  const lista = (await rest(`qs_contratos?select=${COLS_CONTRATO}&status=in.(enviado,visualizado)&zapsign_token=not.is.null&order=criado_em.asc&limit=${limite}`)) || [];
+  const inicio = Date.now();
+  const r = { lidos: 0, mudaram: 0, erros: 0, adiados: 0 };
+  for (const c of lista) {
+    if (Date.now() - inicio > orcamentoMs) { r.adiados++; continue; }
+    try {
+      const st = await conferirNoZapsign(c, null);
+      r.lidos++;
+      if (st && st !== c.status) r.mudaram++;
+    } catch (e) {
+      r.erros++;
+      console.warn('[closer] conferir contrato', c.id, e?.message);
+    }
+  }
+  return r;
+}
+
 async function configParaTela(req, u) {
   const { cfg, falta } = await situacaoDaConfig();
   return {
@@ -827,8 +853,20 @@ async function webhookZapsign(req, res) {
   // webhooks do ZapSign sugere (POST /api/v1/user/company/webhook/ com `headers`).
   const bearer = String(req.headers.authorization || '').replace(/^Bearer\s+/i, '').trim();
   const candidatos = [req.headers['x-qs-secret'], bearer, new URL(req.url || '', 'http://x').searchParams.get('s')].filter(Boolean);
-  if (!candidatos.some((c) => segredoConfere(String(c), segredo))) return res.status(401).json({ error: 'Segredo inválido.' });
   const body = typeof req.body === 'string' ? safeParse(req.body) : (req.body || {});
+  if (!candidatos.some((c) => segredoConfere(String(c), segredo))) {
+    // 19/12: registra a recusa (sem o segredo) — antes não ficava rastro e parecia que o ZapSign nunca chamava.
+    const tokenR = String(body?.token || body?.doc_token || body?.document?.token || '').trim().slice(0, 80) || null;
+    const eventoR = String(body?.event_type || body?.event || '').slice(0, 60) || null;
+    if (tokenR || eventoR) {
+      const como = candidatos.length ? 'segredo diferente do ZAPSIGN_WEBHOOK_SECRET' : 'chegou sem segredo (falta &s= no fim da URL)';
+      await rest('qs_contrato_webhooks?on_conflict=chave', {
+        method: 'POST', prefer: 'resolution=ignore-duplicates,return=minimal',
+        body: { chave: `recusado:${hashDoCorpo(body)}`, zapsign_token: tokenR, evento: eventoR, payload: null, resultado: `recusado: ${como}` },
+      }).catch(() => null);
+    }
+    return res.status(401).json({ error: 'Segredo inválido.' });
+  }
   const token = String(body.token || body.doc_token || body.document?.token || '').trim();
   const evento = String(body.event_type || body.event || '').slice(0, 60) || null;
   const chave = hashDoCorpo(body);
@@ -1009,6 +1047,14 @@ async function handler(req, res) {
     const segredo = env('CRON_SECRET');
     const veio = String(req.headers.authorization || '').replace(/^Bearer\s+/i, '').trim();
     if (!segredo || !segredoConfere(veio, segredo)) return res.status(401).json({ error: 'Sem autorização.' });
+    // 19/12: uma vez por hora (primeira rodada da hora), relê os contratos em aberto no ZapSign.
+    // Fica antes das travas do Bitrix: vale mesmo com o reenvio ao Bitrix desligado.
+    const forcar = new URL(req.url || '', 'http://x').searchParams.get('contratos') === '1';
+    if (forcar || new Date().getUTCMinutes() < 10) {
+      const contratos = await conferirContratosAbertos().catch((e) => ({ erro: String(e?.message || e).slice(0, 200) }));
+      console.log('[closer] contratos no ZapSign', JSON.stringify(contratos));
+      if (forcar) return res.status(200).json({ contratos });
+    }
     if (!bitrixConfigurado()) return res.status(503).json({ error: 'Falta BITRIX_WEBHOOK_BASE.' });
     // 03/11 (Bruno, opção b): o reenvio dos pendentes fica DESLIGADO no deploy até
     // conferirmos a lista (70 cartões parados desde 26/10). Liga com a env
