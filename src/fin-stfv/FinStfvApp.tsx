@@ -27,6 +27,7 @@ import MovimentacoesBanco from "./MovimentacoesBanco";
 import ConferenciaVendas, { contarVendasAConferir } from "./ConferenciaVendas";
 import ReceberConsulta from "./ReceberConsulta";
 import ComprasCartaoPage from "./ComprasCartaoPage";
+import FiscalPage from "./FiscalPage";
 import { FluxoCaixaPage, InadimplentesPage } from "./RelatoriosPages";
 import { ANALISES, AnalisePage, DrePage, RELATORIOS, RelatoriosHub } from "./AnalisesPages";
 import QuadroPagamentos, { contarPagamentosPendentes } from "@/solicitacoes/QuadroPagamentos";
@@ -72,6 +73,7 @@ const TELAS: Record<string, { titulo: string; sub: string }> = {
   conversas: { titulo: "Conversas (WhatsApp)", sub: "" },
   modelos: { titulo: "Modelos de mensagem", sub: "" },
   acessos: { titulo: "Acessos por módulo", sub: "Crie usuário e senha e escolha o que cada pessoa abre." },
+  fiscal: { titulo: "Fiscal", sub: "Reforma tributária (2027): antecipação por parcela, acerto no fornecimento e lastro dos repasses." },
   historico: { titulo: "Histórico", sub: "Quem fez o quê, e quando." },
 };
 
@@ -95,7 +97,7 @@ export default function FinStfvApp() {
   const [papel, setPapel] = useState<Papel | "" | null>(null);
   const membro = papel === null ? null : papel !== "";
   const soReceber = papel === "receber";
-  const tela = soReceber && !TELAS_RECEBER.includes(telaPedida) ? "receber" : telaPedida === "acessos" && papel !== "dono" ? "inicio" : telaPedida;
+  const tela = soReceber && !TELAS_RECEBER.includes(telaPedida) ? "receber" : (telaPedida === "acessos" || telaPedida === "fiscal") && papel !== "dono" ? "inicio" : telaPedida;
   const [trocarSenha, setTrocarSenha] = useState(false);
 
   useEffect(() => {
@@ -158,6 +160,7 @@ export default function FinStfvApp() {
     { label: "Financeiro", items: [item("pagar", "Contas a pagar", Icon.pagamento), item("receber", "Contas a receber", Icon.dinheiro),
       item("extrato", "Extrato de movimentações", Icon.doc), item("competencia", "Visão de competência", Icon.grafico), item("inadimplentes", "Inadimplentes", Icon.alerta), item("conciliacao", "Conciliação bancária", Icon.check), item("solicitacoes", "Solicitações de pagamento", Icon.pagamento, pendPag), item("conferencia", "Conferência de vendas", Icon.check, pendConf), item("cartao", "Compras no cartão", Icon.carteira)] },
     { label: "Relatórios", items: [item("relatorios", "Relatórios", Icon.doc), item("fluxo", "Fluxo de caixa", Icon.kpi), item("dre", "DRE Gerencial", Icon.grafico)] },
+    ...(papel === "dono" ? [{ label: "Fiscal", items: [item("fiscal", "Fiscal (reforma 2027)", Icon.doc)] }] : []),
     { label: "Cadastros", items: [item("contas", "Contas financeiras", Icon.carteira), item("categorias", "Categorias financeiras", Icon.funil),
       item("centros", "Centros de custo", Icon.mapa), item("clientes", "Clientes", Icon.cliente), item("fornecedores", "Fornecedores", Icon.fornecedor)] },
     { label: "Controle", items: [item("historico", "Histórico", Icon.doc), ...(papel === "dono" ? [item("acessos", "Acessos por módulo", Icon.cadeado)] : [])] },
@@ -228,6 +231,7 @@ export default function FinStfvApp() {
               {tela === "centros" && <CentrosCustoPage />}
               {tela === "clientes" && <PessoasPage key="c" papel="cliente" />}
               {tela === "fornecedores" && <PessoasPage key="f" papel="fornecedor" />}
+              {tela === "fiscal" && <FiscalPage />}
               {tela === "historico" && <HistoricoPage />}
               {tela === "acessos" && <Suspense fallback={<p style={{ color: "var(--ink3)" }}>Carregando…</p>}><AcessosDono semTitulo /></Suspense>}
             </CadastrosProvider>
