@@ -49,6 +49,8 @@
 // A etapa vem da prop `etapa` ou, sem ela, do estado da venda. "Abrir a venda completa"
 // mostra os 5 passos de antes (correções, voucher, aéreo com IATA…). Mesmas regras do banco.
 // -----------------------------------------------------------------------------
+import { statusDosContratos } from "./passosDaVenda";
+import { enviosDoCartao } from "@/closer/contrato";
 import { datasDaVenda, espelharVendaLigadaNoBitrix, gravarDataDaVenda } from "@/venda/apiExtra";
 import { CampoDataVenda } from "@/closer/DataDaVenda";
 import { dataVendaSugerida, problemaDataVenda } from "@/closer/dataVenda";
@@ -933,7 +935,20 @@ export default function SubirVenda({ origem, aberto, onFechar, onSalvo, negocio,
 
   /** 14/12 (Everton): closer só lança com tudo GERADO (contrato enviado, Pix/link gerado). Lê o Card na hora. */
   async function faltasDoGeradoAgora(): Promise<string[]> {
-    if (!ehCloser || !negocio?.id) return [];
+    // 21/12 (Everton): Rel/Ops — "nenhuma venda de expedição pode ficar sem contrato". Enviado basta; assinado não precisa.
+    if (!ehCloser) {
+      if (!temExpedicaoNaVenda) return [];
+      const aviso = "Contrato: venda de expedição precisa do contrato enviado antes de lançar (não precisa estar assinado). Envie pelo bloco Contrato da venda.";
+      if (!vendaId && !cartaoLigado?.id) return ["Contrato: venda de expedição precisa do contrato enviado antes de lançar. Primeiro confirme o 1º pagamento (reserva a vaga), depois envie o contrato pelo painel da venda e volte para lançar."];
+      try {
+        const envios = await enviosDoCartao(cartaoLigado?.id ? { negocioId: cartaoLigado.id } : { vendaId });
+        const st = statusDosContratos(envios);
+        return st && ["enviado", "visualizado", "assinado"].includes(st) ? [] : [aviso];
+      } catch {
+        return []; // banco fora do ar não trava a venda
+      }
+    }
+    if (!negocio?.id) return [];
     const [{ data: c }, pix, lks] = await Promise.all([
       supabase.from("qs_closer_negocios").select("status_contrato, pagamento_link, pagamento_solicitacao_id").eq("id", negocio.id).maybeSingle(),
       pixDoRef(negocio.id).catch(() => null),
