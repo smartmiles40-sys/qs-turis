@@ -9,6 +9,7 @@
 // -----------------------------------------------------------------------------
 
 import { ICONE_REPORTES_TI, ITEM_REPORTES_TI, abrirReportesTi } from "@/reporteTi/entrada";
+import { ICONE_EMAIL, ITEM_EMAIL, abrirEmail } from "@/email/entrada";
 
 export const ITEM_FLUXOS = "fluxos";
 
@@ -44,11 +45,15 @@ export const GRUPO_FLUXOS = { label: "Como funciona", items: [
   { id: ITEM_FLUXOS, label: "Fluxos do QS", icon: ICONE_FLUXOS },
   // Reportes ao TI (09/12/2026): o que foi reportado pelo botão direito e a situação.
   { id: ITEM_REPORTES_TI, label: "Pipeline de Tecnologia", icon: ICONE_REPORTES_TI },
+  // Caixa de e-mail (18/12/2026): o e-mail de cada um, em #email. Fica aqui porque este
+  // grupo já aparece no menu de TODAS as áreas.
+  { id: ITEM_EMAIL, label: "Meu e-mail", icon: ICONE_EMAIL },
 ] };
 
 /** Os itens do grupo "Como funciona": devolve true se tratou o clique. */
 export function abrirItemComoFunciona(id: string): boolean {
   if (id === ITEM_FLUXOS) { abrirFluxos(); return true; }
   if (id === ITEM_REPORTES_TI) { abrirReportesTi(); return true; }
+  if (id === ITEM_EMAIL) { abrirEmail(); return true; }
   return false;
 }

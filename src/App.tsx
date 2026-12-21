@@ -46,6 +46,9 @@ import { ehHashDosFluxos } from "@/fluxos/entrada";
 import BotaoDireitoReporteTi from "@/reporteTi/BotaoDireito";
 import { ehHashDoTi } from "@/reporteTi/entrada";
 const ReportesApp = lazy(() => import("@/reporteTi/ReportesApp"));
+// Caixa de e-mail (18/12/2026): o e-mail de cada um, em #email, pra todo mundo logado. Ver src/email.
+import { ehHashDoEmail } from "@/email/entrada";
+const CaixaEmailPage = lazy(() => import("@/email/CaixaEmailPage"));
 import type { Setor } from "@/components/sdr/types";
 import { rotaDoPortal } from "@/portal/rota";
 
@@ -163,10 +166,11 @@ function AppContent() {
   const [hashKanban, setHashKanban] = useState(ehHashDoKanban);
   const [hashFluxos, setHashFluxos] = useState(ehHashDosFluxos);
   const [hashTi, setHashTi] = useState(ehHashDoTi);
+  const [hashEmail, setHashEmail] = useState(ehHashDoEmail);
   const [hashFinStfv, setHashFinStfv] = useState(ehHashDoFinStfv);
   const podeFinStfv = usePodeAbrirFinStfv(currentUser?.email);
   useEffect(() => {
-    const on = () => { setHashCloser(ehHashDoCloser()); setHashGestao(ehHashDaGestao()); setHashKanban(ehHashDoKanban()); setHashFluxos(ehHashDosFluxos()); setHashTi(ehHashDoTi()); setHashFinStfv(ehHashDoFinStfv()); };
+    const on = () => { setHashCloser(ehHashDoCloser()); setHashGestao(ehHashDaGestao()); setHashKanban(ehHashDoKanban()); setHashFluxos(ehHashDosFluxos()); setHashTi(ehHashDoTi()); setHashEmail(ehHashDoEmail()); setHashFinStfv(ehHashDoFinStfv()); };
     window.addEventListener("hashchange", on);
     return () => window.removeEventListener("hashchange", on);
   }, []);
@@ -247,6 +251,14 @@ function AppContent() {
   return <AvisosProvider>{areaLogada()}<BotaoDireitoReporteTi /></AvisosProvider>;
 
   function areaLogada() {
+    // Caixa de e-mail: todo mundo logado; cada um vê só o próprio (RLS + api/email.js).
+    if (hashEmail) {
+      return (
+        <Suspense fallback={<div className="min-h-screen" style={{ background: "var(--bg)" }} />}>
+          <CaixaEmailPage />
+        </Suspense>
+      );
+    }
     // Fluxos do QS: todo mundo logado vê (é documentação, sem dado de cliente).
     if (hashTi) {
       return (

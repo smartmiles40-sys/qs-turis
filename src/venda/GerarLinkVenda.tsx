@@ -12,7 +12,8 @@
 import { useCallback, useEffect, useState } from "react";
 import { supabase } from "@/lib/supabase";
 import { Aviso, Botao, Etiqueta } from "@/rel/ui";
-import { buscarOuCriarPessoa, ligarLeadAPessoa, lerPessoa, pessoaDoLead, salvarPessoa } from "@/clientes/cadastro/api";
+import { DocumentoDeOutraFicha, lerPessoa, pessoaDoLead, salvarPessoa } from "@/clientes/cadastro/api";
+import JuntarFichas from "@/clientes/cadastro/JuntarFichas";
 import EscolhaPagador, { PAGADOR_PF, camposDoPagador, pagadorDosLinks, problemaPj, type Pagador } from "./Pagador";
 
 const URL_LINK = "https://nymdzxjcucdjsxrmazzx.supabase.co/functions/v1/link-qs";
@@ -127,6 +128,8 @@ export default function GerarLinkVenda({ refCard, setor, cliente, descricao, val
 }) {
   const [cpf, setCpf] = useState("");
   const [cpfSalvo, setCpfSalvo] = useState("");
+  const [repetida, setRepetida] = useState<{ id: string; cpf: string } | null>(null);
+  const [juntou, setJuntou] = useState(false);
   const [fichaId, setFichaId] = useState<string | null>(cadastro?.clienteId ?? null);
   const leadId = cadastro?.leadId ?? null;
   useEffect(() => {
@@ -156,13 +159,11 @@ export default function GerarLinkVenda({ refCard, setor, cliente, descricao, val
       try {
         await salvarPessoa(id, { cpf: c });
       } catch (e) {
-        // 14/12: o CPF já é de OUTRA ficha → mostra de quem é e, se for a mesma pessoa, liga o Card a ela.
-        if (!/outra ficha/i.test((e as Error).message)) throw e;
-        const dona = await buscarOuCriarPessoa({ cpf: c }, { criar: false }).catch(() => null);
-        if (!dona || !leadId) { setErro(`Este CPF já está em outra ficha do cadastro${dona ? ` (${dona.nome})` : ""}. Confira o CPF ou peça ao Relacionamento pra juntar as fichas.`); return false; }
-        if (!window.confirm(`O CPF ${mascaraCpf(c)} já está no cadastro de "${dona.nome}".\n\nÉ a mesma pessoa deste Card?\n\nOK = ligar este Card à ficha de ${dona.nome} (contrato, link e Financeiro usam ela).\nCancelar = não é a mesma pessoa (confira o CPF).`)) return false;
-        await ligarLeadAPessoa(leadId, dona.id);
-        id = dona.id;
+        // O CPF já é de OUTRA ficha.
+        if (!(e instanceof DocumentoDeOutraFicha)) throw e;
+        // 0538: mostra as duas fichas e junta; depois é só clicar em gerar de novo.
+        setFichaId(id); setRepetida({ id, cpf: c });
+        return false;
       }
       setCpfSalvo(c);
     }
@@ -284,6 +285,9 @@ export default function GerarLinkVenda({ refCard, setor, cliente, descricao, val
       )}
       </>}
       {erro && <Aviso tom="erro">{erro}</Aviso>}
+      {juntou && <Aviso tom="ok">Fichas juntadas e CPF no cadastro. Clique em gerar o link de novo.</Aviso>}
+      {repetida && <JuntarFichas clienteId={repetida.id} documento={{ cpf: repetida.cpf }} onFechar={() => setRepetida(null)}
+        onJuntou={() => { setCpfSalvo(repetida.cpf); setRepetida(null); setJuntou(true); }} />}
       {visiveis.length > 0 && (
         <ul className="space-y-1.5">
           {visiveis.map((l) => (

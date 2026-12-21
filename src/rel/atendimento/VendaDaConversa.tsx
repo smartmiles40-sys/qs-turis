@@ -13,7 +13,8 @@ import { useCallback, useEffect, useState } from "react";
 import { supabase } from "@/lib/supabase";
 import PainelDaVenda from "@/venda/PainelDaVenda";
 import { ROTULO_ESTADO } from "@/venda/apiExtra";
-import { cpfValido, lerPessoa, mascaraCpf, salvarPessoa, soDigitos } from "@/clientes/cadastro/api";
+import JuntarFichas from "@/clientes/cadastro/JuntarFichas";
+import { DocumentoDeOutraFicha, cpfValido, lerPessoa, mascaraCpf, salvarPessoa, soDigitos } from "@/clientes/cadastro/api";
 
 type VendaAberta = { id: string; estado: string; valor_total: number | null; criado_em: string };
 
@@ -27,6 +28,7 @@ export default function VendaDaConversa({ clienteId, nome, onLigarFicha }: {
   const [digitado, setDigitado] = useState("");
   const [salvando, setSalvando] = useState(false);
   const [erro, setErro] = useState<string | null>(null);
+  const [repetida, setRepetida] = useState(false);
   const [aberta, setAberta] = useState<{ vendaId: string | null; vez: number } | null>(null);
 
   const carregar = useCallback(async () => {
@@ -48,7 +50,7 @@ export default function VendaDaConversa({ clienteId, nome, onLigarFicha }: {
     if (!cpfValido(c)) { setErro("CPF inválido. Confira os 11 números."); return; }
     setSalvando(true); setErro(null);
     try { await salvarPessoa(clienteId, { cpf: c }); setCpf(c); setDigitado(""); }
-    catch (e) { setErro((e as Error).message || "Não gravou o CPF."); }
+    catch (e) { if (e instanceof DocumentoDeOutraFicha) setRepetida(true); setErro((e as Error).message || "Não gravou o CPF."); }
     finally { setSalvando(false); }
   }
 
@@ -99,6 +101,8 @@ export default function VendaDaConversa({ clienteId, nome, onLigarFicha }: {
         </button>
       )}
       {erro && <p className="text-[12px]" style={{ color: "var(--err-ink)" }}>{erro}</p>}
+      {repetida && <JuntarFichas clienteId={clienteId} documento={{ cpf: soDigitos(digitado) }} onFechar={() => setRepetida(false)}
+        onJuntou={() => { setRepetida(false); void gravarCpf().then(carregar).catch(() => undefined); }} />}
       {aberta && (
         <PainelDaVenda key={aberta.vez} vendaId={aberta.vendaId} origem="rel" cliente={{ id: clienteId, nome }}
           onFechar={() => { setAberta(null); void carregar().catch(() => undefined); }}

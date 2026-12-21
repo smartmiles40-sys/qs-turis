@@ -33,6 +33,7 @@
 // -----------------------------------------------------------------------------
 
 import { ImapFlow } from 'imapflow';
+import { caixaEmail } from './_caixaEmail.js';
 import { simpleParser } from 'mailparser';
 import { rest } from './_supabaseAdmin.js';
 import { quemChama } from './_relWa.js';
@@ -478,6 +479,8 @@ async function rodada() {
 
 async function handler(req, res) {
   res.setHeader('Cache-Control', 'no-store');
+  // Caixa de e-mail do QS (18/12): mora aqui por causa do teto de funções da Vercel.
+  if (String(req.query?.caixa ?? '') === '1') return caixaEmail(req, res);
 
   if (req.method === 'GET') {
     const segredo = limpo(process.env.CRON_SECRET);

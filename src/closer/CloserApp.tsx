@@ -18,9 +18,9 @@
 // -----------------------------------------------------------------------------
 import { Component, Suspense, useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { useQsAuth } from "@/contexts/QsAuthContext";
-import { ehHashDoKanban } from "@/kanban/entrada";
+import { ICONE_KANBAN, ITEM_KANBAN, ehHashDoKanban } from "@/kanban/entrada";
+import { FUNIL_DO_PIPELINE } from "@/kanban/vendaPipeline";
 import CascaDeArea, { ICONES_AREA, hashDaArea, lerHashDaArea, limparHashDaArea, type GrupoDoMenu } from "@/area/CascaDeArea";
-import { REL_CSS } from "@/rel/ui";
 import { lazyPagina } from "@/lib/qs/lazyPagina";
 import { bolinhaDaCentral, useContagemSolicitacoes } from "@/solicitacoes/useContagem";
 import { useAprovacoesNovas } from "@/propostas/lib";
@@ -52,19 +52,8 @@ const ContratoConfigPage = lazyPagina(() => import("./ContratoConfigPage"));
 // Minhas comissões (06/11, 0327): a planilha card a card só do closer logado.
 const MinhasComissoesPage = lazyPagina(() => import("@/fin/comissoes/MinhasComissoesPage"));
 
-/** Cor do Closer: violeta (#6D28D9 com texto branco = 7:1, WCAG AA). */
-const CLOSER_CSS = `${REL_CSS}
-:root { --rel: #6D28D9; --rel-hover: #5B21B6; --rel-ink: #5B21B6; --rel-soft: #F1EBFD; --closer: #6D28D9; }
-html.dark { --rel-ink: #C4B5FD; --rel-soft: rgba(167, 139, 250, .16); }
-.rel-input:focus, .rel-input:focus-visible { box-shadow: 0 0 0 3px rgba(109, 40, 217, .25); }
-/* Celular (04/11): o botão do WhatsApp e a bolinha de avisos ficam por cima do
-   fim da tela ("Anotar", "Salvar" do cartão). Folga no fim da rolagem; fora o
-   WhatsApp, que cuida da própria altura. Só abaixo de 768 px. */
-@media (max-width: 767px) {
-  .qs-area-conteudo:not(:has(.qs-closer-wa)) { padding-bottom: calc(150px + env(safe-area-inset-bottom)); }
-}
-`;
 
+import { CLOSER_CSS } from "./estilo";
 const PREFIXO = "closer";
 const TELAS = ["inicio", "pipeline", "agenda", "painel", "whatsapp", "reunioes", "leads", "lead", "desempenho", "rodizio", "solicitacoes", "propostas", "proposta-nova", "contrato", "comercial", "comissoes"] as const;
 type Tela = (typeof TELAS)[number];
@@ -107,7 +96,16 @@ export default function CloserApp() {
   // Endereço sempre dentro da área (o App olha o #closer pra saber que a gestão está aqui).
   useEffect(() => {
     // Com o Kanban aberto dentro da casca (14/12) o endereço é dele: não reescreve.
-    if (!window.location.hash.startsWith(`#${PREFIXO}`) && !ehHashDoKanban()) history.replaceState(null, "", window.location.pathname + window.location.search + hashDaArea(PREFIXO, rota));
+    if (ehHashDoKanban()) return;
+    // 18/12: o Pipeline saiu do menu. Início e o endereço antigo (#closer/pipeline)
+    // abrem o Kanban no Comercial 1. Com venda (#closer/pipeline/<id>) segue abrindo
+    // o painel, pra não quebrar avisos e atalhos que apontam pra uma venda.
+    if ((rota.tela === "inicio" || rota.tela === "pipeline") && !rota.id) {
+      history.replaceState(null, "", window.location.pathname + window.location.search + `#${ITEM_KANBAN}/${FUNIL_DO_PIPELINE}?de=closer`);
+      window.dispatchEvent(new HashChangeEvent("hashchange"));
+      return;
+    }
+    if (!window.location.hash.startsWith(`#${PREFIXO}`)) history.replaceState(null, "", window.location.pathname + window.location.search + hashDaArea(PREFIXO, rota));
   }, [rota]);
 
   // Endereço antigo da agenda (#closer/reunioes/…, #closer/painel, #closer/agenda
@@ -151,7 +149,8 @@ export default function CloserApp() {
 
   const grupos: GrupoDoMenu[] = [
     { id: "vendas", rotulo: "Vendas", icone: ICONES_AREA.dinheiro, itens: [
-      { id: "pipeline", rotulo: "Pipeline" },
+      // 18/12: o Kanban (Comercial 1) entrou no lugar do Pipeline no menu.
+      { id: ITEM_KANBAN, rotulo: "Kanban", icone: ICONE_KANBAN },
       { id: "agenda", rotulo: "Agenda" },
       { id: "whatsapp", rotulo: "Conversas" },
     ] },
@@ -178,9 +177,10 @@ export default function CloserApp() {
 
   return (
     <CascaDeArea setor="comercial" nome="Closer" subtitulo="pipeline e fechamento" css={CLOSER_CSS}
-      grupos={grupos} ativo={ativo} onIr={(t) => ir({ tela: (t === "inicio" ? "pipeline" : t) as Tela })} chaveMenu="qs_closer_menu_aberto">
+      grupos={grupos} ativo={ativo} onIr={(t) => ir({ tela: (t === "inicio" ? "pipeline" : t) as Tela })} chaveMenu="qs_closer_menu_aberto"
+      kanbanProprio funilKanban={FUNIL_DO_PIPELINE}>
       <Suspense fallback={<p className="text-sm" style={{ color: "var(--ink3)" }}>Carregando…</p>}>
-        {tela === "pipeline" && (
+        {tela === "pipeline" && rota.id && (
           <Cerca nome="o pipeline">
             <PipelinePage abrirId={rota.id ?? null} onAbrirId={(id) => ir(id ? { tela: "pipeline", id } : { tela: "pipeline" })} links={links} />
           </Cerca>

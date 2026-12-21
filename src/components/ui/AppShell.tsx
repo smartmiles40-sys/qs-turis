@@ -25,12 +25,15 @@ import BotaoBaixarBolinha from "@/bolinha/BaixarBolinha";
 import { abrirReportesTi } from "@/reporteTi/entrada";
 import { abrirFinStfv, usePodeAbrirFinStfv } from "@/fin-stfv/acesso";
 import { ITEM_KANBAN, ehHashDoKanban } from "@/kanban/entrada";
+import { ITEM_EMAIL, fecharEmail, useEmailAberto } from "@/email/entrada";
 import "./ui.css";
 
 // Kanban dentro da casca (14/12/2026, Everton): "quando eu clico parece que sai da
 // tela do QS". Com #kanban no endereço a casca continua (menu lateral, setor, sino)
 // e o quadro entra no lugar das telas. Baixa só quando alguém abre.
 const KanbanApp = lazy(() => import("@/kanban/KanbanApp"));
+// Meu e-mail (18/12/2026): também entra no lugar das telas, com o menu ao lado.
+const CaixaEmailPage = lazy(() => import("@/email/CaixaEmailPage"));
 
 /** Acompanha se o endereço é do Kanban. */
 function useNoKanban() {
@@ -155,7 +158,11 @@ export default function AppShell({
   const verFinStfv = usePodeAbrirFinStfv(currentUser?.email);
   const [noKanban, setNoKanban] = useNoKanban();
   // Trocar de setor ou sair com o Kanban aberto: o endereço do Kanban não vai junto.
-  const onBeforeSwitch = () => { if (noKanban) { setNoKanban(false); sairDoKanban(); } antesDeTrocar?.(); };
+  const emailAberto = useEmailAberto();
+  // A área foi pra outra tela por outro caminho (busca, link): o e-mail sai da frente.
+  const telaAntes = useRef(active);
+  useEffect(() => { if (telaAntes.current !== active) { telaAntes.current = active; fecharEmail(); } }, [active]);
+  const onBeforeSwitch = () => { fecharEmail(); if (noKanban) { setNoKanban(false); sairDoKanban(); } antesDeTrocar?.(); };
   const setorRef = useFora(setorAberto, () => setSetorAberto(false));
   const userRef = useFora(userAberto, () => setUserAberto(false));
   if (!currentUser) return null;
@@ -167,6 +174,7 @@ export default function AppShell({
   const aqui = (s: Setor) => !fixo && s === setor;
   const ir = (id: string) => {
     setGaveta(false);
+    if (id !== ITEM_EMAIL) fecharEmail();
     if (noKanban) {
       if (id === ITEM_KANBAN) return; // já está nele
       setNoKanban(false);
@@ -174,7 +182,7 @@ export default function AppShell({
     }
     onNavigate(id);
   };
-  const ativo = noKanban ? ITEM_KANBAN : active;
+  const ativo = noKanban ? ITEM_KANBAN : emailAberto ? ITEM_EMAIL : active;
   const buscar = () => window.dispatchEvent(new KeyboardEvent("keydown", { key: "k", ctrlKey: true }));
 
   const side = (
@@ -316,7 +324,7 @@ export default function AppShell({
           </button>
           {onSettings && (
             <button type="button" className="qs-btn qs-btn--ghost qs-btn--icon" aria-label="Configurações" title="Configurações"
-              aria-current={settingsActive ? "page" : undefined} onClick={() => { setGaveta(false); onSettings(); }}>
+              aria-current={settingsActive ? "page" : undefined} onClick={() => { setGaveta(false); fecharEmail(); onSettings(); }}>
               {Icon.config}
             </button>
           )}
@@ -350,6 +358,10 @@ export default function AppShell({
       {noKanban ? (
         <main className="qs-main qs-main--kanban">
           <Suspense fallback={null}><KanbanApp usuario={currentUser} embutido /></Suspense>
+        </main>
+      ) : emailAberto ? (
+        <main className="qs-main qs-main--kanban">
+          <Suspense fallback={null}><CaixaEmailPage embutida /></Suspense>
         </main>
       ) : (
         <main className={`qs-main ${mainClassName ?? ""}`}>{children}</main>

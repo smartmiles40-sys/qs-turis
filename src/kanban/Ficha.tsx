@@ -17,6 +17,9 @@ import {
   carregarCartao, comentar, extrasDosLeads, linhaDoTempo, listarCampos, listarEtapas, puxarHistorico, salvarCampo,
 } from "./api";
 import type { ExtrasDoLead, ItemLinhaDoTempo, KbCampo, KbCartao, KbEtapa, UsuarioQs } from "./tipos";
+import { BarraDaVenda } from "./VendaNaFicha";
+import { vendasDosCartoes } from "./vendaApi";
+import { FUNIL_DO_PIPELINE, dealDaVenda, dealsDoCartao, type VendaDoCartaoKb } from "./vendaPipeline";
 
 const ic = (d: ReactNode) => (
   <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>{d}</svg>
@@ -38,7 +41,7 @@ const ICONE_TIPO: Record<string, ReactNode> = {
 };
 const ICONE_PADRAO = ic(<circle cx="12" cy="12" r="3" />);
 
-export default function Ficha({ cartaoId, usuarios, focarComentario, onFechar, onMover, onAtualizado, hashDoLead }: {
+export default function Ficha({ cartaoId, usuarios, focarComentario, onFechar, onMover, onAtualizado, hashDoLead, usuario, versaoVenda = 0, onAbrirVenda, onAviso }: {
   cartaoId: string;
   usuarios: UsuarioQs[];
   /** Abriu pelo "+ Atividade" do cartão: já com o cursor no comentário. */
@@ -49,6 +52,14 @@ export default function Ficha({ cartaoId, usuarios, focarComentario, onFechar, o
   /** Avisa o quadro que o cartão mudou (campo, valor, responsável). */
   onAtualizado: (c: KbCartao) => void;
   hashDoLead: (leadId: string) => string;
+  /** Quem está usando (Comercial 1: "Começar a venda" e quem pode mexer — 18/12). */
+  usuario?: { id: string; role: string };
+  /** Sobe quando a venda pode ter mudado (painel fechado): relê a barra da venda. */
+  versaoVenda?: number;
+  /** Abre o painel do Pipeline por cima do Kanban. */
+  onAbrirVenda?: (negocioId: string, titulo: string) => void;
+  /** Aviso no topo do quadro (ex.: "Venda começada"). */
+  onAviso?: (texto: string) => void;
 }) {
   const [cartao, setCartao] = useState<KbCartao | null>(null);
   const [etapas, setEtapas] = useState<KbEtapa[]>([]);
@@ -62,6 +73,32 @@ export default function Ficha({ cartaoId, usuarios, focarComentario, onFechar, o
   const [enviando, setEnviando] = useState(false);
   const [erroComent, setErroComent] = useState<string | null>(null);
   const caixaComent = useRef<HTMLTextAreaElement>(null);
+  // Comercial 1 (18/12): a venda do Pipeline ligada a este negócio. undefined = lendo.
+  const [venda, setVenda] = useState<VendaDoCartaoKb | null | undefined>(undefined);
+  const [lerVenda, setLerVenda] = useState(0);
+  const ehDoPipeline = cartao?.funil_id === FUNIL_DO_PIPELINE;
+  const dealVenda = cartao ? dealDaVenda(cartao) : null;
+  // Onde procurar a venda: o próprio negócio e, sem venda nele, o do "ID pai".
+  const ondeProcurar = cartao ? dealsDoCartao(cartao).join(",") : "";
+  // A venda mudou por fora (pergunta respondida, painel fechado): relê o cartão (coluna nova).
+  useEffect(() => {
+    if (!versaoVenda) return;
+    let vivo = true;
+    carregarCartao(cartaoId).then((c) => { if (vivo && c) setCartao(c); }).catch(() => undefined);
+    return () => { vivo = false; };
+  }, [versaoVenda, cartaoId]);
+  useEffect(() => {
+    if (!ehDoPipeline) return;
+    let vivo = true;
+    setVenda(undefined);
+    if (!ondeProcurar) { setVenda(null); return; }
+    const deals = ondeProcurar.split(",");
+    vendasDosCartoes(deals)
+      // na ordem: o próprio negócio primeiro, o "ID pai" só sem venda no próprio
+      .then((m) => { if (vivo) setVenda(deals.map((d) => m.get(d)).find(Boolean) ?? null); })
+      .catch(() => { if (vivo) setVenda(null); });
+    return () => { vivo = false; };
+  }, [ehDoPipeline, ondeProcurar, versaoVenda, lerVenda]);
 
   const nomes = useMemo(() => new Map(usuarios.map((u) => [u.id, u.name])), [usuarios]);
 
@@ -220,6 +257,11 @@ export default function Ficha({ cartaoId, usuarios, focarComentario, onFechar, o
             {/* ── campos ── */}
             <div className="kb-ficha__esq">
               {!cartao && <p style={{ color: "var(--muted)", fontSize: 13 }}>Carregando…</p>}
+              {cartao && ehDoPipeline && usuario && (
+                <BarraDaVenda cartao={cartao} venda={venda} deal={dealVenda} usuario={usuario} usuarios={usuarios}
+                  onAbrir={(id) => onAbrirVenda?.(id, tituloDoCartao(cartao))}
+                  onComecou={(t) => { onAviso?.(t); setLerVenda((n) => n + 1); }} />
+              )}
               {cartao && grupos.map((g) => (
                 <section key={g.grupo} className="kb-grupo">
                   <h3>{g.grupo}</h3>

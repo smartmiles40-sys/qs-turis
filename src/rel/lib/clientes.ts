@@ -279,11 +279,6 @@ export async function naoEhDuplicado(x: string, y: string) {
   if (error && error.code !== "23505") throw new Error(mensagemDeErro(error));
 }
 
-export async function juntarClientes(manter: string, remover: string) {
-  const { error } = await supabase.rpc("rel_juntar_clientes", { p_manter: manter, p_remover: remover });
-  if (error) throw new Error(error.message);
-}
-
 /** Auditoria da ficha, mais nova primeiro. `limite` cresce com o "Carregar mais" do Histórico. */
 export async function carregarHistorico(id: string, limite = 50): Promise<Auditoria[]> {
   const { data, error } = await supabase
