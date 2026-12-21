@@ -7,6 +7,7 @@
 // O comprovante NÃO conta pago sozinho: sobe pro bucket venda-comprovantes, entra
 // como "a conferir" (venda_comprovante_anexar) e o Financeiro confere. Conferido =
 // conta como pago, somando no mesmo pagoNoQs do Pix/links (pelo qs_ref). Migration 0524.
+// 21/12: enquanto está "a conferir", o vendedor pode excluir ou trocar (0542).
 // -----------------------------------------------------------------------------
 import { useCallback, useEffect, useRef, useState } from "react";
 import { supabase } from "@/lib/supabase";
@@ -42,6 +43,17 @@ export function useComprovantesDoRef(ref: string | null) {
 }
 export type ComprovantesDoRef = ReturnType<typeof useComprovantesDoRef>;
 
+/** Vendedor/gestão/Financeiro: exclui o comprovante enquanto não foi conferido (0542). */
+export async function excluirComprovante(id: string): Promise<void> {
+  const { error } = await supabase.rpc("venda_comprovante_excluir", { p_id: id });
+  if (!error) return;
+  const m = error.message;
+  if (m.includes("ja-conferido")) throw new Error("O Financeiro já conferiu este comprovante. Para mudar, peça ao Financeiro.");
+  if (m.includes("so-quem-anexou")) throw new Error("Só quem anexou (ou a gestão) pode excluir este comprovante.");
+  if (m.includes("venda_comprovante_excluir")) throw new Error("Excluir comprovante ainda não foi liberado no banco (migration 0542).");
+  throw new Error(m);
+}
+
 /** Financeiro: a fila de comprovantes a conferir. */
 export async function comprovantesAConferir(): Promise<ComprovanteVenda[]> {
   const { data } = await supabase.rpc("venda_comprovantes_a_conferir");
@@ -76,6 +88,7 @@ export default function AnexarComprovante({ valor, ordem, contexto, comps }: {
   const [subindo, setSubindo] = useState(false);
   const [erro, setErro] = useState<string | null>(null);
   const [abrindo, setAbrindo] = useState(false);
+  const [excluindo, setExcluindo] = useState<"nao" | "confirmar" | "sim">("nao");
   const inputRef = useRef<HTMLInputElement | null>(null);
   const valorOk = Math.round(valor * 100) / 100;
   const atual = comps.lista.find((c) => c.ordem === ordem && c.status !== "recusado")
@@ -105,6 +118,21 @@ export default function AnexarComprovante({ valor, ordem, contexto, comps }: {
     }
   }
 
+  /** Tira o comprovante desta linha (só antes de o Financeiro conferir). Trocar = excluir e abrir o anexo. */
+  async function excluir(id: string, depois?: "trocar") {
+    setErro(null);
+    setExcluindo("sim");
+    try {
+      await excluirComprovante(id);
+      await comps.recarregar();
+      if (depois === "trocar") inputRef.current?.click();
+    } catch (e) {
+      setErro((e as Error).message);
+    } finally {
+      setExcluindo("nao");
+    }
+  }
+
   async function abrir(path: string) {
     setAbrindo(true);
     const url = await urlComprovante(path);
@@ -122,6 +150,25 @@ export default function AnexarComprovante({ valor, ordem, contexto, comps }: {
         <Etiqueta tom={s.tom}>{s.t}</Etiqueta>
         <span className="flex-1" />
         <button type="button" className="underline" disabled={abrindo} onClick={() => void abrir(atual.arquivo_path)}>{abrindo ? "abrindo…" : "ver comprovante"}</button>
+        {atual.status === "a_conferir" && excluindo === "nao" && (
+          <>
+            <button type="button" className="underline" onClick={() => void excluir(atual.id, "trocar")}
+              title="Exclui este comprovante e já abre para anexar o certo">trocar</button>
+            <button type="button" className="underline" style={{ color: "var(--err-ink)" }} onClick={() => setExcluindo("confirmar")}>excluir</button>
+          </>
+        )}
+        {excluindo === "confirmar" && (
+          <span className="flex items-center gap-2">
+            <span>Excluir este comprovante?</span>
+            <button type="button" className="font-semibold underline" style={{ color: "var(--err-ink)" }} onClick={() => void excluir(atual.id)}>sim, excluir</button>
+            <button type="button" className="underline" onClick={() => setExcluindo("nao")}>não</button>
+          </span>
+        )}
+        {excluindo === "sim" && <span>excluindo…</span>}
+        {atual.status === "conferido" && <span className="w-full text-[11.5px]" style={{ color: "var(--ink3)" }}>Já conferido. Para mudar, peça ao Financeiro.</span>}
+        {erro && <span className="w-full text-[12px]" style={{ color: "var(--err-ink)" }}>{erro}</span>}
+        <input ref={inputRef} type="file" accept="image/*,application/pdf" className="hidden"
+          onChange={(e) => { const f = e.target.files?.[0]; if (f) void anexar(f); }} />
       </div>
     );
   }
