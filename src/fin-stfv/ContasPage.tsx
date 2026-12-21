@@ -151,6 +151,8 @@ export default function ContasPage({ tipo }: { tipo: TipoLanc }) {
   const paginas = Math.max(1, Math.ceil(lista.length / porPagina));
   const visiveis = lista.slice(pagina * porPagina, (pagina + 1) * porPagina);
   const selecionadas = lista.filter((p) => sel.has(p.id));
+  // 21/12 (Giovana): soma dos selecionados no rodapé.
+  const somaSel = selecionadas.reduce((a, p) => ({ total: a.total + Number(p.valor), aberto: a.aberto + Number(p.saldo), pago: a.pago + Number(p.pago) }), { total: 0, aberto: 0, pago: 0 });
   const todasMarcadas = visiveis.length > 0 && visiveis.every((p) => sel.has(p.id));
 
   const ordenar = (col: Ordem["col"]) => setOrdem((o) => ({ col, dir: o.col === col ? (o.dir === 1 ? -1 : 1) : 1 }));
@@ -273,7 +275,7 @@ export default function ContasPage({ tipo }: { tipo: TipoLanc }) {
 
       {selecionadas.length > 0 && (
         <div className="stfv-barra" style={{ background: "var(--rel-soft)", borderRadius: 10, padding: "8px 10px" }}>
-          <b style={{ fontSize: 13 }}>{selecionadas.length} selecionado(s)</b>
+          <b style={{ fontSize: 13 }}>{selecionadas.length} selecionado(s) · R$ {brl(somaSel.total)}</b>
           <Botao onClick={() => setLote("pagar")}>{ehPagar ? "Definir como pago" : "Definir como recebido"}</Botao>
           <Botao onClick={() => acao(() => voltarParaEmAberto(selecionadas.map((p) => p.id)), "Voltaram para em aberto.")}>Definir como em aberto</Botao>
           {ehPagar && <Botao onClick={() => acao(() => atualizarParcelas(selecionadas.map((p) => p.id), { agendado: true }), "Marcados como agendados.")}>Marcar como agendado</Botao>}
@@ -364,6 +366,14 @@ export default function ContasPage({ tipo }: { tipo: TipoLanc }) {
           <span>Em aberto (Vencido): <b style={{ color: "var(--err-ink)" }}>{brl(tot.vencidos)}</b></span>
           <span>{ehPagar ? "Pagos" : "Recebidos"}: <b>{brl(tot.pagos)}</b></span>
         </div>
+        {selecionadas.length > 0 && (
+          <div className="stfv-rod" style={{ background: "var(--rel-soft)" }}>
+            <span><b>Selecionados ({selecionadas.length})</b></span>
+            <span>Total: <b>{brl(somaSel.total)}</b></span>
+            <span>{ehPagar ? "A pagar" : "A receber"}: <b>{brl(somaSel.aberto)}</b></span>
+            <span>{ehPagar ? "Pago" : "Recebido"}: <b>{brl(somaSel.pago)}</b></span>
+          </div>
+        )}
         <div className="stfv-rod" style={{ justifyContent: "space-between" }}>
           <span>{lista.length} lançamento(s)</span>
           <span style={{ display: "flex", gap: 8, alignItems: "center" }}>
