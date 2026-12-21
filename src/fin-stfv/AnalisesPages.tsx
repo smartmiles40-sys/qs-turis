@@ -20,7 +20,7 @@ const ir = (t: string) => { window.location.hash = `#financeiro-stfv/${t}`; };
 // ── Página "Relatórios" ──────────────────────────────────────────────────────
 export const RELATORIOS: { grupo: string; itens: { id: string; nome: string }[] }[] = [
   { grupo: "DRE", itens: [
-    { id: "dre", nome: "DRE Gerencial" }, { id: "dre-avah", nome: "DRE com análise vertical e horizontal" }, { id: "dre-centros", nome: "DRE por centros de custo" },
+    { id: "resultado", nome: "DRE: competência (mês da venda) e caixa" }, { id: "dre", nome: "DRE Gerencial" }, { id: "dre-avah", nome: "DRE com análise vertical e horizontal" }, { id: "dre-centros", nome: "DRE por centros de custo" },
   ] },
   { grupo: "Fluxo de caixa", itens: [{ id: "fluxo", nome: "Fluxo de caixa diário e mensal" }] },
   { grupo: "Visão de caixa (antigo DRE caixa)", itens: [
