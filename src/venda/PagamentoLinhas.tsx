@@ -172,7 +172,12 @@ export default function PagamentoLinhas({ linhas, total, onLinhas, pix, links, c
           <div key={l.chave} className="rounded-xl p-3" style={{ border: `1px solid ${prob ? "var(--red, #dc2626)" : "var(--line)"}` }}>
             <div className="flex items-center gap-2 mb-2">
               <span className="text-[13px] font-bold flex-1" style={{ color: "var(--ink)" }}>Pagamento {n + 1}</span>
-              {(lista.length > 1 || l.valor || l.forma) && <Botao variante="fantasma" onClick={() => tirar(l.chave)}>Tirar</Botao>}
+              {(lista.length > 1 || l.valor || l.forma) && (() => {
+                // Comprovante anexado fica preso ao número da linha: tira o comprovante antes, senão ele "pula" pra linha de baixo.
+                const compPreso = !!comprovantes?.lista.some((c) => c.ordem === n + 1 && c.status !== "recusado");
+                return <Botao variante="fantasma" disabled={compPreso} onClick={() => tirar(l.chave)}
+                  title={compPreso ? "Esta linha tem comprovante anexado: exclua o comprovante antes de tirar a linha." : undefined}>Tirar</Botao>;
+              })()}
             </div>
             <div role="radiogroup" aria-label={`Forma do pagamento ${n + 1}`} className="grid grid-cols-2 sm:grid-cols-3 gap-1.5 mb-2">
               {(Object.keys(FORMAS_LINHA) as FormaNova[]).map((f) => {
