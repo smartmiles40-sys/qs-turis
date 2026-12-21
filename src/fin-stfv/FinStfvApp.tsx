@@ -28,6 +28,7 @@ import ConferenciaVendas, { contarVendasAConferir } from "./ConferenciaVendas";
 import ReceberConsulta from "./ReceberConsulta";
 import ComprasCartaoPage from "./ComprasCartaoPage";
 import FiscalPage from "./FiscalPage";
+import DreModelosPage from "./DreModelosPage";
 import { FluxoCaixaPage, InadimplentesPage } from "./RelatoriosPages";
 import { ANALISES, AnalisePage, DrePage, RELATORIOS, RelatoriosHub } from "./AnalisesPages";
 import QuadroPagamentos, { contarPagamentosPendentes } from "@/solicitacoes/QuadroPagamentos";
@@ -56,6 +57,7 @@ const TELAS: Record<string, { titulo: string; sub: string }> = {
   competencia: { titulo: "Visão de competência", sub: "Cada lançamento pela data de competência, com o valor total." },
   fluxo: { titulo: "Fluxo de caixa", sub: "Diário e mensal, previsto × realizado." },
   dre: { titulo: "DRE Gerencial", sub: "Resultado pela data de competência." },
+  resultado: { titulo: "DRE: competência e caixa", sub: "Competência: venda pelo mês da venda, custo e imposto pela margem média de cada produto, despesas pelo mês. Caixa: pela data do pagamento." },
   relatorios: { titulo: "Relatórios", sub: "DRE, fluxo de caixa, visão de caixa e análises financeiras." },
   ...Object.fromEntries(RELATORIOS.flatMap((g) => g.itens).filter((i) => i.id.startsWith("dre-") || i.id.startsWith("rel-")).map((i) => [i.id, { titulo: i.nome, sub: "" }])),
   inadimplentes: { titulo: "Inadimplentes", sub: "Contas a receber vencidas e não recebidas, por cliente." },
@@ -159,7 +161,7 @@ export default function FinStfvApp() {
     { label: "Negócios", items: [{ id: ITEM_KANBAN, label: "Kanban", icon: ICONE_KANBAN }] },
     { label: "Financeiro", items: [item("pagar", "Contas a pagar", Icon.pagamento), item("receber", "Contas a receber", Icon.dinheiro),
       item("extrato", "Extrato de movimentações", Icon.doc), item("competencia", "Visão de competência", Icon.grafico), item("inadimplentes", "Inadimplentes", Icon.alerta), item("conciliacao", "Conciliação bancária", Icon.check), item("solicitacoes", "Solicitações de pagamento", Icon.pagamento, pendPag), item("conferencia", "Conferência de vendas", Icon.check, pendConf), item("cartao", "Compras no cartão", Icon.carteira)] },
-    { label: "Relatórios", items: [item("relatorios", "Relatórios", Icon.doc), item("fluxo", "Fluxo de caixa", Icon.kpi), item("dre", "DRE Gerencial", Icon.grafico)] },
+    { label: "Relatórios", items: [item("relatorios", "Relatórios", Icon.doc), item("fluxo", "Fluxo de caixa", Icon.kpi), item("dre", "DRE Gerencial", Icon.grafico), item("resultado", "DRE: competência e caixa", Icon.grafico)] },
     ...(papel === "dono" ? [{ label: "Fiscal", items: [item("fiscal", "Fiscal (reforma 2027)", Icon.doc)] }] : []),
     { label: "Cadastros", items: [item("contas", "Contas financeiras", Icon.carteira), item("categorias", "Categorias financeiras", Icon.funil),
       item("centros", "Centros de custo", Icon.mapa), item("clientes", "Clientes", Icon.cliente), item("fornecedores", "Fornecedores", Icon.fornecedor)] },
@@ -215,6 +217,7 @@ export default function FinStfvApp() {
               {tela === "fluxo" && <FluxoCaixaPage />}
               {tela === "relatorios" && <RelatoriosHub />}
               {tela === "dre" && <DrePage key="g" variante="gerencial" />}
+              {tela === "resultado" && <DreModelosPage dono={papel === "dono"} />}
               {tela === "dre-avah" && <DrePage key="a" variante="avah" />}
               {tela === "dre-centros" && <DrePage key="c" variante="centros" />}
               {tela === "dre-caixa" && <DrePage key="x" variante="caixa" />}
