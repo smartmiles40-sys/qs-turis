@@ -15,6 +15,8 @@ import { Suspense, lazy, useEffect, useRef, useState, type ReactNode } from "rea
 import { setoresDe, useQsAuth } from "@/contexts/QsAuthContext";
 import { useTheme } from "@/contexts/ThemeContext";
 import { SimboloAP } from "@/components/ui/Marca";
+import PainelAreas, { type OpcaoArea } from "@/components/ui/PainelAreas";
+import { ICONE_AREA } from "@/components/ui/iconesArea";
 import { NOME_SETOR, type Setor } from "@/components/sdr/types";
 import { abrirGestao, podeAbrirGestao } from "@/gestao/acesso";
 import ChangePasswordModal from "@/components/sdr/settings/ChangePasswordModal";
@@ -199,80 +201,46 @@ export default function AppShell({
           </span>
           <span style={{ marginLeft: "auto", display: "inline-flex" }}>{Icon.seletor}</span>
         </button>
-        {setorAberto && (
-          <div className="qs-pop" role="menu">
-            <span className="qs-pop__title">Trocar de setor</span>
-            {verGestao && (
-              <button type="button" role="menuitem" className="qs-pop__item"
-                onClick={() => { setSetorAberto(false); if (naGestao) return; onBeforeSwitch?.(); abrirGestao(); }}>
-                <span className="qs-dot" style={{ background: GESTAO.cor }} aria-hidden />
-                <span style={{ display: "flex", flexDirection: "column", textAlign: "left" }}>
-                  <span style={{ fontWeight: 600 }}>{GESTAO.nome}</span>
-                  <span style={{ fontSize: 12, color: "var(--subtle)", fontWeight: 400 }}>{GESTAO.sub}</span>
-                </span>
-                {naGestao && <span style={{ marginLeft: "auto", display: "inline-flex" }} aria-label="Setor atual">{Icon.check}</span>}
-              </button>
-            )}
-            {verFinStfv && (
-              <button type="button" role="menuitem" className="qs-pop__item"
-                onClick={() => { setSetorAberto(false); if (naFinStfv) return; onBeforeSwitch?.(); abrirFinStfv(); }}>
-                <span className="qs-dot" style={{ background: FIN_STFV.cor }} aria-hidden />
-                <span style={{ display: "flex", flexDirection: "column", textAlign: "left" }}>
-                  <span style={{ fontWeight: 600 }}>{FIN_STFV.nome}</span>
-                  <span style={{ fontSize: 12, color: "var(--subtle)", fontWeight: 400 }}>{FIN_STFV.sub}</span>
-                </span>
-                {naFinStfv && <span style={{ marginLeft: "auto", display: "inline-flex" }} aria-label="Setor atual">{Icon.check}</span>}
-              </button>
-            )}
-            {setores.map((s) => (comercial && s === "comercial") ? (
-              (["sdr", "closer"] as const).map((porta) => (
-                <button key={porta} type="button" role="menuitem" className="qs-pop__item"
-                  onClick={() => {
-                    setSetorAberto(false);
-                    if (aqui("comercial") && porta === comercial.atual) return;
-                    if (fixo) onBeforeSwitch?.();
-                    if (setor !== "comercial") { if (!fixo) onBeforeSwitch?.(); trocarArea("comercial"); }
-                    if (porta === "sdr") comercial.irSdr(); else comercial.irCloser();
-                  }}>
-                  <span className="qs-dot" style={{ background: COR.comercial }} aria-hidden />
-                  <span style={{ display: "flex", flexDirection: "column", textAlign: "left" }}>
-                    <span style={{ fontWeight: 600 }}>{PORTA_COMERCIAL[porta].nome}</span>
-                    <span style={{ fontSize: 12, color: "var(--subtle)", fontWeight: 400 }}>{PORTA_COMERCIAL[porta].sub}</span>
-                  </span>
-                  {aqui("comercial") && porta === comercial.atual && <span style={{ marginLeft: "auto", display: "inline-flex" }} aria-label="Setor atual">{Icon.check}</span>}
-                </button>
-              ))
-            ) : (
-              <button key={s} type="button" role="menuitem" className="qs-pop__item"
-                onClick={() => { setSetorAberto(false); if (!aqui(s)) { onBeforeSwitch?.(); trocarArea(s); } }}>
-                <span className="qs-dot" style={{ background: COR[s] }} aria-hidden />
-                <span style={{ display: "flex", flexDirection: "column", textAlign: "left" }}>
-                  <span style={{ fontWeight: 600 }}>{NOME_SETOR[s]}</span>
-                  <span style={{ fontSize: 12, color: "var(--subtle)", fontWeight: 400 }}>{SUBTITULO[s]}</span>
-                </span>
-                {aqui(s) && <span style={{ marginLeft: "auto", display: "inline-flex" }} aria-label="Setor atual">{Icon.check}</span>}
-              </button>
-            ))}
-            {extraSectors.map((x) => (
-              <button key={x.id} type="button" role="menuitem" className="qs-pop__item" onClick={() => { setSetorAberto(false); x.onClick(); }}>
-                <span className="qs-dot" style={{ background: x.color }} aria-hidden />
-                <span style={{ display: "flex", flexDirection: "column", textAlign: "left" }}>
-                  <span style={{ fontWeight: 600 }}>{x.label}</span>
-                  <span style={{ fontSize: 12, color: "var(--subtle)", fontWeight: 400 }}>{x.sub}</span>
-                </span>
-              </button>
-            ))}
-            {/* Pipeline de Tecnologia (09/12/2026): todo mundo; o TI vê tudo, os outros os próprios pedidos. */}
-            <button type="button" role="menuitem" className="qs-pop__item"
-              onClick={() => { setSetorAberto(false); abrirReportesTi(); }}>
-              <span className="qs-dot" style={{ background: "#0091FF" }} aria-hidden />
-              <span style={{ display: "flex", flexDirection: "column", textAlign: "left" }}>
-                <span style={{ fontWeight: 600 }}>Tecnologia</span>
-                <span style={{ fontSize: 12, color: "var(--subtle)", fontWeight: 400 }}>Pipeline de pedidos ao TI</span>
-              </span>
-            </button>
-          </div>
-        )}
+        {setorAberto && (() => {
+          // 22/12 (prévia aprovada): painel em cards. As regras de cada clique são as
+          // mesmas da lista antiga — só mudou o desenho.
+          const fechar = () => setSetorAberto(false);
+          const opcoes: OpcaoArea[] = [];
+          if (verGestao) opcoes.push({ id: "gestao", grupo: "Gestão", nome: GESTAO.nome, sub: "Todos os setores num painel só",
+            cor: "linear-gradient(135deg, #534CD2, #2DE374)", icone: ICONE_AREA.gestao, atual: !!naGestao,
+            onClick: () => { fechar(); if (naGestao) return; onBeforeSwitch?.(); abrirGestao(); } });
+          for (const s of setores) {
+            if (comercial && s === "comercial") {
+              for (const porta of ["sdr", "closer"] as const) opcoes.push({ id: `comercial-${porta}`, grupo: "Comercial",
+                nome: PORTA_COMERCIAL[porta].nome, sub: PORTA_COMERCIAL[porta].sub,
+                cor: porta === "sdr" ? COR.comercial : "#2563EB", icone: porta === "sdr" ? ICONE_AREA.sdr : ICONE_AREA.closer,
+                atual: aqui("comercial") && porta === comercial.atual,
+                onClick: () => {
+                  fechar();
+                  if (aqui("comercial") && porta === comercial.atual) return;
+                  if (fixo) onBeforeSwitch?.();
+                  if (setor !== "comercial") { if (!fixo) onBeforeSwitch?.(); trocarArea("comercial"); }
+                  if (porta === "sdr") comercial.irSdr(); else comercial.irCloser();
+                } });
+            } else {
+              const grupo = s === "comercial" || s === "relacionamento" ? "Comercial" : s === "marketing" ? "Crescimento e suporte" : "Back-office";
+              opcoes.push({ id: s, grupo, nome: NOME_SETOR[s], sub: SUBTITULO[s], cor: COR[s], icone: ICONE_AREA[s === "comercial" ? "sdr" : s],
+                atual: aqui(s), onClick: () => { fechar(); if (!aqui(s)) { onBeforeSwitch?.(); trocarArea(s); } } });
+            }
+          }
+          if (verFinStfv) opcoes.push({ id: "fin-stfv", grupo: "Back-office", nome: FIN_STFV.nome, sub: FIN_STFV.sub,
+            cor: "#7C3AED", icone: ICONE_AREA.restrita, atual: !!naFinStfv,
+            onClick: () => { fechar(); if (naFinStfv) return; onBeforeSwitch?.(); abrirFinStfv(); } });
+          for (const x of extraSectors) opcoes.push({ id: `extra-${x.id}`, grupo: "Outros", nome: x.label, sub: x.sub, cor: x.color,
+            icone: ICONE_AREA.outro, onClick: () => { fechar(); x.onClick(); } });
+          // Pipeline de Tecnologia (09/12/2026): todo mundo; o TI vê tudo, os outros os próprios pedidos.
+          opcoes.push({ id: "tecnologia", grupo: "Crescimento e suporte", nome: "Tecnologia", sub: "Pipeline de pedidos ao TI",
+            cor: "#0EA5E9", icone: ICONE_AREA.tecnologia, onClick: () => { fechar(); abrirReportesTi(); } });
+          // Financeiro - STFV fica logo depois de Gestão no grupo Back-office (como na prévia).
+          opcoes.sort((a, b) => (a.id === "fin-stfv" ? -1 : 0) - (b.id === "fin-stfv" ? -1 : 0));
+          const sub = currentUser.role === "admin" ? "Você é administrador: vê todas as áreas." : "As áreas que você pode abrir.";
+          return <PainelAreas opcoes={opcoes} subtitulo={sub} onFechar={fechar} />;
+        })()}
       </div>
 
       <button type="button" className="qs-btn" style={{ width: "100%", justifyContent: "flex-start", color: "var(--subtle)", margin: "8px 0" }} onClick={buscar}>
