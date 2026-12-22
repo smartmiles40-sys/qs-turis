@@ -76,7 +76,12 @@ export interface FormPagamento {
   finalidade: string;
   finalidade_texto: string;
   obs: string;
+  /** 22/12 (Everton): centro de custo do Financeiro - STFV (lista da função cartao-qs, "opcoes"). */
+  centro_custo_id: string;
+  centro_custo_nome: string;
 }
+/** Tipos que pedem centro de custo (despesa da empresa). O link é cobrança do cliente: não pede. */
+export const PEDE_CENTRO = (t: TipoPag) => t !== "link";
 
 export function pagamentoVazio(tipo: TipoPag): FormPagamento {
   return {
@@ -86,6 +91,7 @@ export function pagamentoVazio(tipo: TipoPag): FormPagamento {
     o_que: "", o_que_texto: "", fornecedor: "",
     parcelas: "1", frequencia: "mensal", para_que: "",
     vinculo: "cliente", expedicao_id: "", expedicao_nome: "", finalidade: "", finalidade_texto: "", obs: "",
+    centro_custo_id: "", centro_custo_nome: "",
   };
 }
 
@@ -125,6 +131,7 @@ export function paraBanco(f: FormPagamento): Record<string, unknown> {
   if (f.vinculo === "expedicao") Object.assign(o, { expedicao_id: f.expedicao_id, expedicao_nome: f.expedicao_nome });
   if (f.vinculo === "finalidade") Object.assign(o, { finalidade: f.finalidade, finalidade_texto: t(f.finalidade_texto) });
   if (t(f.obs)) o.obs = t(f.obs);
+  if (PEDE_CENTRO(f.tipo) && f.centro_custo_id) Object.assign(o, { centro_custo_id: f.centro_custo_id, centro_custo_nome: t(f.centro_custo_nome) });
   return o;
 }
 
@@ -158,6 +165,7 @@ export function faltaNoPagamento(f: FormPagamento, temCliente: boolean): string 
     if (!Number.isInteger(n) || n < 1 || n > 60) return "Parcelas: de 1 a 60.";
     if (!f.para_que.trim()) return "Diga para que é o pagamento.";
   }
+  if (PEDE_CENTRO(f.tipo) && !f.centro_custo_id) return "Escolha o centro de custo.";
   if (f.vinculo === "cliente" && !temCliente) return "Escolha o cliente (ou amarre a uma expedição, ou diga para que é).";
   if (f.vinculo === "expedicao" && !f.expedicao_id) return "Escolha a expedição.";
   if (f.vinculo === "finalidade") {
@@ -226,6 +234,7 @@ export function secoesDoPagamento(f: FormPagamento): { titulo: string; linhas: [
       ["Frequência", n > 1 ? FREQUENCIAS.find((x) => x[0] === f.frequencia)?.[1] ?? f.frequencia : ""], ["Para que é", f.para_que.trim()],
     ] });
   }
+  if (s.length && PEDE_CENTRO(f.tipo) && f.centro_custo_nome.trim()) s[0].linhas.push(["Centro de custo", f.centro_custo_nome.trim()]);
   const amarra: [string, string][] = f.vinculo === "expedicao" ? [["Expedição", f.expedicao_nome]] : f.vinculo === "finalidade" ? [["Para que é", textoFinalidade(f)]] : [];
   if (amarra.length) s.push({ titulo: "Amarrado a", linhas: amarra });
   if (f.obs.trim()) s.push({ titulo: "Observações", linhas: [["", f.obs.trim()]] });

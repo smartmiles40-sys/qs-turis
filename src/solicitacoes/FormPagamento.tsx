@@ -9,11 +9,13 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from "react"
 import { Aviso, Botao, Campo, Entrada, Etiqueta } from "@/rel/ui";
 import EscolherClienteVenda, { type Escolha } from "./EscolherClienteVenda";
 import {
-  ACEITA_ARQUIVO, FINALIDADES, FREQUENCIAS, MOEDAS, O_QUE_CARTAO, TIPO_PAG_DO, abrirArquivo, acaoParcela, acaoPagamento, anexarArquivo,
+  ACEITA_ARQUIVO, FINALIDADES, PEDE_CENTRO, FREQUENCIAS, MOEDAS, O_QUE_CARTAO, TIPO_PAG_DO, abrirArquivo, acaoParcela, acaoPagamento, anexarArquivo,
   buscarExpedicoes, carregarPagamento, dataBr, dinheiro, secoesDoPagamento, textoExpedicao, valorDe,
   type ExpedicaoAchada, type FormPagamento, type Moeda, type Vinculo,
 } from "./pagamento";
 import type { Solicitacao } from "./lib";
+import { centrosDeCusto, nomeDoCentro, type CentroCusto } from "./centrosCusto";
+
 
 const hoje = () => new Date().toLocaleDateString("en-CA", { timeZone: "America/Sao_Paulo" });
 
@@ -61,6 +63,33 @@ function ValorMoeda({ f, mudar, rotulo = "Valor" }: { f: FormPagamento; mudar: <
         </Campo>
       )}
     </div>
+  );
+}
+
+/** 22/12: centro de custo — a lista é a do Financeiro - STFV (só os ativos). */
+function EscolherCentro({ f, onMudar }: { f: FormPagamento; onMudar: (f: FormPagamento) => void }) {
+  const [lista, setLista] = useState<CentroCusto[] | null>(null);
+  const [erro, setErro] = useState<string | null>(null);
+  const carregar = useCallback((de_novo = false) => {
+    setErro(null);
+    centrosDeCusto(de_novo).then(setLista).catch((e: Error) => setErro(e.message));
+  }, []);
+  useEffect(() => { carregar(); }, [carregar]);
+  return (
+    <Campo rotulo="Centro de custo" dica="A lista é a do Financeiro. Não achou o centro? Peça ao Financeiro para cadastrar.">
+      {erro ? (
+        <div className="flex flex-wrap items-center gap-2 text-[12.5px]" style={{ color: "var(--err-ink)" }}>
+          {erro} <Botao variante="fantasma" onClick={() => carregar(true)}>Tentar de novo</Botao>
+        </div>
+      ) : (
+        <select className="rel-input" value={f.centro_custo_id} disabled={!lista}
+          onChange={(e) => { const c = lista?.find((x) => x.id === e.target.value); onMudar({ ...f, centro_custo_id: c?.id ?? "", centro_custo_nome: c ? nomeDoCentro(c) : "" }); }}>
+          <option value="">{lista ? (lista.length ? "Escolha…" : "Nenhum centro cadastrado no Financeiro") : "Carregando…"}</option>
+          {f.centro_custo_id && lista && !lista.some((c) => c.id === f.centro_custo_id) && <option value={f.centro_custo_id}>{f.centro_custo_nome || "Centro escolhido antes"}</option>}
+          {(lista ?? []).map((c) => <option key={c.id} value={c.id}>{nomeDoCentro(c)}</option>)}
+        </select>
+      )}
+    </Campo>
   );
 }
 
@@ -138,6 +167,8 @@ export default function FormPagamentoCampos({ f, onMudar }: { f: FormPagamento; 
         )}
         <Campo rotulo="Para que é"><Entrada value={f.para_que} onChange={(e) => mudar("para_que", e.target.value)} maxLength={300} placeholder="Ex.: saldo da hospedagem do grupo G1" /></Campo>
       </>)}
+
+      {PEDE_CENTRO(f.tipo) && <EscolherCentro f={f} onMudar={onMudar} />}
 
       <Campo rotulo="Observações (opcional)" dica="Tudo que o Financeiro precisa pra não ter que te perguntar.">
         <textarea className="rel-input" rows={2} maxLength={2000} value={f.obs} onChange={(e) => mudar("obs", e.target.value)} />
