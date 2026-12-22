@@ -81,7 +81,7 @@ export default function DesempenhoSdr({ onIrParaPainel, onOpenLead, sdrSel: sdrS
       <div className="mx-auto flex max-w-[1360px] flex-col gap-6 px-4 py-6 sm:px-6">
         <header className="flex flex-wrap items-end justify-between gap-4">
           <div>
-            <div className="text-[13px] font-medium dsp-mut">QS · Comercial · SDRs</div>
+            <div className="text-[13px] font-medium dsp-mut">Agente Pro · Comercial · SDRs</div>
             <h1 className="m-0 text-[26px] font-bold tracking-tight">Desempenho SDR</h1>
           </div>
           <nav aria-label="Páginas do desempenho" className="flex flex-wrap gap-1 rounded-xl p-1" style={{ background: "var(--card2)", border: "1px solid var(--border)" }}>

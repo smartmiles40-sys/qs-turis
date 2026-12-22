@@ -23,6 +23,7 @@ import { SETORES, type Setor, type SdrUser } from "@/components/sdr/types";
 import AvisosProvider, { useAvisos } from "@/avisos/AvisosProvider";
 import { abrirNoQS, desktop, rotas, type EstadoJanela, type MensagemChat } from "./lib";
 import { TelaAvisos, TelaBuscar, TelaHoje, TelaNova, TelaPerguntar } from "./Telas";
+import { SimboloAP } from "@/components/ui/Marca";
 
 const AZUL = "#0147FF";
 const ESCURO = "#1E293B";
@@ -122,7 +123,7 @@ export default function BolinhaApp() {
     corpo = <Bolinha total={0} mais={false} pulso={0} onAbrir={janela.expandir} />;
   } else {
     corpo = (
-      <Cartao titulo="QS" janela={janela}>
+      <Cartao titulo="Agente Pro" janela={janela}>
         {loading ? (
           <p className="text-[13px] text-slate-500 text-center py-16">Carregando…</p>
         ) : bootFalhou ? (
@@ -218,7 +219,7 @@ function Circulo({ total, mais, pulsando, aberto }: { total: number; mais: boole
       ) : (
         <>
           <Svg tam={18}>{ICONE.sino}</Svg>
-          <span className="text-[9px] font-bold leading-none mt-0.5 tracking-wide">QS</span>
+          <span className="text-[9px] font-bold leading-none mt-0.5 tracking-wide">AP</span>
         </>
       )}
       {aberto && tem && (
@@ -352,10 +353,10 @@ function Cartao({ titulo, icone, cor, janela, onVoltar, cheio, children }: {
           </button>
         )}
         <span className="w-7 h-7 rounded-full flex items-center justify-center text-white flex-shrink-0" style={{ background: cor ?? AZUL }}>
-          {icone ? <Svg tam={15}>{icone}</Svg> : <span className="text-[10px] font-extrabold">QS</span>}
+          {icone ? <Svg tam={15}>{icone}</Svg> : <SimboloAP tam={20} />}
         </span>
         <h1 className="flex-1 min-w-0 truncate text-[15px] font-bold">{titulo}</h1>
-        <button type="button" onClick={() => abrirNoQS(rotas.inicio())} aria-label="Abrir o QS" title="Abrir o QS no navegador"
+        <button type="button" onClick={() => abrirNoQS(rotas.inicio())} aria-label="Abrir o Agente Pro" title="Abrir o Agente Pro no navegador"
           className="w-8 h-8 rounded-full flex items-center justify-center text-slate-500 hover:bg-slate-100">
           <Svg tam={17}>{ICONE.abrir}</Svg>
         </button>
@@ -414,9 +415,9 @@ function LoginCompacto() {
   return (
     <form onSubmit={(e) => void entrar(e)} className="pt-6 px-2 space-y-3">
       <div className="text-center mb-2">
-        <div className="mx-auto w-12 h-12 rounded-2xl flex items-center justify-center text-white font-extrabold text-lg" style={{ background: AZUL }}>QS</div>
-        <p className="text-[15px] font-bold mt-2">Entrar na Bolinha do QS</p>
-        <p className="text-[12px] text-slate-500">Use o mesmo e-mail e senha do QS.</p>
+        <div className="mx-auto w-12 h-12 flex items-center justify-center"><SimboloAP tam={48} /></div>
+        <p className="text-[15px] font-bold mt-2">Entrar na Bolinha do Agente Pro</p>
+        <p className="text-[12px] text-slate-500">Use o mesmo e-mail e senha do Agente Pro Enterprise.</p>
       </div>
       {(erro || sessionNotice) && (
         <p className={`text-[12.5px] rounded-lg px-3 py-2 border ${erro ? "text-red-700 bg-red-50 border-red-100" : "text-amber-800 bg-amber-50 border-amber-200"}`}>{erro || sessionNotice}</p>

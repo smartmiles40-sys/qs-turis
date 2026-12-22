@@ -1,6 +1,7 @@
 // src/components/sdr/auth/LoginPage.tsx
 import { useState, type FormEvent } from "react";
 import { useQsAuth } from "@/contexts/QsAuthContext";
+import { LogoEnterprise, NOME_SISTEMA } from "@/components/ui/Marca";
 import { SETORES, type Setor } from "@/components/sdr/types";
 
 // ── As portas do QS (09/10/2026; Financeiro e Operações em 14/10) ───────────────────────────────────────
@@ -137,14 +138,7 @@ export default function LoginPage() {
       <div className="w-full max-w-md">
         {/* Logo */}
         <div className="flex flex-col items-center mb-7">
-          <div
-            className="qs-touca flex items-center justify-center w-14 h-14 rounded-2xl font-bold text-xl mb-4 transition-colors duration-300"
-            style={{ background: "var(--brand-teal)", color: "var(--brand-lime)" }}
-          >
-            QS
-          </div>
-          <h1 className="text-lg font-bold" style={{ color: "var(--ink)" }}>QS</h1>
-          <p className="text-[10px] font-medium mb-1" style={{ color: "var(--ink3)" }}>by STFV</p>
+          <h1 className="mb-5" aria-label={NOME_SISTEMA}><LogoEnterprise largura={220} /></h1>
           <p className="qs-natal-saudacao text-sm font-semibold mb-0.5" style={{ color: "var(--ink)" }}>🎄 Boas festas, time!</p>
           <p className="text-sm" style={{ color: "var(--ink2)" }}>Por onde você vai entrar?</p>
         </div>
@@ -283,7 +277,7 @@ export default function LoginPage() {
         </form>
 
         <p className="text-center text-[11px] mt-6" style={{ color: "var(--ink3)" }}>
-          Grupo Inovvatur &middot; QS v1.0
+          {NOME_SISTEMA} &middot; Grupo Inovvatur
         </p>
       </div>
     </div>
