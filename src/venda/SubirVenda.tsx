@@ -820,10 +820,11 @@ export default function SubirVenda({ origem, aberto, onFechar, onSalvo, negocio,
   function pessoasDoPagamento(): PessoaDoPagamento[] {
     const exp = itens.find((i) => i.tipo === "expedicao");
     const doComprador = exp ? (viajantes[exp.k] ?? []).find((v) => v.comprador) : outros.find((v) => v.comprador);
-    const lista: PessoaDoPagamento[] = [{ nome: pessoa.nome.trim(), valor: doComprador ? lerValor(doComprador.valor_contratado) : null }];
+    // 22/12: o CPF vai junto — o link de cartão sai no nome e no CPF de QUEM paga a linha.
+    const lista: PessoaDoPagamento[] = [{ nome: pessoa.nome.trim(), valor: doComprador ? lerValor(doComprador.valor_contratado) : null, cpf: pessoa.cpf ?? "" }];
     for (const v of todosAcompanhantes()) {
       const nome = v.nome.trim();
-      if (nome && !lista.some((x) => normNome(x.nome) === normNome(nome))) lista.push({ nome, valor: lerValor(v.valor_contratado) });
+      if (nome && !lista.some((x) => normNome(x.nome) === normNome(nome))) lista.push({ nome, valor: lerValor(v.valor_contratado), cpf: v.cpf ?? "" });
     }
     return lista.filter((x) => x.nome);
   }

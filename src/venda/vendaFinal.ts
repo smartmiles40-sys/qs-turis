@@ -123,7 +123,24 @@ export function pessoaDoObs(obs: string): { pessoa: string; obs: string } {
   return { pessoa: normNome(nome) === normNome(TODOS_NO_OBS) ? PAGA_TODOS : nome, obs: (obs ?? "").slice(m[0].length).trim() };
 }
 
-export interface PessoaDoPagamento { nome: string; valor: number | null }
+export interface PessoaDoPagamento {
+  nome: string;
+  valor: number | null;
+  /** 22/12: CPF desta pessoa — o link de cartão sai no nome e no CPF de QUEM paga a linha. */
+  cpf?: string | null;
+}
+
+/** 22/12: de quem é a linha, pra gerar o link no nome certo.
+ *  Linha sem pessoa, "um paga por todos" ou nome que não está na venda → o comprador. */
+export function pagadorDaLinha(
+  l: Pick<LinhaPagamento, "pessoa">,
+  pessoas: PessoaDoPagamento[],
+  comprador: PessoaDoPagamento,
+): PessoaDoPagamento {
+  const alvo = (l.pessoa ?? "").trim();
+  if (!alvo || alvo === PAGA_TODOS) return comprador;
+  return pessoas.find((p) => normNome(p.nome) === normNome(alvo)) ?? comprador;
+}
 /**
  * Venda com 2+ pessoas: cada linha precisa dizer de quem é; e, se ninguém paga por todos,
  * o que cada pessoa paga tem de bater com o valor dela (é o que sai no contrato de cada uma).
