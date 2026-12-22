@@ -28,6 +28,7 @@ import { corrigirZoomDnd } from "@/lib/escala"; // 16/11: arrastar acompanha o m
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { DndContext, PointerSensor, TouchSensor, useDraggable, useDroppable, useSensor, useSensors, type DragEndEvent } from "@dnd-kit/core";
 import { CSS } from "@dnd-kit/utilities";
+import PedidosResumo from "./PedidosResumo";
 import { Avatar, Botao, Vazio } from "@/rel/ui";
 import { useExp } from "../contexto";
 import { BotaoExcluir, Selo } from "../ui";
@@ -244,6 +245,9 @@ export default function RoomingBoard({ expId, dados, recarregar }: { expId: stri
             </>}
           </div>
         </div>
+
+        {/* Quem divide com quem */}
+        <PedidosResumo expId={expId} passageiros={r.paxAtivos} r={r} recarregar={recarregar} />
 
         {/* Hotéis */}
         {r.trechos.length === 0 ? (
