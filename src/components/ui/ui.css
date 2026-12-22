@@ -195,11 +195,11 @@ a.qs-kpi:hover, button.qs-kpi:hover { background: var(--surface-2); }
 .qs-side .qs-btn[aria-current="page"] { background: var(--brand-lime); color: var(--brand-teal); }
 .qs-sector__logo { background: transparent; }
 .qs-sector__logo img { width: 100%; height: 100%; object-fit: contain; display: block; }
-.qs-side .qs-pop {
+.qs-side .qs-pop, .qs-side .ap-areas {
   --text: #0E0F1F; --muted: #3B3F5C; --subtle: #5E6380;
   --surface: #FFFFFF; --surface-2: #EEEFF6; --border: #DEE0EC; --border-strong: #C8CBDD; --danger: #B91C1C;
 }
-html.dark .qs-side .qs-pop {
+html.dark .qs-side .qs-pop, html.dark .qs-side .ap-areas {
   --text: #F7F7FB; --muted: #B6BACF; --subtle: #8B90A8;
   --surface: #11131F; --surface-2: #1A1D2C; --border: #262A3D; --border-strong: #353A52; --danger: #F87171;
 }
@@ -333,3 +333,48 @@ button.qs-stat:hover { background: var(--surface-2); }
 .qs-menu__i { display: flex; width: 100%; align-items: center; min-height: 40px; padding: 0 10px; border: 0; border-radius: 8px; background: transparent; color: var(--text); font: 500 14px var(--font-sans); text-align: left; cursor: pointer; }
 .qs-menu__i:hover, .qs-menu__i:focus-visible { background: var(--surface-2); }
 .qs-menu__i:disabled { opacity: .5; cursor: not-allowed; }
+
+/* ── Painel "Trocar de área" (22/12/2026, PainelAreas.tsx) ─────────────────
+   Abre ao lado do menu, com o resto da tela escurecido. Os tokens voltam aos do
+   tema (regra .qs-side .ap-areas acima), porque o painel mora dentro do menu escuro. */
+.ap-areas__scrim { position: fixed; inset: 0 0 0 var(--sidebar-w); z-index: 89; background: rgba(10, 11, 20, .35); backdrop-filter: blur(2px); }
+html.dark .ap-areas__scrim { background: rgba(0, 0, 0, .55); }
+.ap-areas {
+  position: fixed; z-index: 90; left: calc(var(--sidebar-w) + 12px); top: 14px;
+  width: min(720px, calc(100vw - var(--sidebar-w) - 28px)); max-height: calc(100dvh - 28px); overflow-y: auto;
+  background: var(--surface); color: var(--text); border: 1px solid var(--border); border-radius: 18px;
+  box-shadow: 0 24px 60px rgba(14, 15, 31, .28); padding: 20px 22px 16px; text-align: left;
+}
+.ap-areas__topo { display: flex; align-items: center; gap: 12px; margin-bottom: 4px; }
+.ap-areas__titulo { font-size: 17px; font-weight: 700; margin: 0; }
+.ap-areas__sub { font-size: 12.5px; color: var(--subtle); margin: 2px 0 0; }
+.ap-areas__busca { margin-left: auto; display: flex; align-items: center; gap: 8px; width: 250px; border: 1px solid var(--border); background: var(--surface-2); border-radius: 10px; padding: 0 12px; color: var(--subtle); }
+.ap-areas__busca input { flex: 1; min-width: 0; border: 0; outline: 0; background: transparent; color: var(--text); font: 13px var(--font-sans); padding: 9px 0; }
+.ap-areas__busca:focus-within { border-color: rgb(var(--marca-rgb)); }
+/* o index.css desenha caixa/contorno em todo input; aqui quem desenha é o label */
+.ap-areas .ap-areas__busca input, .ap-areas .ap-areas__busca input:focus, .ap-areas .ap-areas__busca input:focus-visible { outline: none; box-shadow: none; border: 0; background: transparent; }
+.ap-areas__g { font-size: 11px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: var(--subtle); margin: 16px 2px 8px; }
+.ap-areas__grade { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+.ap-area {
+  --c: var(--subtle);
+  display: flex; gap: 12px; align-items: flex-start; text-align: left; cursor: pointer; width: 100%;
+  border: 1px solid var(--border); border-radius: 12px; padding: 12px; background: var(--surface); color: var(--text);
+  font: inherit; transition: border-color .12s, background-color .12s;
+}
+.ap-area--foco { border-color: color-mix(in srgb, var(--c) 45%, var(--border)); background: color-mix(in srgb, var(--c) 6%, var(--surface)); }
+.ap-area--atual { border-color: #534CD2; box-shadow: 0 0 0 1px #534CD2 inset; background: color-mix(in srgb, #534CD2 6%, var(--surface)); }
+.ap-area__ic { flex: none; width: 38px; height: 38px; border-radius: 10px; display: grid; place-items: center; color: #fff; }
+.ap-area__nome { display: block; font-size: 13.5px; font-weight: 600; }
+.ap-area__sub { display: block; font-size: 12px; color: var(--subtle); line-height: 1.35; margin-top: 2px; }
+.ap-area__selo { display: inline-block; margin-top: 6px; font-size: 10px; font-weight: 700; color: #534CD2; background: rgba(83, 76, 210, .12); padding: 2px 7px; border-radius: 999px; }
+html.dark .ap-area__selo { color: #A9A5FF; }
+.ap-areas__vazio { font-size: 13px; color: var(--subtle); padding: 18px 2px 4px; }
+.ap-areas__rod { display: flex; justify-content: space-between; gap: 12px; border-top: 1px solid var(--border); margin-top: 16px; padding-top: 12px; font-size: 12px; color: var(--subtle); }
+@media (max-width: 1023px) {
+  .ap-areas__scrim { inset: 0; }
+  .ap-areas { left: 12px; right: 12px; top: 12px; width: auto; }
+  .ap-areas__grade { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .ap-areas__busca { display: none; }
+  .ap-areas__rod span:first-child { display: none; }
+}
+@media (max-width: 520px) { .ap-areas__grade { grid-template-columns: 1fr; } }
