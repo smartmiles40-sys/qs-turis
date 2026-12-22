@@ -25,6 +25,7 @@ export const VISAO_GERAL: { setor: string; titulo: string; texto: string }[] = [
 ];
 
 export const MUDANCAS: Mudanca[] = [
+  { data: "22/12/2026", setor: "closer", texto: "Venda com mais de uma pessoa: cada linha de pagamento agora pergunta \"De quem é este pagamento?\" (o nome da pessoa ou \"Um paga por todos\"). Para consolidar, toda linha precisa dizer de quem é e o que cada pessoa paga tem de bater com o valor dela. No contrato, cada pessoa sai só com a forma de pagamento dela (antes somava as duas, ex.: 30 parcelas em vez de 15). Se as linhas não dizem de quem são, o contrato avisa antes de enviar." },
   { data: "21/12/2026", setor: "closer", texto: "Kanban › ficha do cliente: com a venda já fechada, o botão deixa de ser \"Lançar Venda\" e vira \"Ver detalhes da venda\". Abre o painel da venda para consulta (o que foi vendido, Pix e links pagos ou não, contrato), sem abrir o Registrar venda. Venda perdida ou cancelada mostra \"Ver a venda\"." },
   { data: "18/12/2026", setor: "closer", texto: "Kanban › ficha do cliente: \"Começar a venda\" e \"Abrir a venda\" viraram um botão só, \"Lançar Venda\". Se o cliente ainda não tem venda, ela é criada; em seguida já abre o Registrar venda, sem precisar clicar de novo. A venda abre no lugar do quadro, com o menu do lado (antes cobria a tela toda)." },
   { data: "18/12/2026", setor: "geral", texto: "Meu e-mail agora abre dentro do setor, com o menu do lado (igual ao Kanban): não some mais o menu. Clicar em qualquer outro item do menu fecha o e-mail." },

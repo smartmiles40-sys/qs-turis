@@ -71,11 +71,11 @@ import {
   vendaDoContrato, vendaDoNegocio, vendaPorId, viajanteNovo, contratosDoCartao, copiarContratoParaFicha,
   type CartaoParaLigar, type ExpedicaoVaga, type OrigemVenda, type PessoaVenda, type ResultadoVenda, type Viajante,
 } from "./api";
-import { completarPessoa, faltaQuarto, restaurarViajantes, viajantesParaJson, type AcompFicha, type PaxJson } from "./vendaRegras";
+import { completarPessoa, faltaQuarto, normNome, restaurarViajantes, viajantesParaJson, type AcompFicha, type PaxJson } from "./vendaRegras";
 import {
   conferirPagamento, linhaEmBranco, passoDaFalta, somaLinhas,
   ESTADOS_VENDA, PASSO, VERSAO_RASCUNHO, chaveRascunho, escolherRascunho, estadoDaVenda, faltasDoGeradoParaLancar, faltasParaConsolidar, faltasParaReservar, juntarPessoas,
-  lerRascunho, linhaVazia, linhasDoBanco, linhasDoLegado, linhasParaPayload, pagamentoLegadoDasLinhas, pessoasQueOcupamVaga, primeiroPassoDasFaltas,
+  lerRascunho, linhaVazia, type PessoaDoPagamento, linhasDoBanco, linhasDoLegado, linhasParaPayload, pagamentoLegadoDasLinhas, pessoasQueOcupamVaga, primeiroPassoDasFaltas,
   problemaDaLinha, problemaParaSalvar, quemSaiu, tirarPessoas, vagasParaEstaVenda, vendaInternacional,
   contratoMaisNovo, dadosDoContrato, itemPeloContrato, pessoaComContrato,
   type EstadoVenda, type LinhaPagamento, type PaxAtivo, type RascunhoTela,
@@ -606,7 +606,7 @@ export default function SubirVenda({ origem, aberto, onFechar, onSalvo, negocio,
   }
   /** O que falta pra consolidar, ao vivo. */
   const faltasAoVivo = modo === "consolidar" ? faltasParaConsolidar({
-    comprador: pessoa, acompanhantes: todosAcompanhantes(), total, linhas,
+    comprador: pessoa, acompanhantes: todosAcompanhantes(), total, linhas, pessoasPagamento: pessoasDoPagamento(),
     itens: itens.map((i) => ({
       tipo: i.tipo, rotulo: rotuloDoItem(i), expedicaoEscolhida: i.tipo === "expedicao" ? !!i.dados.expedicao_id : undefined,
       trechos: precisaDeTrechos(i) ? lerTrechos(i.dados) : null,
@@ -808,6 +808,18 @@ export default function SubirVenda({ origem, aberto, onFechar, onSalvo, negocio,
     let todos = acompOutros;
     for (const i of itens.filter((x) => x.tipo === "expedicao")) todos = juntarPessoas(viajantes[i.k] ?? [], todos, true);
     return todos.filter((v) => !v.comprador);
+  }
+
+  /** 22/12: quem está na venda, com o valor de cada um — pro "de quem é este pagamento". */
+  function pessoasDoPagamento(): PessoaDoPagamento[] {
+    const exp = itens.find((i) => i.tipo === "expedicao");
+    const doComprador = exp ? (viajantes[exp.k] ?? []).find((v) => v.comprador) : outros.find((v) => v.comprador);
+    const lista: PessoaDoPagamento[] = [{ nome: pessoa.nome.trim(), valor: doComprador ? lerValor(doComprador.valor_contratado) : null }];
+    for (const v of todosAcompanhantes()) {
+      const nome = v.nome.trim();
+      if (nome && !lista.some((x) => normNome(x.nome) === normNome(nome))) lista.push({ nome, valor: lerValor(v.valor_contratado) });
+    }
+    return lista.filter((x) => x.nome);
   }
 
   /** A família como a análise espera: o comprador + quem vai junto, com os itens (ordem 1..n) onde cada um está. */
@@ -1044,7 +1056,7 @@ export default function SubirVenda({ origem, aberto, onFechar, onSalvo, negocio,
       // ── Consolidar: confere tudo ANTES de gravar qualquer coisa ──
       if (acao === "consolidar") {
         const f = faltasParaConsolidar({
-          comprador: pessoa, acompanhantes: todosAcompanhantes(), total, linhas,
+          comprador: pessoa, acompanhantes: todosAcompanhantes(), total, linhas, pessoasPagamento: pessoasDoPagamento(),
           itens: itens.map((i) => ({
             tipo: i.tipo, rotulo: rotuloDoItem(i), expedicaoEscolhida: i.tipo === "expedicao" ? !!i.dados.expedicao_id : undefined,
             // 11/11: aéreo só com código IATA em cada trecho (src/venda/iata.ts) — bloqueia o consolidar.
@@ -1456,7 +1468,7 @@ A regra é subir a venda com a maior parte já emitida. Consolidar mesmo assim? 
                   <b>No contrato está:</b> {doContrato.forma_pagamento}
                 </p>
               )}
-              <PagamentoLinhas linhas={linhas} total={total} onLinhas={setLinhas} pix={contextoPix} links={linksDaVenda} comprovantes={comprovantesDaVenda} />
+              <PagamentoLinhas linhas={linhas} total={total} onLinhas={setLinhas} pessoas={pessoasDoPagamento()} pix={contextoPix} links={linksDaVenda} comprovantes={comprovantesDaVenda} />
             </section>
             <section className="rel-card p-4 space-y-3">
               <TituloGuia n="C">Antes de consolidar</TituloGuia>
@@ -1644,7 +1656,7 @@ A regra é subir a venda com a maior parte já emitida. Consolidar mesmo assim? 
                   <b>No contrato está:</b> {doContrato.forma_pagamento}
                 </p>
               )}
-              <PagamentoLinhas linhas={linhas} total={total} onLinhas={setLinhas} pix={contextoPix} links={linksDaVenda} comprovantes={comprovantesDaVenda} />
+              <PagamentoLinhas linhas={linhas} total={total} onLinhas={setLinhas} pessoas={pessoasDoPagamento()} pix={contextoPix} links={linksDaVenda} comprovantes={comprovantesDaVenda} />
               <Campo rotulo="Observação para o Financeiro" dica="Ex.: boleto todo dia 10, parte no cartão da mãe, Pix do sinal já caiu.">
                 <textarea className="rel-input" rows={2} value={obsFin} onChange={(e) => setObsFin(e.target.value)} />
               </Campo>

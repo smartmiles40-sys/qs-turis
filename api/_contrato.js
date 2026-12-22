@@ -124,7 +124,7 @@ export function dataBr(v) {
 }
 export const hojeBr = () => new Date().toLocaleDateString('pt-BR', { timeZone: 'America/Sao_Paulo' });
 const brl = (n) => Number(n || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
-const FORMA = { pix: 'Pix', boleto: 'boleto', cartao: 'cartão de crédito', link: 'link de pagamento', transferencia: 'transferência', dinheiro: 'dinheiro', outro: 'outra forma' };
+const FORMA = { pix: 'Pix', pix_entrada: 'Pix', credito: 'link de pagamento (cartão de crédito)', credito_recorrente: 'crédito recorrente', boleto: 'boleto', cartao: 'cartão de crédito', link: 'link de pagamento', transferencia: 'transferência bancária', dinheiro: 'dinheiro', outro: 'outra forma' };
 
 /** "Entrada de R$ 2.000,00 via Pix e 12 parcelas de R$ 2.749,16 no cartão de crédito" — do plano da ficha. */
 export function textoDoPlano(plano) {
@@ -365,6 +365,34 @@ export function textoDoPagamentoDaVenda(pag, valorTotal, { condicaoEspecial = fa
   if (obs) extras.push(obs);
   if (condicaoEspecial && String(condicaoObs || '').trim()) extras.push(`Condição especial: ${String(condicaoObs).replace(/\s+/g, ' ').trim()}`);
   return [txt, ...extras].filter(Boolean).map((s) => s.replace(/[.\s]+$/, '')).join('. ') + (txt || extras.length ? '.' : '');
+}
+
+// ── 22/12: pagamento POR PESSOA (linhas de qs_venda_pagamentos) ─────────────
+// A tela do Subir venda grava de quem é cada linha no começo do obs: "Pessoa: Ana Souza · …"
+// (src/venda/vendaFinal.ts, obsComPessoa). "Pessoa: todos (um paga por todos)" = da venda toda.
+const RE_PESSOA_OBS = /^\s*Pessoa:\s*([^·]+?)\s*(?:·|$)/;
+export function pessoaDaLinhaDePagamento(obs) {
+  const m = RE_PESSOA_OBS.exec(String(obs || ''));
+  if (!m) return '';
+  const nome = m[1].trim();
+  return /^todos\b/i.test(nome) ? '*' : nome;
+}
+/** As linhas de UMA pessoa em texto de contrato. '' = sem linha. */
+export function textoDasLinhasDePagamento(linhas) {
+  const ls = (linhas || []).filter((l) => num(l?.valor) > 0).sort((a, b) => (Number(a.ordem) || 0) - (Number(b.ordem) || 0));
+  if (!ls.length) return '';
+  const partes = ls.map((l) => {
+    const forma = FORMA[l.forma] || String(l.forma || '').trim();
+    const via = forma ? `, via ${forma}` : '';
+    const v = num(l.valor);
+    const n = l.forma === 'pix_entrada' ? 1 : Math.max(1, Math.trunc(Number(l.parcelas) || 1));
+    const d = dataBr(isoDe(l.data) || (l.data || ''));
+    if (l.forma === 'pix_entrada') return `Entrada de ${brl(v)}${d ? ` em ${d}` : ''}${via}`;
+    if (n > 1) return `${n} parcelas de ${brl(centavos(v / n))}${d ? ` (a 1ª em ${d})` : ''}${via}`;
+    return `${brl(v)}${d ? ` em ${d}` : ''}${via}`;
+  });
+  const total = ls.reduce((s, l) => s + num(l.valor), 0);
+  return `${partes.join('; ')}. Total de ${brl(centavos(total))}.`;
 }
 
 // ── Viajantes da venda (tabela passageiros + json do item) ──────────────────
@@ -745,7 +773,7 @@ export function idadeEm(nascimento, referencia) {
  *   responsavel = a pessoa que assina pelo menor (mesmo formato)
  * Não liga em nada (ZapSign/banco): é a base da fase 3.
  */
-export function montarPreviaDaPessoa(base, viajante, { responsavel = null, totalDaVenda = null, nViajantes = null, menor: menorForcado = false } = {}) {
+export function montarPreviaDaPessoa(base, viajante, { responsavel = null, totalDaVenda = null, nViajantes = null, menor: menorForcado = false, pagamentos = null } = {}) {
   const campos = { ...(base?.campos || {}) };
   const origem = { ...(base?.origem || {}) };
   const avisos = [];
@@ -778,11 +806,25 @@ export function montarPreviaDaPessoa(base, viajante, { responsavel = null, total
     : '';
   if (menor) origem.viajante = 'viajante menor de idade';
 
+  // 22/12 (Everton): cada pessoa com a SUA forma de pagamento (linhas marcadas no Subir venda).
+  const linhasPag = Array.isArray(pagamentos) ? pagamentos : [];
+  const marcadas = linhasPag.filter((l) => pessoaDaLinhaDePagamento(l.obs));
+  const daPessoa = marcadas.filter((l) => { const p = pessoaDaLinhaDePagamento(l.obs); return p !== '*' && nomeChave(p) === nomeChave(v.nome); });
+  const textoProprio = daPessoa.length ? textoDasLinhasDePagamento(daPessoa) : '';
+  if (textoProprio) {
+    campos.forma_pagamento = textoProprio;
+    origem.forma_pagamento = 'pagamento da pessoa';
+  } else if ((nViajantes || 0) > 1 && linhasPag.length && !marcadas.length) {
+    avisos.push('Forma de pagamento é a da venda toda: no Subir venda, marque de quem é cada pagamento para o contrato de cada pessoa sair só com o dela.');
+  } else if ((nViajantes || 0) > 1 && marcadas.length && !marcadas.some((l) => pessoaDaLinhaDePagamento(l.obs) === '*')) {
+    avisos.push(`Nenhum pagamento marcado para ${v.nome || 'esta pessoa'} no Subir venda: confira a forma de pagamento do contrato.`);
+  }
+
   if (v.valor != null && num(v.valor) > 0) {
     campos.valor_total = formatarValor(num(v.valor));
     origem.valor_total = 'valor do viajante';
     const total = num(totalDaVenda);
-    if (total > 0 && Math.abs(total - num(v.valor)) >= 0.01 && campos.forma_pagamento) {
+    if (!textoProprio && total > 0 && Math.abs(total - num(v.valor)) >= 0.01 && campos.forma_pagamento) {
       campos.forma_pagamento = `${campos.forma_pagamento.replace(/\.$/, '')}. Condições da venda total de ${brl(total)}${nViajantes > 1 ? ` (${nViajantes} viajantes)` : ''}.`;
     }
   } else {

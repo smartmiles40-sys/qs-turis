@@ -589,12 +589,15 @@ async function planoDoCartao(n) {
   // titular ficava "sem valor" e o "Enviar contrato para todos" travava nele.
   const valorTotal = Number(venda.valor_total) > 0 ? venda.valor_total : (Number(n.valor_previsto) > 0 ? n.valor_previsto : venda.valor_total);
   const linhas = planoDaFamilia({ pessoas, fichas, contratos, valorTotal, hoje: hojeBr() });
-  return { venda, valorTotal, linhas, familia: ativas.length > 1, compradorVpId: ativas.find((p) => p.comprador)?.id || null };
+  // 22/12: as linhas de pagamento (cada uma pode dizer de quem é) — o contrato de cada pessoa sai com o dela.
+  const pagamentos = (await rest(`qs_venda_pagamentos?select=ordem,forma,valor,data,parcelas,obs&venda_id=eq.${venda.id}&order=ordem.asc`).catch(() => null)) || [];
+  return { venda, valorTotal, linhas, pagamentos, familia: ativas.length > 1, compradorVpId: ativas.find((p) => p.comprador)?.id || null };
 }
 
 /** Os campos do contrato DAQUELA pessoa a partir da prévia da venda toda. */
 const previaDaLinha = (base, linha, plano) => montarPreviaDaPessoa(base, viajanteDaLinha(linha), {
   responsavel: responsavelDaLinha(linha), totalDaVenda: plano.valorTotal ?? plano.venda.valor_total, nViajantes: plano.linhas.length, menor: linha.menor,
+  pagamentos: plano.pagamentos,
 });
 
 /** body.vendaPessoaId → { plano, linha } (ou { erro }). Sem vendaPessoaId → tudo nulo (contrato do cartão). */
