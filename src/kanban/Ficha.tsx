@@ -57,7 +57,7 @@ export default function Ficha({ cartaoId, usuarios, focarComentario, onFechar, o
   /** Sobe quando a venda pode ter mudado (painel fechado): relê a barra da venda. */
   versaoVenda?: number;
   /** Abre o painel do Pipeline por cima do Kanban. */
-  onAbrirVenda?: (negocioId: string, titulo: string) => void;
+  onAbrirVenda?: (negocioId: string, titulo: string, detalhes?: boolean) => void;
   /** Aviso no topo do quadro (ex.: "Venda começada"). */
   onAviso?: (texto: string) => void;
 }) {
@@ -259,7 +259,7 @@ export default function Ficha({ cartaoId, usuarios, focarComentario, onFechar, o
               {!cartao && <p style={{ color: "var(--muted)", fontSize: 13 }}>Carregando…</p>}
               {cartao && ehDoPipeline && usuario && (
                 <BarraDaVenda cartao={cartao} venda={venda} deal={dealVenda} usuario={usuario} usuarios={usuarios}
-                  onAbrir={(id) => onAbrirVenda?.(id, tituloDoCartao(cartao))}
+                  onAbrir={(id, detalhes) => onAbrirVenda?.(id, tituloDoCartao(cartao), detalhes)}
                   onComecou={(t) => { onAviso?.(t); setLerVenda((n) => n + 1); }} />
               )}
               {cartao && grupos.map((g) => (

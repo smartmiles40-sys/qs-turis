@@ -192,3 +192,10 @@ export function quando(iso: string, agora = new Date()): string {
   if (alvo === ontem) return "ontem";
   return `${alvo.slice(8, 10)}/${alvo.slice(5, 7)}`;
 }
+
+/** Texto do botão da ficha: "Lançar Venda" só enquanto a venda não fechou. */
+export function botaoDaVenda(v: Pick<VendaDoCartaoKb, "consolidada_em" | "etapa">): { texto: string; detalhes: boolean; dica?: string } {
+  if (v.consolidada_em) return { texto: "Ver detalhes da venda", detalhes: true, dica: "O que foi vendido, pagamentos (Pix e links pagos ou não) e contrato" };
+  if (v.etapa === "perdido" || v.etapa === "venda_cancelada") return { texto: "Ver a venda", detalhes: true };
+  return { texto: "Lançar Venda", detalhes: false };
+}

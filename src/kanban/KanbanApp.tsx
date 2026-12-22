@@ -107,7 +107,7 @@ export default function KanbanApp({ usuario, embutido = false }: { usuario: Usua
   const [vendas, setVendas] = useState<Map<string, VendaDoCartaoKb>>(new Map());
   const [versaoVendas, setVersaoVendas] = useState(0);
   const pedidosVendas = useRef(new Set<string>());
-  const [painel, setPainel] = useState<{ negocioId: string; titulo: string } | null>(null);
+  const [painel, setPainel] = useState<{ negocioId: string; titulo: string; detalhes?: boolean } | null>(null);
   const [pergunta, setPergunta] = useState<{ p: Pergunta; cartao: KbCartao; venda: VendaDoCartaoKb; para: string } | null>(null);
 
   // relógio do "19 minutos atrás" / tempo no rodapé: anda a cada minuto
@@ -309,7 +309,7 @@ export default function KanbanApp({ usuario, embutido = false }: { usuario: Usua
       if (d.acao === "aviso") { setAviso({ tom: "erro", texto: d.texto }); return cartao; }
       if (d.acao === "abrir") {
         setAviso({ tom: "ok", texto: d.texto });
-        if (venda.pode_ver) setPainel({ negocioId: venda.negocio_id, titulo });
+        if (venda.pode_ver) setPainel({ negocioId: venda.negocio_id, titulo, detalhes: !!venda.consolidada_em });
         return cartao;
       }
       if (d.acao === "motivo") { setPergunta({ p: { tipo: "motivo", etapa: d.etapa, titulo }, cartao, venda, para }); return cartao; }
@@ -619,10 +619,10 @@ export default function KanbanApp({ usuario, embutido = false }: { usuario: Usua
         <Ficha key={ficha.id} cartaoId={ficha.id} usuarios={usuarios} focarComentario={ficha.focar} onFechar={fecharFicha}
           onMover={mover} onAtualizado={atualizarNaTela} hashDoLead={hashDoLead}
           usuario={usuario} versaoVenda={versaoVendas} onAviso={(t) => { setAviso({ tom: "ok", texto: t }); setVersaoVendas((n) => n + 1); }}
-          onAbrirVenda={(negocioId, titulo) => setPainel({ negocioId, titulo })} />
+          onAbrirVenda={(negocioId, titulo, detalhes) => setPainel({ negocioId, titulo, detalhes })} />
       )}
       {painel && (
-        <PainelDaVenda negocioId={painel.negocioId} titulo={painel.titulo}
+        <PainelDaVenda negocioId={painel.negocioId} titulo={painel.titulo} detalhes={painel.detalhes}
           onVoltar={() => { setPainel(null); setVersaoVendas((n) => n + 1); setVersao((n) => n + 1); }} />
       )}
       {pergunta && <PerguntaDaVenda pergunta={pergunta.p} onResponder={responder} onCancelar={() => setPergunta(null)} />}
