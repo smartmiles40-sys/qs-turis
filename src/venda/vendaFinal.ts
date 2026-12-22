@@ -65,7 +65,11 @@ export interface LinhaPagamento {
   data: string;
   parcelas: string;
   obs: string;
+  /** 22/12 (Everton): de quem é este pagamento, em venda com mais de uma pessoa. Nome da pessoa ·
+   *  PAGA_TODOS = um paga por todos · "" = não marcado. Vai pro banco dentro do obs ("Pessoa: Nome"). */
+  pessoa?: string;
 }
+export const PAGA_TODOS = "*";
 
 let seqLinha = 0;
 export const linhaVazia = (chave = `pg${Date.now().toString(36)}${(seqLinha++).toString(36)}`): LinhaPagamento =>
@@ -100,11 +104,57 @@ export function problemaDaLinha(l: LinhaPagamento, n: number): string | null {
   return null;
 }
 
+// ── De quem é o pagamento (22/12) ───────────────────────────────────────────
+// Sem coluna nova no banco: a pessoa vai no começo do obs da linha ("Pessoa: Ana Souza · …"),
+// que o Financeiro já vê e o contrato (api/_contrato.js, pessoaDoObs) lê de volta.
+const RE_PESSOA = /^\s*Pessoa:\s*([^·]+?)\s*(?:·\s*|$)/;
+export const TODOS_NO_OBS = "todos (um paga por todos)";
+export function obsComPessoa(obs: string, pessoa?: string): string {
+  const o = obs.trim();
+  const p = (pessoa ?? "").trim();
+  if (!p) return o;
+  const marca = `Pessoa: ${p === PAGA_TODOS ? TODOS_NO_OBS : p}`;
+  return o ? `${marca} · ${o}` : marca;
+}
+export function pessoaDoObs(obs: string): { pessoa: string; obs: string } {
+  const m = RE_PESSOA.exec(obs ?? "");
+  if (!m) return { pessoa: "", obs: obs ?? "" };
+  const nome = m[1].trim();
+  return { pessoa: normNome(nome) === normNome(TODOS_NO_OBS) ? PAGA_TODOS : nome, obs: (obs ?? "").slice(m[0].length).trim() };
+}
+
+export interface PessoaDoPagamento { nome: string; valor: number | null }
+/**
+ * Venda com 2+ pessoas: cada linha precisa dizer de quem é; e, se ninguém paga por todos,
+ * o que cada pessoa paga tem de bater com o valor dela (é o que sai no contrato de cada uma).
+ */
+export function problemasDePessoas(ls: LinhaPagamento[], pessoas: PessoaDoPagamento[]): string[] {
+  const ps = pessoas.filter((p) => p.nome.trim());
+  if (ps.length < 2) return [];
+  const f: string[] = [];
+  const nomes = new Map(ps.map((p) => [normNome(p.nome), p]));
+  let todos = false;
+  ls.forEach((l, i) => {
+    if (linhaEmBranco(l)) return;
+    const p = (l.pessoa ?? "").trim();
+    if (!p) f.push(`Pagamento ${i + 1}: diga de quem é (venda com ${ps.length} pessoas: cada uma tem a sua forma de pagamento no contrato).`);
+    else if (p === PAGA_TODOS) todos = true;
+    else if (!nomes.has(normNome(p))) f.push(`Pagamento ${i + 1}: ${p} não está mais na venda. Escolha de quem é.`);
+  });
+  if (f.length || todos) return f;
+  for (const p of ps) {
+    if (!(Number(p.valor) > 0)) continue;
+    const soma = somaLinhas(ls.filter((l) => normNome(l.pessoa) === normNome(p.nome)));
+    if (Math.abs(soma - r2(Number(p.valor))) >= 0.01) f.push(`Pagamento de ${p.nome}: soma ${brl(soma)} ≠ valor de ${p.nome.split(" ")[0]} ${brl(Number(p.valor))}.`);
+  }
+  return f;
+}
+
 /** Linhas → `pagamentos` da venda_subir (só as preenchidas, na ordem). */
 export function linhasParaPayload(ls: LinhaPagamento[]) {
   return ls.filter((l) => !linhaEmBranco(l)).map((l, i) => ({
     ordem: i + 1, forma: l.forma || "outro", valor: lerValor(l.valor) ?? 0, data: l.data || null,
-    parcelas: l.forma === "pix_entrada" ? 1 : Math.max(1, Number(l.parcelas || "1") || 1), obs: l.obs.trim() || null,
+    parcelas: l.forma === "pix_entrada" ? 1 : Math.max(1, Number(l.parcelas || "1") || 1), obs: obsComPessoa(l.obs, l.pessoa) || null,
   }));
 }
 
@@ -119,7 +169,7 @@ export function linhasDoBanco(rows: unknown[]): LinhaPagamento[] {
       valor: mostrarValor(r.valor == null ? null : Number(r.valor)),
       data: txt(r.data).slice(0, 10),
       parcelas: String(Math.max(1, Number(r.parcelas) || 1)),
-      obs: txt(r.obs),
+      ...pessoaDoObs(txt(r.obs)),
     }));
 }
 
@@ -334,6 +384,8 @@ export interface EntradaFaltas {
   itens: { tipo: string; rotulo: string; expedicaoEscolhida?: boolean; trechos?: TrechoVenda[] | null }[];
   total: number;
   linhas: LinhaPagamento[];
+  /** 22/12: quem está na venda (com o valor de cada um) — 2+ pessoas pedem o pagamento por pessoa. */
+  pessoasPagamento?: PessoaDoPagamento[];
 }
 
 const vazio = (v: string | null | undefined) => !String(v ?? "").trim();
@@ -371,6 +423,7 @@ export function faltasParaConsolidar(e: EntradaFaltas): string[] {
   });
   if (!e.linhas.some((l) => !linhaEmBranco(l))) f.push("Pagamento: lance pelo menos uma linha (forma, valor e data).");
   else if (c.total > 0 && !c.bate) f.push(`Pagamento: soma ${brl(c.soma)} ≠ total ${brl(c.total)}.`);
+  if (e.pessoasPagamento) f.push(...problemasDePessoas(e.linhas, e.pessoasPagamento));
   return f;
 }
 

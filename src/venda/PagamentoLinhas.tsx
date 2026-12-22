@@ -12,8 +12,8 @@
 import { useEffect, useState } from "react";
 import { Botao, Campo, Entrada } from "@/rel/ui";
 import {
-  AJUDA_FORMA, FORMAS_LINHA, ROTULO_FORMA, brl, conferirPagamento, formaLegada, linhaVazia, problemaDaLinha,
-  type FormaNova, type LinhaPagamento,
+  AJUDA_FORMA, FORMAS_LINHA, PAGA_TODOS, ROTULO_FORMA, brl, conferirPagamento, formaLegada, linhaVazia, problemaDaLinha, problemasDePessoas,
+  type FormaNova, type LinhaPagamento, type PessoaDoPagamento,
 } from "./vendaFinal";
 import { lerValor } from "./vendaRegras";
 import GerarPixVenda, { type ContextoPix } from "./GerarPixVenda";
@@ -129,8 +129,10 @@ function LinkDaLinha({ linha, links, pagador, onMarcar }: { linha: LinhaPagament
   );
 }
 
-export default function PagamentoLinhas({ linhas, total, onLinhas, pix, links, comprovantes }: {
+export default function PagamentoLinhas({ linhas, total, onLinhas, pix, links, comprovantes, pessoas = [] }: {
   linhas: LinhaPagamento[];
+  /** 22/12 (Everton): quem está na venda. Com 2+ pessoas, cada linha diz de quem é (o contrato de cada um sai só com o dele). */
+  pessoas?: PessoaDoPagamento[];
   total: number;
   onLinhas: (l: LinhaPagamento[]) => void;
   /** 13/12: com isto, toda linha de Pix ganha o "Gerar Pix" (QR + copia e cola, Conta Simples). */
@@ -158,6 +160,8 @@ export default function PagamentoLinhas({ linhas, total, onLinhas, pix, links, c
   }, [unicaVazia, total]); // eslint-disable-line react-hooks/exhaustive-deps
   // Nova linha já vem com o que falta pra fechar o total (a pessoa só ajusta).
   const adicionar = () => onLinhas([...lista, { ...linhaVazia(), valor: c.diferenca > 0 ? String(c.diferenca).replace(".", ",") : "" }]);
+  const porPessoa = pessoas.filter((p) => p.nome.trim()).length >= 2;
+  const avisosPessoas = porPessoa ? problemasDePessoas(lista, pessoas) : [];
   const escolher = (chave: string, f: FormaNova) => mudar(chave, f === "pix_entrada" ? { forma: f, parcelas: "1" } : { forma: f });
   // 16/12: por linha de Pix, "Gerar Pix" OU "Anexar comprovante" (um ou o outro).
   const [modoPix, setModoPix] = useState<Record<string, "pix" | "comprovante">>({});
@@ -179,6 +183,23 @@ export default function PagamentoLinhas({ linhas, total, onLinhas, pix, links, c
                   title={compPreso ? "Esta linha tem comprovante anexado: exclua o comprovante antes de tirar a linha." : undefined}>Tirar</Botao>;
               })()}
             </div>
+            {porPessoa && (
+              <div className="mb-2">
+                <p className="text-[12px] font-semibold mb-1" style={{ color: "var(--ink2)" }}>De quem é este pagamento?</p>
+                <div role="radiogroup" aria-label={`De quem é o pagamento ${n + 1}`} className="flex flex-wrap gap-1.5">
+                  {[...pessoas.filter((p) => p.nome.trim()).map((p) => ({ id: p.nome.trim(), rotulo: p.nome.trim() })), { id: PAGA_TODOS, rotulo: "Um paga por todos" }].map((o) => {
+                    const on = (l.pessoa ?? "").trim().toLowerCase() === o.id.toLowerCase();
+                    return (
+                      <button key={o.id} type="button" role="radio" aria-checked={on} onClick={() => mudar(l.chave, { pessoa: o.id })}
+                        className="rounded-lg px-2.5 py-1.5 text-[12.5px] font-semibold transition-colors"
+                        style={{ border: `2px solid ${on ? "var(--rel)" : "var(--line)"}`, background: on ? "var(--rel-soft)" : "var(--card)", color: "var(--ink)" }}>
+                        {on && <span aria-hidden>✓ </span>}{o.rotulo}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
             <div role="radiogroup" aria-label={`Forma do pagamento ${n + 1}`} className="grid grid-cols-2 sm:grid-cols-3 gap-1.5 mb-2">
               {(Object.keys(FORMAS_LINHA) as FormaNova[]).map((f) => {
                 const on = l.forma === f;
@@ -256,6 +277,13 @@ export default function PagamentoLinhas({ linhas, total, onLinhas, pix, links, c
         style={{ border: "2px dashed var(--rel)", background: "var(--rel-soft)", color: "var(--rel-ink)" }}>
         + Outra forma de pagamento{c.diferenca > 0 && c.soma > 0 ? ` (faltam ${brl(c.diferenca)})` : ""}
       </button>
+      {porPessoa && (
+        <div className="rounded-lg px-3 py-2 text-[12.5px]" style={{ background: "var(--card2)", color: "var(--ink2)" }}>
+          <b>Pagamento por pessoa:</b> lance a forma de pagamento de <b>cada pessoa</b> (ex.: entrada e parcelas de uma, depois as da outra).
+          No contrato, cada um sai só com o seu pagamento. Se uma pessoa paga por todos, marque "Um paga por todos".
+          {avisosPessoas.length > 0 && <ul className="mt-1 space-y-0.5" style={{ color: "var(--err-ink)" }}>{avisosPessoas.map((a) => <li key={a}>{a}</li>)}</ul>}
+        </div>
+      )}
       <div className="rounded-lg px-3 py-2 text-[13.5px] font-semibold" role="status"
         style={{ background: c.bate ? "var(--rel-soft)" : "var(--card2)", color: c.bate ? "var(--rel-ink)" : c.soma > 0 ? "var(--err-ink)" : "var(--ink2)" }}>
         {c.bate
