@@ -12,10 +12,10 @@
 import { useEffect, useState } from "react";
 import { Botao, Campo, Entrada } from "@/rel/ui";
 import {
-  AJUDA_FORMA, FORMAS_LINHA, PAGA_TODOS, ROTULO_FORMA, brl, conferirPagamento, formaLegada, linhaVazia, problemaDaLinha, problemasDePessoas,
+  AJUDA_FORMA, FORMAS_LINHA, PAGA_TODOS, ROTULO_FORMA, brl, conferirPagamento, formaLegada, linhaVazia, pagadorDaLinha, problemaDaLinha, problemasDePessoas,
   type FormaNova, type LinhaPagamento, type PessoaDoPagamento,
 } from "./vendaFinal";
-import { lerValor } from "./vendaRegras";
+import { lerValor, normNome } from "./vendaRegras";
 import GerarPixVenda, { type ContextoPix } from "./GerarPixVenda";
 import AnexarComprovante, { type ComprovantesDoRef } from "./GerarComprovanteVenda";
 import { excluirLinkQs, gerarLinkQs, textoVencimento, type LinkQs } from "./GerarLinkVenda";
@@ -32,7 +32,7 @@ export interface LinksDaVenda { ref: string; setor: "closer" | "rel" | "ops"; cl
   onAtualizado?: (l: LinkQs) => void }
 
 const NOME_GW = { pagarme: "Pagar.me", asaas: "Asaas" } as const;
-function LinkDaLinha({ linha, links, pagador, onMarcar }: { linha: LinhaPagamento; links: LinksDaVenda; pagador: Pagador; onMarcar: (obs: string) => void }) {
+function LinkDaLinha({ linha, links, pagador, pessoas, onMarcar }: { linha: LinhaPagamento; links: LinksDaVenda; pagador: Pagador; pessoas: PessoaDoPagamento[]; onMarcar: (obs: string) => void }) {
   const [gerando, setGerando] = useState(false);
   const [erro, setErro] = useState<string | null>(null);
   const [copiado, setCopiado] = useState(false);
@@ -79,16 +79,23 @@ function LinkDaLinha({ linha, links, pagador, onMarcar }: { linha: LinhaPagament
   const max = recorrente ? 24 : 12;
   const min = recorrente ? 2 : 1;
   const porMes = recorrente ? Math.round((total / n) * 100) / 100 : 0;
-  const cpf = links.cpf.replace(/\D/g, "");
+  // 22/12: o link sai no nome e no CPF de QUEM PAGA esta linha — não no do comprador.
+  // Linha sem pessoa, "um paga por todos" ou venda de uma pessoa só → o comprador, como antes.
+  const quemPaga = pagadorDaLinha(linha, pessoas, { nome: links.cliente, valor: null, cpf: links.cpf });
+  const cpf = String(quemPaga.cpf ?? "").replace(/\D/g, "");
+  const outroPagador = normNome(quemPaga.nome) !== normNome(links.cliente);
   const pj = pagador.tipo === "PJ";
   // 16/12: link no CNPJ da empresa (PJ) não precisa do CPF do cliente.
   const semCpf = !pj && cpf.length !== 11;
-  const problema = problemaPj(pagador) ?? (semCpf ? "Preencha o CPF de quem compra (em Quem comprou) pra gerar o link — o link fica no nome e CPF do cliente. Se quem paga é uma empresa, escolha Empresa (CNPJ) acima." : null) ?? (!(total >= 5) ? "Coloque o valor da linha pra gerar o link." : !linha.data ? "Coloque a data da linha (até quando o cliente paga) pra gerar o link." : n > max || n < min ? (recorrente ? "Recorrente: de 2 a 24 meses (campo Parcelas)." : "Pagar.me: até 12 parcelas.") : null);
+  const ondeOCpf = outroPagador
+    ? `Preencha o CPF de ${quemPaga.nome} (em Quem viaja junto) pra gerar o link — ele fica no nome e CPF de quem paga esta linha.`
+    : "Preencha o CPF de quem compra (em Quem comprou) pra gerar o link — o link fica no nome e CPF do cliente.";
+  const problema = problemaPj(pagador) ?? (semCpf ? `${ondeOCpf} Se quem paga é uma empresa, escolha Empresa (CNPJ) acima.` : null) ?? (!(total >= 5) ? "Coloque o valor da linha pra gerar o link." : !linha.data ? "Coloque a data da linha (até quando o cliente paga) pra gerar o link." : n > max || n < min ? (recorrente ? "Recorrente: de 2 a 24 meses (campo Parcelas)." : "Pagar.me: até 12 parcelas.") : null);
   async function gerar() {
     if (problema) { setErro(problema); return; }
     setGerando(true); setErro(null);
     try {
-      const k = await gerarLinkQs({ gateway: recorrente ? "asaas" : "pagarme", valor: recorrente ? porMes : total, parcelas: n, ref: links.ref, setor: links.setor, cliente: links.cliente, cpf, vencimento: linha.data, descricao: links.produto || undefined, pagador });
+      const k = await gerarLinkQs({ gateway: recorrente ? "asaas" : "pagarme", valor: recorrente ? porMes : total, parcelas: n, ref: links.ref, setor: links.setor, cliente: quemPaga.nome, cpf, vencimento: linha.data, descricao: links.produto || undefined, pagador });
       links.onNovo(k);
       onMarcar(linha.obs.trim() ? `${linha.obs.trim()} · ${marcaDoLink(k.id)}` : marcaDoLink(k.id));
     } catch (e) { setErro((e as Error).message); }
@@ -103,7 +110,9 @@ function LinkDaLinha({ linha, links, pagador, onMarcar }: { linha: LinhaPagament
     catch (e) { if (e instanceof DocumentoDeOutraFicha) setRepetida(true); setErro((e as Error).message || "Não gravou o CPF."); }
     finally { setGerando(false); }
   }
-  if (semCpf && links.clienteId && links.onCpf) {
+  // 22/12: esse atalho grava na ficha de QUEM COMPRA (links.clienteId). Se a linha é de outra
+  // pessoa, gravar aqui poria o CPF dela na ficha errada — então só aparece pro comprador.
+  if (semCpf && links.clienteId && links.onCpf && !outroPagador) {
     return (
       <div className="mt-2 flex flex-wrap items-center gap-2">
         <span className="text-[12.5px]" style={{ color: "var(--ink2)" }}>O link sai no CPF de quem compra, e a ficha está <b style={{ color: "var(--err-ink)" }}>sem CPF</b>:</span>
@@ -122,7 +131,10 @@ function LinkDaLinha({ linha, links, pagador, onMarcar }: { linha: LinhaPagament
         {gerando ? "Gerando…" : recorrente ? `Gerar link Asaas · ${n}x de ${brl(porMes)}/mês` : `Gerar link Pagar.me · até ${n}x de ${brl(total)}`}
       </Botao>
       <span className="text-[12px]" style={{ color: "var(--ink3)" }}>
-        {pagador.tipo === "PJ" ? (problemaPj(pagador) ? <b style={{ color: "var(--err-ink)" }}>{problemaPj(pagador)}</b> : recorrente ? `Assinatura no CNPJ de ${pagador.razao}: cobra todo mês e para sozinha na ${n}ª.` : `Link no nome da empresa ${pagador.razao}; ela escolhe de 1x até ${n}x, sem juros.`) : semCpf ? <b style={{ color: "var(--err-ink)" }}>Falta o CPF de quem compra.</b> : recorrente ? `Assinatura no CPF ${cpf}: cobra todo mês e para sozinha na ${n}ª.` : `Link no nome do cliente (CPF ${cpf}); ele escolhe de 1x até ${n}x, sem juros.`}
+        {pagador.tipo === "PJ" ? (problemaPj(pagador) ? <b style={{ color: "var(--err-ink)" }}>{problemaPj(pagador)}</b> : recorrente ? `Assinatura no CNPJ de ${pagador.razao}: cobra todo mês e para sozinha na ${n}ª.` : `Link no nome da empresa ${pagador.razao}; ela escolhe de 1x até ${n}x, sem juros.`)
+          : semCpf ? <b style={{ color: "var(--err-ink)" }}>Falta o CPF de {outroPagador ? quemPaga.nome : "quem compra"}.</b>
+          : recorrente ? `Assinatura no nome de ${quemPaga.nome} (CPF ${cpf}): cobra todo mês e para sozinha na ${n}ª.`
+          : `Link no nome de ${quemPaga.nome} (CPF ${cpf}); ele(a) escolhe de 1x até ${n}x, sem juros.`}
       </span>
       {erro && <p className="w-full text-[12px]" style={{ color: "var(--err-ink)" }}>{erro}</p>}
     </div>
@@ -266,7 +278,7 @@ export default function PagamentoLinhas({ linhas, total, onLinhas, pix, links, c
               );
             })()}
             {links && (l.forma === "credito" || l.forma === "credito_recorrente") && (
-              <LinkDaLinha linha={l} links={links} pagador={pagador} onMarcar={(obs) => mudar(l.chave, { obs })} />
+              <LinkDaLinha linha={l} links={links} pagador={pagador} pessoas={pessoas} onMarcar={(obs) => mudar(l.chave, { obs })} />
             )}
             {prob && <p className="text-[12px] mt-1.5" style={{ color: "var(--err-ink)" }}>{prob}</p>}
           </div>
