@@ -307,6 +307,18 @@ export default function BlocoExpedicao({ item, viajantes, expedicoes, carregando
                 <Campo rotulo="Já pagou" dica="Entrada/sinal já recebido. Pode ficar 0.">
                   <Entrada inputMode="decimal" placeholder="R$ 0,00" value={v.valor_pago} onChange={(e) => mudar(v.chave, { valor_pago: e.target.value })} />
                 </Campo>
+                {/* 22/12: saiu da tabela → tem de dizer por quê. Vai pro passageiros.condicao_obs,
+                    que a jornada do cliente já mostra como "Condição especial: …". */}
+                {ajustado === true && (
+                  <div className="sm:col-span-2">
+                    <Campo rotulo="Por que o valor saiu da tabela? *"
+                      dica={tab == null ? undefined : `Tabela: ${brl(tab)} (${ROTULO_CONDICAO[cond]}). Fica registrado na ficha da pessoa.`}>
+                      <Entrada value={v.condicao_obs ?? ""} placeholder="Ex.: desconto de indicação, cortesia acordada"
+                        onChange={(e) => mudar(v.chave, { condicao_obs: e.target.value })}
+                        style={!String(v.condicao_obs ?? "").trim() ? { borderColor: "var(--err-ink)" } : undefined} />
+                    </Campo>
+                  </div>
+                )}
                 <div className="sm:col-span-2">
                 <Campo rotulo="Qual preço? *" dica="Os preços são do Operacional. Escolha o que foi ofertado pra esta pessoa.">
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
