@@ -108,7 +108,7 @@ export default function FluxosApp() {
       <header className="fx-topo">
         <div className="fx-topo-linha">
           <button className="fx-voltar" onClick={voltarDosFluxos}>← Voltar ao QS</button>
-          <h1 className="fx-titulo">Fluxos do QS</h1>
+          <h1 className="fx-titulo">Fluxos do Agente Pro</h1>
           <span className="fx-sub">{indice.size} etapas · atualizado {MUDANCAS[0]?.data ?? "—"}</span>
           <div className="fx-busca">
             <input value={busca} onChange={(e) => setBusca(e.target.value)} placeholder="Buscar etapa, regra, tela…" aria-label="Buscar nos fluxos" />

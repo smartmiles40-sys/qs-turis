@@ -89,7 +89,7 @@ export function fraseNatalDoDia(): string | null {
 }
 
 // ── Chuva de estrelinhas (venda subida, meta do dia batida) ──────────────────
-const CORES_FESTA = ["#CCED60", "#FFC93C", "#F8F6F7", "#FF4D5E", "#DDF29A"];
+const CORES_FESTA = ["#2DE374", "#FFC93C", "#F7F7FB", "#FF4D5E", "#534CD2"];
 /** Faz chover estrelinhas por ~3 s. Só no Clima de Natal e pra quem não pediu menos movimento. */
 export function celebrarNatal(): void {
   if (!ENFEITES || !natalLigado()) return;

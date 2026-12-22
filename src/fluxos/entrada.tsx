@@ -42,7 +42,7 @@ export const ICONE_FLUXOS = (
 
 /** O item pronto pro menu ("Como funciona" → "Fluxos do QS"). */
 export const GRUPO_FLUXOS = { label: "Como funciona", items: [
-  { id: ITEM_FLUXOS, label: "Fluxos do QS", icon: ICONE_FLUXOS },
+  { id: ITEM_FLUXOS, label: "Fluxos do Agente Pro", icon: ICONE_FLUXOS },
   // Reportes ao TI (09/12/2026): o que foi reportado pelo botão direito e a situação.
   { id: ITEM_REPORTES_TI, label: "Pipeline de Tecnologia", icon: ICONE_REPORTES_TI },
   // Caixa de e-mail (18/12/2026): o e-mail de cada um, em #email. Fica aqui porque este

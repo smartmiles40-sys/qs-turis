@@ -14,6 +14,7 @@
 import { Suspense, lazy, useEffect, useRef, useState, type ReactNode } from "react";
 import { setoresDe, useQsAuth } from "@/contexts/QsAuthContext";
 import { useTheme } from "@/contexts/ThemeContext";
+import { SimboloAP } from "@/components/ui/Marca";
 import { NOME_SETOR, type Setor } from "@/components/sdr/types";
 import { abrirGestao, podeAbrirGestao } from "@/gestao/acesso";
 import ChangePasswordModal from "@/components/sdr/settings/ChangePasswordModal";
@@ -190,7 +191,7 @@ export default function AppShell({
       <div className="qs-sector" ref={setorRef}>
         <button type="button" className="qs-btn qs-btn--ghost qs-sector__btn" aria-haspopup="menu" aria-expanded={setorAberto}
           aria-label="Trocar de setor" onClick={() => setSetorAberto((v) => !v)}>
-          <span className="qs-sector__logo">QS</span>
+          <span className="qs-sector__logo" title="Agente Pro Enterprise"><SimboloAP tam={28} /></span>
           <span style={{ display: "flex", flexDirection: "column", alignItems: "flex-start", gap: 2, textAlign: "left", minWidth: 0 }}>
             <span style={{ fontWeight: 600, fontSize: 14, color: "var(--text)" }}>{fixo ? fixo.nome : comercial && setor === "comercial" ? PORTA_COMERCIAL[comercial.atual].nome : NOME_SETOR[setor]}</span>
             <span style={{ display: "inline-flex", alignItems: "center", gap: 6, fontSize: 12, color: "var(--subtle)" }}>
@@ -349,7 +350,7 @@ export default function AppShell({
     <div className="qs-shell">
       <header className="qs-topbar">
         <button type="button" className="qs-btn qs-btn--ghost qs-btn--icon" aria-label="Abrir menu" onClick={() => setGaveta(true)}>{Icon.menu}</button>
-        <span className="qs-sector__logo">QS</span>
+        <span className="qs-sector__logo" title="Agente Pro Enterprise"><SimboloAP tam={28} /></span>
         <span style={{ fontWeight: 600, flex: 1 }}>{fixo ? fixo.nome : NOME_SETOR[setor]}</span>
         <button type="button" className="qs-btn qs-btn--ghost qs-btn--icon" aria-label="Buscar" onClick={buscar}>{Icon.busca}</button>
       </header>
