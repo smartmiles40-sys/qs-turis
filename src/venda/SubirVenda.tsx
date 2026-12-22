@@ -51,7 +51,7 @@
 // -----------------------------------------------------------------------------
 import { statusDosContratos } from "./passosDaVenda";
 import { enviosDoCartao } from "@/closer/contrato";
-import { datasDaVenda, espelharVendaLigadaNoBitrix, gravarDataDaVenda } from "@/venda/apiExtra";
+import { datasDaVenda, espelharVendaLigadaNoBitrix, gravarDataDaVenda, podeRevisarVenda } from "@/venda/apiExtra";
 import { CampoDataVenda } from "@/closer/DataDaVenda";
 import { dataVendaSugerida, problemaDataVenda } from "@/closer/dataVenda";
 import { emailDaFichaSpin } from "@/clientes/visaoCruzada";
@@ -71,7 +71,7 @@ import {
   vendaDoContrato, vendaDoNegocio, vendaPorId, viajanteNovo, contratosDoCartao, copiarContratoParaFicha,
   type CartaoParaLigar, type ExpedicaoVaga, type OrigemVenda, type PessoaVenda, type ResultadoVenda, type Viajante,
 } from "./api";
-import { completarPessoa, faltaQuarto, normNome, restaurarViajantes, viajantesParaJson, type AcompFicha, type PaxJson } from "./vendaRegras";
+import { completarPessoa, faltaMotivoDoAjuste, faltaQuarto, normNome, restaurarViajantes, viajantesParaJson, type AcompFicha, type PaxJson } from "./vendaRegras";
 import {
   conferirPagamento, linhaEmBranco, passoDaFalta, somaLinhas,
   ESTADOS_VENDA, PASSO, VERSAO_RASCUNHO, chaveRascunho, escolherRascunho, estadoDaVenda, faltasDoGeradoParaLancar, faltasParaConsolidar, faltasParaReservar, juntarPessoas,
@@ -159,6 +159,10 @@ function periodoDaViagem(itens: ItemVenda[]): { inicio: string; fim: string | nu
 
 export default function SubirVenda({ origem, aberto, onFechar, onSalvo, negocio, cliente, viagemId, vendaId: vendaIdProp = null, etapa }: SubirVendaProps) {
   const { currentUser } = useQsAuth();
+  /** 22/12: o gatilho zz_pax_preco_da_tabela (0444) libera ops_tem_acesso() OR qs_is_manager().
+   *  A tela olhava a ROTA (origem === "ops"), então quem é do Operacional perdia o campo ao abrir
+   *  a mesma venda pelo Kanban do closer. Agora olha a PESSOA, igual ao banco. */
+  const podeAjustarPreco = podeRevisarVenda(currentUser);
   const [passo, setPasso] = useState(0);
   // 04/12: null = ainda decidindo (decide quando termina de carregar).
   const [modo, setModo] = useState<ModoTela | null>(null);
@@ -748,6 +752,8 @@ export default function SubirVenda({ origem, aberto, onFechar, onSalvo, negocio,
         if (vs.some((v) => !v.comprador && v.nome.trim().length < 3)) return "Escreva o nome de quem viaja junto.";
         if (vs.some((v) => !lerValor(v.valor_contratado))) return "Coloque o valor que cada pessoa paga na expedição.";
         if (vs.some((v) => v.valor_pago.trim() && lerValor(v.valor_pago) == null)) return "Valor pago que não entendi. Use só números, ex.: 2.500,00";
+        const semMotivo = faltaMotivoDoAjuste(vs, exp, pessoa.nome);   // 22/12: desconto precisa de justificativa
+        if (semMotivo) return `${exp.nome}: ${semMotivo}`;
         const semQuarto = faltaQuarto(vs, pessoa.nome);   // 04/12 (0496): alimenta o rooming
         if (semQuarto) return `${exp.nome}: ${semQuarto}`;
         if (vs.some((v) => v.divide === "t" && !v.divide_nome.trim())) return "Escreva o nome de quem divide o quarto.";
@@ -1395,7 +1401,7 @@ A regra é subir a venda com a maior parte já emitida. Consolidar mesmo assim? 
                 {itens.map((i) => (i.tipo === "expedicao" ? (
                   <div key={i.k} className="rel-card p-4">
                     <BlocoExpedicao item={i} viajantes={viajantes[i.k] ?? []} expedicoes={expedicoes} carregandoExp={expedicoes === null}
-                      nomeComprador={pessoa.nome} podeAbrirVaga={origem === "ops"} podeAjustarPreco={origem === "ops"}
+                      nomeComprador={pessoa.nome} podeAbrirVaga={origem === "ops"} podeAjustarPreco={podeAjustarPreco}
                       vendaId={vendaId} compradorClienteId={pessoa.id || null} internacional={internacional}
                       onAtivos={(id, l) => setAtivosPorExp((m) => ({ ...m, [id]: l }))}
                       onItem={(p) => mudarItem(i.k, p)} onViajantes={(v) => mudarViajantesExp(i.k, v)} />
@@ -1553,7 +1559,7 @@ A regra é subir a venda com a maior parte já emitida. Consolidar mesmo assim? 
                   </div>
                   {i.tipo === "expedicao" ? (
                     <BlocoExpedicao item={i} viajantes={viajantes[i.k] ?? []} expedicoes={expedicoes} carregandoExp={expedicoes === null}
-                      nomeComprador={pessoa.nome} podeAbrirVaga={origem === "ops"} podeAjustarPreco={origem === "ops"}
+                      nomeComprador={pessoa.nome} podeAbrirVaga={origem === "ops"} podeAjustarPreco={podeAjustarPreco}
                       vendaId={vendaId} compradorClienteId={pessoa.id || null} internacional={internacional}
                       onAtivos={(id, l) => setAtivosPorExp((m) => ({ ...m, [id]: l }))}
                       onItem={(p) => mudarItem(i.k, p)} onViajantes={(v) => mudarViajantesExp(i.k, v)} />

@@ -86,6 +86,8 @@ export interface Viajante {
   aereo_incluso: boolean;
   /** 01/12 (0444): qual preço da tabela vale pra esta pessoa. Ausente (rascunho antigo) = pelo aéreo. */
   condicao?: CondicaoPreco;
+  /** 22/12: por que o valor saiu da tabela. Obrigatório quando há ajuste; vai pro passageiros.condicao_obs. */
+  condicao_obs?: string;
   quarto_desejado: string;
   /** "" = não divide · "v:<chave>" = outro viajante desta venda · "p:<id>" = quem já comprou · "t" = só o nome */
   divide: string;
@@ -169,6 +171,19 @@ export function valorAjustado(v: Pick<Viajante, "valor_contratado" | "aereo_incl
   const val = lerValor(v.valor_contratado);
   if (tab == null || val == null) return null;
   return Math.abs(tab - val) > 0.009;
+}
+
+/** 22/12: ajustou o valor fora da tabela → tem de escrever o motivo (vai pro condicao_obs).
+ *  Quem ajusta é só o Operacional/gestor (mesma regra do gatilho zz_pax_preco_da_tabela, 0444). */
+export function faltaMotivoDoAjuste(
+  vs: Pick<Viajante, "nome" | "comprador" | "valor_contratado" | "aereo_incluso" | "condicao" | "condicao_obs">[],
+  exp: PrecosExpedicao | null | undefined,
+  nomeComprador: string,
+): string | null {
+  const v = vs.find((x) => valorAjustado(x, exp) === true && !String(x.condicao_obs ?? "").trim());
+  if (!v) return null;
+  const quem = v.comprador ? nomeComprador || "quem comprou" : v.nome.trim() || "quem viaja junto";
+  return `Escreva por que o valor de ${quem} saiu da tabela (ex.: desconto de indicação, cortesia acordada).`;
 }
 
 /** Valor sugerido pra quem ainda não tem valor (ou está no preço da tabela antiga). */
@@ -308,7 +323,7 @@ export function viajantesParaJson(vs: Viajante[], nomeComprador: string): PaxJso
     passaporte: vazio(v.passaporte ?? ""), passaporte_validade: vazio(v.passaporte_validade ?? ""),
     vinculo: v.comprador ? null : v.vinculo || null,
     valor_contratado: lerValor(v.valor_contratado), valor_pago: lerValor(v.valor_pago),
-    aereo_incluso: v.aereo_incluso, condicao: condicaoDe(v), quarto_desejado: vazio(v.quarto_desejado),
+    aereo_incluso: v.aereo_incluso, condicao: condicaoDe(v), condicao_obs: vazio(v.condicao_obs ?? ""), quarto_desejado: vazio(v.quarto_desejado),
     divide: v.divide || null, divide_nome: v.divide === "t" ? vazio(v.divide_nome) : null,
     responsavel_chave: v.comprador ? null : v.responsavel || null,
     grupo_id: v.grupo_id || null,

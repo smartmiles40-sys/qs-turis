@@ -113,7 +113,7 @@ export const CLOSER: SetorFluxo = {
         {
           id: "clo-reserva", titulo: "Reserva: expedição × pacote", quem: "Sistema", tela: "automático (Ops › Vendas novas)",
           oque: "Expedição: cada pessoa vira passageiro em Pré-reserva e ocupa a vaga. Pacote não tem vaga: lançar o Pix só salva a venda.",
-          regras: ["Tipo de quarto obrigatório.", "A reserva não expira; só sai cancelando.", "Pacote só conta no Dashboard ao consolidar."],
+          regras: ["Tipo de quarto obrigatório.", "A reserva não expira; só sai cancelando.", "Pacote só conta no Dashboard ao consolidar.", "O valor por pessoa vem da tabela do Operacional (padrão · fechamento em call · sem aéreo · sem aéreo + call) e o closer só escolhe QUAL vale. Desconto ou qualquer valor fora da tabela: só Operacional ou gestão, de qualquer tela — inclusive abrindo a venda pelo Kanban do closer (22/12). Quem ajusta tem de escrever POR QUÊ; o motivo aparece na ficha da pessoa como \"Condição especial\"."],
           proximos: [{ id: "ops-venda-vira-passageiro" }, { id: "clo-contrato" }],
           status: "no-ar", arquivos: ["supabase/migrations/0496_venda_qs_vira_passageiro.sql"],
         },
