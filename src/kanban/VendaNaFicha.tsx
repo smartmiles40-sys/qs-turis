@@ -12,7 +12,7 @@ import { lazy, Suspense, useState } from "react";
 import { Btn } from "@/components/ui";
 import { CLOSER_CSS } from "@/closer/estilo";
 import { comecarVenda } from "./vendaApi";
-import { ehCardDeFamiliar, selosDaVenda, type VendaDoCartaoKb } from "./vendaPipeline";
+import { botaoDaVenda, ehCardDeFamiliar, selosDaVenda, type VendaDoCartaoKb } from "./vendaPipeline";
 import type { KbCartao, UsuarioQs } from "./tipos";
 
 const NegocioPainel = lazy(() => import("@/closer/NegocioPainel"));
@@ -27,7 +27,8 @@ export function BarraDaVenda({ cartao, venda, deal, usuario, usuarios, onAbrir, 
   deal: string | null;
   usuario: { id: string; role: string };
   usuarios: UsuarioQs[];
-  onAbrir: (negocioId: string) => void;
+  /** detalhes = venda já fechada/encerrada: abre o painel para consultar, sem abrir o Registrar venda. */
+  onAbrir: (negocioId: string, detalhes?: boolean) => void;
   onComecou: (texto: string) => void;
 }) {
   const [ocupado, setOcupado] = useState(false);
@@ -49,7 +50,11 @@ export function BarraDaVenda({ cartao, venda, deal, usuario, usuarios, onAbrir, 
             <span className="kb-venda__aviso">Este cliente está com <b>{dono}</b>. Você vê o cartão, mas só {dono} ou a gestão abrem e lançam a venda.</span>
           )}
         </div>
-        {venda.pode_ver && <Btn variant="primary" onClick={() => onAbrir(venda.negocio_id)}>Lançar Venda</Btn>}
+        {venda.pode_ver && (() => {
+          // 21/12 (Everton): venda fechada não é "lançar"; é consultar (pagamentos, links, contrato).
+          const b = botaoDaVenda(venda);
+          return <Btn variant="primary" title={b.dica} onClick={() => onAbrir(venda.negocio_id, b.detalhes)}>{b.texto}</Btn>;
+        })()}
       </div>
     );
   }
@@ -105,7 +110,7 @@ export function BarraDaVenda({ cartao, venda, deal, usuario, usuarios, onAbrir, 
 }
 
 /** O painel do Pipeline por cima do Kanban, com "Voltar ao cartão do Kanban". */
-export function PainelDaVenda({ negocioId, titulo, onVoltar }: { negocioId: string; titulo: string; onVoltar: () => void }) {
+export function PainelDaVenda({ negocioId, titulo, onVoltar, detalhes = false }: { negocioId: string; titulo: string; onVoltar: () => void; detalhes?: boolean }) {
   // Lead, proposta e solicitação abrem em outra aba: o Kanban fica aqui.
   const abrir = (hash: string) => window.open(`/${hash}`, "_blank", "noopener");
   return (
@@ -117,7 +122,7 @@ export function PainelDaVenda({ negocioId, titulo, onVoltar }: { negocioId: stri
       </div>
       <div className="kb-painel__corpo">
         <Suspense fallback={<p style={{ color: "var(--muted)", fontSize: 13 }}>Carregando a venda…</p>}>
-          <NegocioPainel id={negocioId} onVoltar={onVoltar} abrirRegistrar links={{
+          <NegocioPainel id={negocioId} onVoltar={onVoltar} abrirRegistrar={!detalhes} links={{
             onAbrirLead: (id) => abrir(`#closer/lead/${encodeURIComponent(id)}`),
             onNovaProposta: (id) => abrir(`#closer/proposta-nova/${encodeURIComponent(id)}`),
             onAbrirProposta: (id) => abrir(`#closer/propostas/${encodeURIComponent(id)}`),
