@@ -193,10 +193,9 @@ export default function AppShell({
           aria-label="Trocar de setor" onClick={() => setSetorAberto((v) => !v)}>
           <span className="qs-sector__logo" title="Agente Pro Enterprise"><SimboloAP tam={28} /></span>
           <span style={{ display: "flex", flexDirection: "column", alignItems: "flex-start", gap: 2, textAlign: "left", minWidth: 0 }}>
-            <span style={{ fontWeight: 600, fontSize: 14, color: "var(--text)" }}>{fixo ? fixo.nome : comercial && setor === "comercial" ? PORTA_COMERCIAL[comercial.atual].nome : NOME_SETOR[setor]}</span>
-            <span style={{ display: "inline-flex", alignItems: "center", gap: 6, fontSize: 12, color: "var(--subtle)" }}>
-              <span className="qs-dot" style={{ background: fixo ? fixo.cor : COR[setor] }} aria-hidden />{fixo ? fixo.sub : comercial && setor === "comercial" ? PORTA_COMERCIAL[comercial.atual].sub : SUBTITULO[setor]}
-            </span>
+            {/* 22/12: o topo do menu mostra a marca; o setor aparece ao abrir o seletor. */}
+            <span style={{ fontWeight: 700, fontSize: 15, color: "var(--text)", lineHeight: 1.1 }}>Agente Pro</span>
+            <span style={{ fontSize: 9.5, fontWeight: 600, letterSpacing: "0.32em", color: "var(--subtle)", lineHeight: 1 }}>ENTERPRISE</span>
           </span>
           <span style={{ marginLeft: "auto", display: "inline-flex" }}>{Icon.seletor}</span>
         </button>
