@@ -1,42 +1,47 @@
-/* QS · Design tokens do redesign (out/2026)
+/* Agente Pro Enterprise (ex-QS) · Design tokens do redesign (out/2026)
    Fonte da verdade das cores, tipografia, raios e espaçamentos.
    Tema claro é o padrão; o tema escuro entra com a classe .dark no <html>
    (compatível com o darkMode: "class" do Tailwind e com o shadcn/ui). */
 
 
 :root {
-  /* ── Marca "Se Tu For, Eu Vou!" (Guia da Marca 2025, Drive) ──────────────
-     Mesmas cores do Sistema de Expedições. Dark Teal é o tom principal; o
-     lime é o acento (item ativo do menu, botão primário no modo noite). */
-  --brand-teal: #09282B;      /* Dark Teal */
-  --brand-teal-2: #104146;    /* variação */
-  --brand-teal-3: #325A5E;    /* variação */
-  --brand-lime: #CCED60;      /* Lime Green */
-  --brand-lime-2: #DDF29A;
-  --brand-lime-soft: #ECF6CA;
-  --brand-sage: #CBD8CE;      /* Light Green */
-  --brand-sage-2: #B0CFB7;
-  --brand-offwhite: #F8F6F7;  /* Off White */
-  --brand-gradient: linear-gradient(135deg, #0D3A3F 0%, #09282B 55%, #07201F 100%);
+  /* ── Marca Agente Pro Enterprise (22/12/2026) ─────────────────────────────
+     Cores do logo do Agente Pro: índigo (#534CD2) no alto do "A", verde
+     (#2DE374) embaixo, texto quase preto. Os nomes --brand-teal/--brand-lime
+     ficaram (são usados em vários lugares); os valores agora são da Agente Pro:
+     "teal" = o tom escuro principal, "lime" = o acento verde.
+     O Portal do Viajante e o app de expedição seguem com a marca STFV (portal.css). */
+  --brand-teal: #14123A;      /* índigo quase preto */
+  --brand-teal-2: #2A2580;    /* variação */
+  --brand-teal-3: #4A4F7A;    /* variação */
+  --brand-lime: #2DE374;      /* verde Agente Pro */
+  --brand-lime-2: #8AF0B2;
+  --brand-lime-soft: #DDFBE8;
+  --brand-sage: #C3C6E0;      /* texto secundário sobre o menu escuro */
+  --brand-sage-2: #9EA3C8;
+  --brand-offwhite: #F7F7FB;
+  --brand-indigo: #534CD2;    /* índigo do logo */
+  --brand-gradient: linear-gradient(160deg, #2A2575 0%, #15133F 45%, #0A0A1C 100%);
+  --brand-gradient-logo: linear-gradient(135deg, #534CD2 0%, #3F8AAE 50%, #2DE374 100%);
   /* substituem o azul antigo #0147FF nas telas (classes bg-marca, text-marca-tx):
      --marca = fundo/borda com texto branco por cima; --marca-tx = texto em destaque */
-  --marca-rgb: 9 40 43;        /* #09282B */
-  --marca-tx-rgb: 16 65 70;    /* #104146 */
+  --marca-rgb: 83 76 210;      /* #534CD2: branco por cima = 6:1 */
+  --marca-tx-rgb: 62 55 179;   /* #3E37B3 */
 
   /* superfícies */
-  --bg: #F4F7F5;          /* fundo da página (off-white esverdeado) */
+  --bg: #F5F6FA;          /* fundo da página (off-white frio) */
   --surface: #FFFFFF;     /* cards, tabelas */
-  --surface-2: #EDF2EE;   /* hover, item ativo, trilhas de barra, chips */
-  --border: #DCE5DE;      /* toda borda e divisória */
+  --surface-2: #EEEFF6;   /* hover, item ativo, trilhas de barra, chips */
+  --border: #DEE0EC;      /* toda borda e divisória */
 
   /* texto */
-  --text: #09282B;        /* texto principal e títulos (Dark Teal) */
-  --muted: #325A5E;       /* texto secundário */
-  --subtle: #587074;      /* rótulos, metadados (passa 4.5:1 no --bg) */
+  --text: #0E0F1F;        /* texto principal e títulos (quase preto, como o "agentepro") */
+  --muted: #3B3F5C;       /* texto secundário */
+  --subtle: #5E6380;      /* rótulos, metadados (passa 4.5:1 no --bg) */
 
   /* ação primária: UM botão por tela */
-  --primary: #09282B;
-  --on-primary: #F8F6F7;
+  --primary: #534CD2;
+  --on-primary: #FFFFFF;
 
   /* status: só para estado, nunca decoração */
   --danger: #B91C1C;  --danger-bg: #FEF2F2;   /* atrasado, urgente, bloqueia */
@@ -59,9 +64,9 @@
      Só os que faltavam ganham nome novo. */
   --surface-muted: var(--surface-2);
   --text-muted: var(--muted);
-  --border-strong: #C5D3C9;   /* borda de botão secundário e input */
-  --positive: #104146;        /* ação positiva principal, links (Concluir, Pedir) */
-  --on-positive: #F8F6F7;
+  --border-strong: #C8CBDD;   /* borda de botão secundário e input */
+  --positive: #3E37B3;        /* ação positiva principal, links (Concluir, Pedir) */
+  --on-positive: #FFFFFF;
   --roxo-ink: #5B21B6;        /* texto roxo (receita, aguardando) — clareia no escuro */
 
   /* setor em chip (fundo/texto), além do pontinho acima */
@@ -77,7 +82,7 @@
   --fase-viagem: var(--primary);   --fase-viagem-bg: var(--primary);  --fase-viagem-fg: var(--on-primary);
   --fase-embarque: #D97706;        --fase-embarque-bg: #FEF3C7;       --fase-embarque-fg: #92400E;
   --fase-preparacao: #2563EB;      --fase-preparacao-bg: #E8EFFE;     --fase-preparacao-fg: #1D4ED8;
-  --fase-vendendo: #6B8580;        --fase-vendendo-bg: var(--surface-2); --fase-vendendo-fg: #325A5E;
+  --fase-vendendo: #6B7090;        --fase-vendendo-bg: var(--surface-2); --fase-vendendo-fg: #3B3F5C;
   --fase-concluida: #067647;       --fase-concluida-bg: #DCFAE6;      --fase-concluida-fg: #067647;
 
   --radius-card: 16px;  /* cards da ficha (spec) */
@@ -122,26 +127,26 @@
 }
 
 .dark {
-  /* noite com a marca: fundo quase preto esverdeado (igual ao Expedições),
-     texto off-white, e o primário vira o lime com texto teal. */
-  --bg: #0A0F0D;
-  --surface: #0F1614;
-  --surface-2: #17211E;
-  --border: #22302C;
-  --text: #F8F6F7;
-  --muted: #B4C2BB;
-  --subtle: #8A9C94;
-  --primary: #CCED60;
-  --on-primary: #09282B;
-  --marca-rgb: 16 65 70;       /* #104146: branco por cima = 11:1 */
-  --marca-tx-rgb: 204 237 96;  /* lime: texto em destaque no escuro */
+  /* noite com a marca Agente Pro: fundo quase preto azulado, texto off-white,
+     o primário vira o verde do logo com texto escuro. */
+  --bg: #0A0B14;
+  --surface: #11131F;
+  --surface-2: #1A1D2C;
+  --border: #262A3D;
+  --text: #F7F7FB;
+  --muted: #B6BACF;
+  --subtle: #8B90A8;
+  --primary: #2DE374;
+  --on-primary: #0A0B14;
+  --marca-rgb: 83 76 210;      /* #534CD2: branco por cima = 6:1 */
+  --marca-tx-rgb: 45 227 116;  /* verde: texto em destaque no escuro */
   --danger: #F87171; --danger-bg: rgba(248, 113, 113, .12);
   --warn:   #FBBF24; --warn-bg:   rgba(251, 191, 36, .12);
   --ok:     #4ADE80; --ok-bg:     rgba(74, 222, 128, .12);
   --info:   #60A5FA; --info-bg:   rgba(96, 165, 250, .12);
-  --border-strong: #33443F;
-  --positive: #CCED60;
-  --on-positive: #09282B;
+  --border-strong: #353A52;
+  --positive: #2DE374;
+  --on-positive: #0A0B14;
   --roxo-ink: #C4B5FD;
   --sector-comercial-bg: rgba(96, 165, 250, .14);      --sector-comercial-fg: #93C5FD;
   --sector-financeiro-bg: rgba(167, 139, 250, .14);    --sector-financeiro-fg: #C4B5FD;
@@ -150,7 +155,7 @@
   --sector-relacionamento-bg: rgba(45, 212, 191, .14); --sector-relacionamento-fg: #5EEAD4;
   --fase-embarque: #F59E0B;        --fase-embarque-bg: rgba(245, 158, 11, .14);  --fase-embarque-fg: #FCD34D;
   --fase-preparacao: #60A5FA;      --fase-preparacao-bg: rgba(96, 165, 250, .14); --fase-preparacao-fg: #93C5FD;
-  --fase-vendendo: #8A9C94;        --fase-vendendo-fg: #CDD8D2;
+  --fase-vendendo: #8B90A8;        --fase-vendendo-fg: #CDD0E0;
   --fase-concluida: #4ADE80;       --fase-concluida-bg: rgba(74, 222, 128, .12);  --fase-concluida-fg: #86EFAC;
 }
 
@@ -166,3 +171,9 @@ html { font-family: var(--font-sans); font-size: var(--text-base); background: v
    já centraliza o conteúdo na vertical sozinho; só a altura muda. */
 button.qs-tam    { min-height: var(--h-btn);    padding-top: 0; padding-bottom: 0; }
 button.qs-tam-sm { min-height: var(--h-btn-sm); padding-top: 0; padding-bottom: 0; }
+
+/* Logo Agente Pro Enterprise: versão preta no claro, branca no escuro (Marca.tsx). */
+.ap-logo--claro { display: block; }
+.ap-logo--escuro { display: none; }
+html.dark .ap-logo--claro { display: none; }
+html.dark .ap-logo--escuro { display: block; }

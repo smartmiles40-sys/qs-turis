@@ -171,8 +171,8 @@ a.qs-kpi:hover, button.qs-kpi:hover { background: var(--surface-2); }
 .qs-main { background-color: var(--bg); }
 
 /* ── Menu lateral com a cara da marca (26/11) ─────────────────────────────
-   Igual ao Sistema de Expedições: gradiente Dark Teal nos DOIS modos, texto
-   off-white e o item ativo em lime com texto teal. Os tokens são redefinidos
+   22/12: marca Agente Pro Enterprise — gradiente índigo→quase preto nos DOIS
+   modos, texto off-white e o item ativo no verde do logo com texto escuro. Os tokens são redefinidos
    só dentro da sidebar (os estilos inline do AppShell usam var(--text) etc.);
    os menus que abrem dela (.qs-pop) voltam pros tokens normais do tema. */
 .qs-side {
@@ -193,14 +193,15 @@ a.qs-kpi:hover, button.qs-kpi:hover { background: var(--surface-2); }
 .qs-side .qs-nav[aria-current="page"] { background: var(--brand-lime); color: var(--brand-teal); box-shadow: 0 1px 2px rgba(0,0,0,.12); }
 .qs-side .qs-nav[aria-current="page"] .qs-nav__n { color: var(--brand-teal); }
 .qs-side .qs-btn[aria-current="page"] { background: var(--brand-lime); color: var(--brand-teal); }
-.qs-sector__logo { background: var(--brand-lime); color: var(--brand-teal); }
+.qs-sector__logo { background: transparent; }
+.qs-sector__logo img { width: 100%; height: 100%; object-fit: contain; display: block; }
 .qs-side .qs-pop {
-  --text: #09282B; --muted: #325A5E; --subtle: #587074;
-  --surface: #FFFFFF; --surface-2: #EDF2EE; --border: #DCE5DE; --border-strong: #C5D3C9; --danger: #B91C1C;
+  --text: #0E0F1F; --muted: #3B3F5C; --subtle: #5E6380;
+  --surface: #FFFFFF; --surface-2: #EEEFF6; --border: #DEE0EC; --border-strong: #C8CBDD; --danger: #B91C1C;
 }
 html.dark .qs-side .qs-pop {
-  --text: #F8F6F7; --muted: #B4C2BB; --subtle: #8A9C94;
-  --surface: #0F1614; --surface-2: #17211E; --border: #22302C; --border-strong: #33443F; --danger: #F87171;
+  --text: #F7F7FB; --muted: #B6BACF; --subtle: #8B90A8;
+  --surface: #11131F; --surface-2: #1A1D2C; --border: #262A3D; --border-strong: #353A52; --danger: #F87171;
 }
 
 /* Celular (04/11): o rodapé da gaveta (nome, sair) ficava embaixo da

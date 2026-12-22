@@ -51,6 +51,7 @@ import { ehHashDoEmail } from "@/email/entrada";
 const CaixaEmailPage = lazy(() => import("@/email/CaixaEmailPage"));
 import type { Setor } from "@/components/sdr/types";
 import { rotaDoPortal } from "@/portal/rota";
+import { SimboloAP } from "@/components/ui/Marca";
 
 // Bolinha do QS (22/10/2026): o app do computador abre "<QS>/?bolinha=1" e
 // desenha só a bolinha flutuante — nada das áreas. Ver src/bolinha.
@@ -134,12 +135,12 @@ class ErrorBoundary extends Component<{ children: ReactNode }, { error: Error | 
   }
   render() {
     if (this.state.error && recarregandoPorArquivo()) {
-      return <div style={{ padding: 40, fontFamily: "sans-serif", color: "var(--muted)" }}>Atualizando o QS…</div>;
+      return <div style={{ padding: 40, fontFamily: "sans-serif", color: "var(--muted)" }}>Atualizando o Agente Pro…</div>;
     }
     if (this.state.error) {
       return (
         <div style={{ padding: 40, fontFamily: "sans-serif" }}>
-          <h2 style={{ color: "#DC2626" }}>Erro no QS</h2>
+          <h2 style={{ color: "#DC2626" }}>Erro no Agente Pro</h2>
           <pre style={{ background: "var(--err-bg)", padding: 16, borderRadius: 8, fontSize: 13, whiteSpace: "pre-wrap" }}>
             {this.state.error.message}{"\n\n"}{this.state.error.stack}
           </pre>
@@ -206,9 +207,7 @@ function AppContent() {
     return (
       <div className="min-h-screen flex items-center justify-center px-6" style={{ background: "var(--bg)" }}>
         <div className="flex flex-col items-center gap-3 text-center max-w-sm">
-          <div className="flex items-center justify-center w-10 h-10 rounded-xl text-white font-bold text-sm" style={{ background: "#B42318" }}>
-            QS
-          </div>
+          <SimboloAP tam={44} />
           <p className="text-base font-semibold" style={{ color: "var(--ink)" }}>
             Não consegui falar com o servidor
           </p>
@@ -232,12 +231,7 @@ function AppContent() {
     return (
       <div className="min-h-screen flex items-center justify-center" style={{ background: "var(--bg)" }}>
         <div className="flex flex-col items-center gap-3">
-          <div
-            className="flex items-center justify-center w-10 h-10 rounded-xl text-white font-bold text-sm animate-pulse"
-            style={{ background: "rgb(var(--marca-rgb))" }}
-          >
-            QS
-          </div>
+          <SimboloAP tam={44} className="animate-pulse" />
           <p className="text-sm text-gray-400">Carregando...</p>
         </div>
       </div>
