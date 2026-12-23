@@ -16,6 +16,7 @@ import { svgDoQr } from "@/mkt/automacoes/qr";
 import { Botao, Entrada } from "@/rel/ui";
 import { brl } from "./vendaFinal";
 import { lerValor } from "./vendaRegras";
+import { MSG_SOBRENOME, codigoDaVenda, temNomeESobrenome } from "./codigoVenda";
 
 const URL_PIX = "https://nymdzxjcucdjsxrmazzx.supabase.co/functions/v1/pix-qs";
 
@@ -106,8 +107,9 @@ export default function GerarPixVenda({ valor, contexto, descricao, onRecebido }
     setErro(null);
     if (!(valorOk > 0)) { setErro("Coloque o valor primeiro."); return; }
     if (!contexto.ref) { setErro("Escolha o cliente da venda primeiro (ou abra a venda pelo Card/ficha) para gerar o Pix."); return; }
+    if (!temNomeESobrenome(contexto.cliente)) { setErro(MSG_SOBRENOME); return; }
     setGerando(true);
-    const r = await chamar({ acao: "gerar", valor: valorOk, ref: contexto.ref, setor: contexto.setor, cliente: contexto.cliente, pessoas: contexto.pessoas, descricao });
+    const r = await chamar({ acao: "gerar", valor: valorOk, ref: contexto.ref, setor: contexto.setor, cliente: contexto.cliente, pessoas: contexto.pessoas, descricao, codigo: codigoDaVenda(contexto.ref) });
     setGerando(false);
     if (r.erro || !r.pix || Array.isArray(r.pix)) { setErro(r.erro ?? "Não deu para gerar o Pix."); return; }
     setPix(r.pix); setAberto(true); setCopiado(false);
@@ -242,8 +244,9 @@ export function PagamentosDoCard({ contexto, total, pix }: { contexto: ContextoP
     const v = lerValor(valor) ?? 0;
     if (!(v > 0)) { setErro("Digite o valor do Pix."); return; }
     if (!contexto.ref) { setErro("Card sem identificação."); return; }
+    if (!temNomeESobrenome(contexto.cliente)) { setErro(MSG_SOBRENOME); return; }
     setGerando(true);
-    const r = await chamar({ acao: "gerar", valor: v, ref: contexto.ref, setor: contexto.setor, cliente: contexto.cliente, pessoas: contexto.pessoas, descricao: "Pagamento" });
+    const r = await chamar({ acao: "gerar", valor: v, ref: contexto.ref, setor: contexto.setor, cliente: contexto.cliente, pessoas: contexto.pessoas, descricao: "Pagamento", codigo: codigoDaVenda(contexto.ref) });
     setGerando(false);
     if (r.erro || !r.pix || Array.isArray(r.pix)) { setErro(r.erro ?? "Não deu para gerar o Pix."); return; }
     const novo = r.pix;

@@ -51,3 +51,13 @@ export async function dadosDaVendaGravada(vendaId: string, clienteId: string | n
   const it = (its.data ?? [])[0] as { nome: string; dados: { expedicao_id?: string } | null } | undefined;
   return { pessoas, expedicao: it?.dados?.expedicao_id ? { id: it.dados.expedicao_id, nome: it.nome } : null };
 }
+
+// ── 23/12 (Everton): situação do CLIENTE na venda (aba Financeiro da viagem) — só pagamentos dele ────────
+export type SituacaoParcela = "pago" | "aberto" | "atrasado";
+export interface SituacaoVenda {
+  ok?: boolean; erro?: string; cancelada?: boolean; acompanhado?: boolean;
+  status?: "quitado" | "entrada_paga" | "em_aberto" | "em_atraso" | "sem_pagamento";
+  total?: number; pago?: number; aberto?: number; atrasado?: number;
+  linhas?: { pessoa: string | null; forma: string; total: number; parcelas: { n: number; vencimento: string; valor: number; situacao: SituacaoParcela }[] }[];
+}
+export const situacaoDaVenda = (vendaId: string) => chamar({ acao: "situacao", venda_id: vendaId }) as unknown as Promise<SituacaoVenda>;

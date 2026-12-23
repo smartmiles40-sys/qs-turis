@@ -5,6 +5,9 @@
 // ou o botão "Lançar no Contas a receber" da Conferência de vendas.
 //   {acao:"lancar", venda_id, pessoas:[{nome,cpf}], expedicao:{id,nome}|null}
 //   {acao:"cancelar", venda_id}
+//   {acao:"situacao", venda_id}  v2 (23/12, Everton): SÓ a situação do cliente na venda (o que pagou, o que falta,
+//        parcelas do recorrente) para o time ver na viagem sem pedir ao financeiro. Nada de conta, banco ou saldo.
+//        Pix/boleto: pela baixa do título · Pagar.me pago = quitado · Asaas recorrente: meses pagos da assinatura.
 // A venda e os pagamentos são lidos DO QS com o token de quem chamou (o valor que vale é o gravado, não o da tela).
 //
 // Regras:
@@ -77,6 +80,10 @@ Deno.serve(async (req) => {
     // Só segue se quem chamou ENXERGA a venda no QS (RLS do QS decide).
     const [venda] = await qs(token, `qs_vendas?id=eq.${vendaId}&select=*`);
     if (!venda) return json({ erro: "Venda não encontrada para este usuário." }, 403);
+    if (corpo.acao === "situacao") {
+      const pags = await qs(token, `qs_venda_pagamentos?venda_id=eq.${vendaId}&select=*&order=ordem`);
+      return json(await situacao(sb, venda, pags));
+    }
     if (corpo.acao === "cancelar" || venda.estado === "cancelada") return json(await cancelar(sb, vendaId));
     if (corpo.acao !== "lancar") return json({ erro: "Ação desconhecida." }, 400);
     if (venda.estado === "negociacao") return json({ ok: true, pulado: "Venda ainda em negociação: entra no Contas a receber quando reservar." });
@@ -199,4 +206,55 @@ async function lancar(sb: any, venda: any, pags: any[], corpo: any) {
     throw e;
   }
   return { ok: true, titulos: criados.length, refeito: lancs.length > 0, sem_centro: !centro };
+}
+
+// ── v2: situação do cliente (só pagamentos do cliente; nada de conta/banco) ──────────────────────────────
+const ROTULO: Record<string, string> = {
+  pix_entrada: "Pix (entrada)", pix: "Pix", credito: "Cartão (Pagar.me)", cartao: "Cartão", link: "Cartão (link)",
+  credito_recorrente: "Cartão recorrente (Asaas)", transferencia: "Transferência", boleto: "Boleto", dinheiro: "Dinheiro", outro: "Outro",
+};
+async function situacao(sb: any, venda: any, pags: any[]) {
+  const hoje = diaBr(new Date().toISOString());
+  if (venda.estado === "cancelada") return { ok: true, cancelada: true, linhas: [] };
+  const { data: lancs, error } = await sb.from("stfv_lancamentos").select("id").eq("qs_venda_id", venda.id).neq("qs_situacao", "cancelado");
+  if (error) throw new Error(error.message);
+  const ids = (lancs ?? []).map((l: any) => l.id);
+  const { data: pars } = ids.length ? await sb.from("stfv_v_parcelas").select("id, vencimento, valor, saldo, forma_pagamento, desconsiderado").in("lancamento_id", ids) : { data: [] };
+  const livres = (pars ?? []).filter((p: any) => !p.desconsiderado).map((p: any) => ({ ...p, valor: Number(p.valor), saldo: Number(p.saldo), usado: false }));
+  const refs = [...new Set([venda.id, venda.negocio_id, venda.cliente_id, venda.viagem_id].filter(Boolean).map(String))];
+  const { data: lks } = await sb.from("stfv_links_qs").select("gateway, valor, parcelas, status, pago_valor").in("qs_ref", refs).neq("status", "cancelado");
+  const links = (lks ?? []).map((l: any) => ({ ...l, valor: Number(l.valor), pago_valor: Number(l.pago_valor ?? 0), usado: false }));
+  const competencia = venda.data_venda_realizada ?? diaBr(venda.reservada_em ?? venda.criado_em);
+  const sit = (venc: string, pago: boolean) => (pago ? "pago" : venc < hoje ? "atrasado" : "aberto");
+  const linhas = [];
+  for (const l of (pags ?? []).filter((p: any) => Number(p.valor) > 0)) {
+    const f = FORMA[l.forma] ?? { nome: "Outros", mensal: true };
+    const n = f.mensal ? Math.max(1, Number(l.parcelas) || 1) : 1;
+    const total = r2(Number(l.valor)), cada = Math.floor((total / n) * 100) / 100;
+    const d0 = l.data ?? competencia;
+    // cartão avulso (Pagar.me): link pago desse valor = cliente quitou
+    let cartaoPago = false, mesesPagos = 0;
+    if (["credito", "cartao", "link"].includes(l.forma)) {
+      const k = links.find((x: any) => !x.usado && x.gateway === "pagarme" && x.status === "pago" && Math.abs(x.valor - total) < 1);
+      if (k) { k.usado = true; cartaoPago = true; }
+    }
+    if (l.forma === "credito_recorrente") {
+      const k = links.find((x: any) => !x.usado && x.gateway === "asaas" && Number(x.parcelas) === n && Math.abs(x.valor - cada) < 1);
+      if (k) { k.usado = true; mesesPagos = k.valor > 0 ? Math.round(k.pago_valor / k.valor) : 0; }
+    }
+    const parcelas = [];
+    for (let i = 0; i < n; i++) {
+      const venc = somaMeses(d0, i), valor = i === n - 1 ? r2(total - cada * (n - 1)) : cada;
+      const fin = livres.find((p: any) => !p.usado && p.vencimento === venc && Math.abs(p.valor - valor) < 0.02 && p.forma_pagamento === f.nome);
+      if (fin) fin.usado = true;
+      const pago = cartaoPago || i < mesesPagos || (!!fin && fin.saldo <= 0.004);
+      parcelas.push({ n: i + 1, vencimento: venc, valor, situacao: sit(venc, pago) });
+    }
+    linhas.push({ pessoa: pessoaDaLinha(l.obs) || null, forma: ROTULO[l.forma] ?? l.forma, total, parcelas });
+  }
+  const todas = linhas.flatMap((x) => x.parcelas);
+  const soma = (q: (p: any) => boolean) => r2(todas.filter(q).reduce((s, p) => s + p.valor, 0));
+  const pago = soma((p) => p.situacao === "pago"), atrasado = soma((p) => p.situacao === "atrasado"), aberto = soma((p) => p.situacao !== "pago");
+  const status = !todas.length ? "sem_pagamento" : aberto <= 0.004 ? "quitado" : atrasado > 0 ? "em_atraso" : pago > 0 ? "entrada_paga" : "em_aberto";
+  return { ok: true, acompanhado: ids.length > 0 || links.length > 0, status, total: r2(pago + aberto), pago, aberto, atrasado, linhas };
 }

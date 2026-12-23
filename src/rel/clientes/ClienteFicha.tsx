@@ -184,7 +184,7 @@ export default function ClienteFicha({ id, onAbrir, onVoltar, onAbrirConversa, o
   /** Sem ela (Operações sem acesso ao Rel), as viagens aparecem mas não abrem. */
   onAbrirViagem?: (viagemId: string) => void;
   /** Quem está vendo: Operações não vê WhatsApp/contatos/chamados do Relacionamento (0173). */
-  setor?: "relacionamento" | "operacional";
+  setor?: "relacionamento" | "operacional" | "financeiro";
   /** Cadastro único (0172): abre a expedição/passageiro no módulo de Expedições. */
   onAbrirExpedicao?: AbrirExpedicao;
 }) {
