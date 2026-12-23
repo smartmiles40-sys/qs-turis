@@ -313,11 +313,13 @@ export function PagamentoNoDetalhe({ s, f, financeiro, onMudou }: { s: Solicitac
   const [comprovante, setComprovante] = useState<File[]>([]);
   const [docs, setDocs] = useState<File[]>([]);
   const [baixa, setBaixa] = useState<{ id: string; data: string; valor: string } | null>(null);
+  const [provData, setProvData] = useState("");
 
   const carregar = useCallback(async () => {
     try { setD(await carregarPagamento(s.id)); } catch (e) { setErro(e instanceof Error ? e.message : "Não carregou o pagamento."); }
   }, [s.id]);
-  useEffect(() => { void carregar(); setLink(""); setObs(""); setPagoEm(hoje()); setValor(f?.valor ?? ""); setComprovante([]); setDocs([]); setBaixa(null); setErro(null); }, [carregar, s.atualizado_em, f?.valor]);
+  useEffect(() => { void carregar(); setLink(""); setObs(""); setPagoEm(hoje()); setValor(f?.valor ?? ""); setComprovante([]); setDocs([]); setBaixa(null); setErro(null);
+    setProvData(f?.data_limite && f.data_limite >= hoje() ? f.data_limite : hoje()); }, [carregar, s.atualizado_em, f?.valor, f?.data_limite]);
 
   async function rodar(fn: () => Promise<void>) {
     setOcupado(true); setErro(null);
@@ -419,6 +421,19 @@ export function PagamentoNoDetalhe({ s, f, financeiro, onMudou }: { s: Solicitac
               {ocupado ? "Enviando…" : "Enviar o link a quem pediu"}
             </Botao>
           </>)}
+          {(k === "pix" || k === "cartao") && (d?.feito?.provisionado_para ? (
+            <div className="flex flex-wrap items-center gap-2">
+              <Etiqueta tom="aviso">Provisionado para {dataBr(d.feito.provisionado_para)}</Etiqueta>
+              <span className="text-[12.5px]" style={{ color: "var(--ink3)" }}>Um dia antes vai para Realizar pagamento.</span>
+              <Botao variante="fantasma" disabled={ocupado} onClick={() => void rodar(() => acaoPagamento(s.id, "desprovisionar"))}>Tirar de provisionado</Botao>
+            </div>
+          ) : (
+            <div className="flex flex-wrap items-end gap-2 pb-2.5 border-b" style={{ borderColor: "var(--line)" }}>
+              <p className="w-full text-[13px] font-semibold" style={{ color: "var(--ink)" }}>Conferiu e vai pagar depois? Provisione com a data.</p>
+              <Campo rotulo="Vai pagar em"><input type="date" className="rel-input" value={provData} onChange={(e) => setProvData(e.target.value)} /></Campo>
+              <Botao disabled={ocupado || !provData} onClick={() => void rodar(() => acaoPagamento(s.id, "provisionar", { data: provData }))}>{ocupado ? "Salvando…" : "Mover para provisionado"}</Botao>
+            </div>
+          ))}
           {(k === "pix" || k === "cartao") && (<>
             <p className="text-[13px] font-semibold" style={{ color: "var(--ink)" }}>Pagou? Anexe o comprovante e marque como pago.</p>
             <div className="flex flex-wrap items-end gap-3">
@@ -439,7 +454,7 @@ export function PagamentoNoDetalhe({ s, f, financeiro, onMudou }: { s: Solicitac
             <Entrada value={obs} onChange={(e) => setObs(e.target.value)} placeholder="Observação (opcional)" maxLength={500} aria-label="Observação" />
             <Botao variante="primario" disabled={ocupado} onClick={() => void rodar(() => acaoPagamento(s.id, "provisionar", { obs }))}>{ocupado ? "Salvando…" : "Provisionar"}</Botao>
           </>)}
-          <p className="text-[11.5px]" style={{ color: "var(--ink3)" }}>Isso conclui o pedido e avisa quem pediu. Faltou informação? Use <b>Pedir ajuste</b>.</p>
+          <p className="text-[11.5px]" style={{ color: "var(--ink3)" }}>{k === "pix" || k === "cartao" ? "Provisionar não fecha o pedido; marcar como pago" : "Isso"} conclui o pedido e avisa quem pediu. Faltou informação? Use <b>Pedir ajuste</b>.</p>
         </div>
       )}
       {erro && <Aviso tom="erro">{erro}</Aviso>}
