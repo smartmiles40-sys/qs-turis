@@ -9,7 +9,7 @@
 // -----------------------------------------------------------------------------
 import { lerTudo, supabase } from "../lib/banco";
 import type { ExpedicaoVooRow, PassageiroRow } from "../lib/database";
-import { ehNacional, iataDe, ladoDoTrecho, ufDoAeroporto, ufDoCep, ufDoTexto, type EntradaPassagem, type VooPassagem } from "../lib/cockpit/passagem";
+import { ehNacional, iataDe, ladoDoTrecho, passagemDaPessoa, ufDoAeroporto, ufDoCep, ufDoTexto, type EntradaPassagem, type ViagemCandidata, type VooPassagem } from "../lib/cockpit/passagem";
 
 const CAMPO_PASSAGEM = "UF_CRM_1770124038221"; // "Passagem Aérea" no card de venda
 
@@ -21,7 +21,7 @@ export interface DadosAereo {
   voosRel: Map<string, VooPassagem[]>;
 }
 
-type ViagemRel = { id: string; cliente_id: string | null; bitrix_deal_id: string | null; bitrix_dados: Record<string, unknown> | null; data_embarque: string | null; data_retorno: string | null; status: string | null };
+type ViagemRel = { id: string; cliente_id: string | null; bitrix_deal_id: string | null; bitrix_dados: Record<string, unknown> | null; data_embarque: string | null; data_retorno: string | null; status: string | null; expedicoes_id: string | null };
 
 const lotes = <T,>(xs: T[], n: number) => Array.from({ length: Math.ceil(xs.length / n) }, (_, i) => xs.slice(i * n, i * n + n));
 const soDigitos = (s: string | null | undefined) => String(s ?? "").replace(/\D/g, "");
@@ -39,7 +39,7 @@ export async function carregarAereo(exp: { id: string; data_embarque: string | n
   try {
     const clientes = [...new Set(pax.map((p) => p.cliente_id).filter((x): x is string => !!x))];
     const deals = [...new Set(pax.map((p) => p.bitrix_deal_id).filter((x): x is string => !!x))];
-    const COLS = "id, cliente_id, bitrix_deal_id, bitrix_dados, data_embarque, data_retorno, status";
+    const COLS = "id, cliente_id, bitrix_deal_id, bitrix_dados, data_embarque, data_retorno, status, expedicoes_id";
     const viagens = new Map<string, ViagemRel>();
     /** viagem → clientes que viajam nela (comprador + passageiros) */
     const quem = new Map<string, Set<string>>();
@@ -76,10 +76,28 @@ export async function carregarAereo(exp: { id: string; data_embarque: string | n
       const cs = quem.get(v.id) ?? new Set<string>();
       paxDa.set(v.id, pax.filter((p) => (p.cliente_id && cs.has(p.cliente_id)) || (p.bitrix_deal_id && p.bitrix_deal_id === v.bitrix_deal_id)).map((p) => p.id));
     }
-    for (const v of valem) {
+    // 23/12: uma pessoa pode ter VÁRIAS viagens na janela (card repetido, negócio solto).
+    // Antes ganhava a primeira que o banco devolvesse; agora quem escolhe é
+    // passagemDaPessoa (pura, em lib/cockpit/passagem.ts), com ordem explícita.
+    const textoDe = (v: ViagemRel) => {
       const k = Object.keys(v.bitrix_dados ?? {}).find((x) => x.includes(CAMPO_PASSAGEM));
-      const t = k ? String((v.bitrix_dados as Record<string, unknown>)[k] ?? "").trim() : "";
-      if (t) for (const pid of paxDa.get(v.id) ?? []) if (!passagemBitrix.has(pid)) passagemBitrix.set(pid, t);
+      return k ? String((v.bitrix_dados as Record<string, unknown>)[k] ?? "").trim() : "";
+    };
+    const candidatas = new Map<string, ViagemCandidata[]>();
+    for (const v of valem) {
+      const c: ViagemCandidata = {
+        id: v.id, bitrix_deal_id: v.bitrix_deal_id, data_embarque: v.data_embarque,
+        expedicoes_id: v.expedicoes_id, passagem: textoDe(v),
+      };
+      for (const pid of paxDa.get(v.id) ?? []) {
+        const a = candidatas.get(pid);
+        if (a) a.push(c); else candidatas.set(pid, [c]);
+      }
+    }
+    for (const p of pax) {
+      const t = passagemDaPessoa(candidatas.get(p.id) ?? [],
+        { expedicaoId: exp.id, dataEmbarque: exp.data_embarque, dealDoPax: p.bitrix_deal_id });
+      if (t) passagemBitrix.set(p.id, t);
     }
     for (const l of lotes(valem.map((v) => v.id), 100)) {
       const { data, error } = await supabase.from("rel_viagem_trechos")
