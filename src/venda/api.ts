@@ -23,7 +23,7 @@ import {
   type PagamentoVenda, type PaxLinha, type PessoaVenda, type Viajante,
 } from "./vendaRegras";
 import { familiaParaPayload, lerCancelamento, lerVendaDoContrato, linhasParaPayload, type ContratoDoCartao, type PaxAtivo, type ResultadoCancelamento, type VendaDoContrato } from "./vendaFinal";
-import { condicaoDe, extrasParaPayload, vinculoDeValido } from "./vendaRegras";
+import { extrasParaPayload, viajantesParaPayload } from "./vendaRegras";
 import { comTrechos, dadosParaBanco, lerTrechos } from "./iata";
 import { semAcento } from "@/lib/semAcento";
 
@@ -369,31 +369,8 @@ export function montarPayload(p: PayloadVenda, nomeDoItem: (i: ItemVenda) => str
   }));
   // 0351: viajantes de QUALQUER item que tenha a lista (expedição sempre; os outros
   // só quando o closer pôs "Quem viaja") — a venda_subir grava a família (qs_venda_pessoas).
-  const viajantes = p.itens.flatMap((i, n) => (i.tipo !== "expedicao" && !(p.viajantes[i.k]?.length)) ? [] : (p.viajantes[i.k] ?? []).map((v) => ({
-    chave: v.chave, item: n + 1, comprador: v.comprador,
-    nome: v.comprador ? p.cliente.nome : v.nome, telefone: v.telefone || null, cpf: v.cpf || null,
-    // email/cpf: a venda_subir já completa a ficha (só o vazio). nascimento/vinculo: a 0214
-    // ainda ignora (SQL proposto em 09/11); vão no json do item enquanto isso.
-    email: v.comprador ? null : v.email.trim() || null, nascimento: v.comprador ? null : v.nascimento || null,
-    // 30/11: passaporte de quem vai junto (o do comprador vai em `cliente`). A venda_subir repassa pra ficha (0437).
-    passaporte: v.comprador ? null : (v.passaporte ?? "").trim() || null,
-    passaporte_validade: v.comprador ? null : v.passaporte_validade || null,
-    vinculo: v.comprador ? null : v.vinculo || null, cliente_id: v.comprador ? null : v.cliente_id || null,
-    // 02/12 (0445): de quem é o vínculo (chave de outra pessoa desta lista; null = titular) +
-    // o que veio da busca na hora (contato do Bitrix, RG, endereço — a ficha só completa o vazio).
-    vinculo_de_chave: v.comprador ? null : vinculoDeValido(v, p.viajantes[i.k] ?? []) || null,
-    ...(v.comprador ? {} : extrasParaPayload(v.extras)),
-    valor_contratado: lerValor(v.valor_contratado), valor_pago: lerValor(v.valor_pago) ?? 0,
-    aereo_incluso: i.tipo === "expedicao" ? v.aereo_incluso : null, quarto_desejado: v.quarto_desejado || null,
-    // 0444: qual preço da tabela (padrão / em call / sem aéreo) — a venda_subir grava em condicao_pagamento.
-    condicao: i.tipo === "expedicao" ? condicaoDe(v) : null,
-    divide_com_chave: v.divide.startsWith("v:") ? v.divide.slice(2) : null,
-    divide_com_passageiro_id: v.divide.startsWith("p:") ? v.divide.slice(2) : null,
-    divide_com_nome: v.divide === "t" ? v.divide_nome : null,
-    responsavel_chave: v.comprador ? null : v.responsavel || null,
-    // 0426: turma só desta pessoa (vazio = a do item, dados.grupo_id).
-    grupo_id: i.tipo === "expedicao" ? v.grupo_id || null : null,
-  })));
+  // 23/12: a conta mora em vendaRegras.ts (sem o cliente do Supabase), pra poder ser testada.
+  const viajantes = viajantesParaPayload(p.itens, p.viajantes, p.cliente.nome);
   const pg = p.pagamento;
   return {
     origem: p.origem, negocio_id: p.negocio_id ?? null, viagem_id: p.viagem_id ?? null,

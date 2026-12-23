@@ -312,6 +312,45 @@ export function faltaQuarto(vs: Pick<Viajante, "comprador" | "nome" | "quarto_de
   return `Escolha o tipo de quarto${nome ? ` de ${nome}` : ""} (Duplo, Twin, Triplo, Single ou Compartilhado) — é ele que monta o rooming do Operacional.`;
 }
 
+/** Viajantes da tela → o array `viajantes` que a venda_subir recebe (é com ele que o
+ *  banco cria/atualiza a FICHA da pessoa em `passageiros`, item por item).
+ *  Mora aqui, e não em api.ts, porque api.ts puxa o cliente do Supabase e não roda em teste. */
+export function viajantesParaPayload(
+  itens: { k: string; tipo: string }[],
+  porItem: Record<string, Viajante[]>,
+  nomeComprador: string,
+) {
+  return itens.flatMap((i, n) => (i.tipo !== "expedicao" && !(porItem[i.k]?.length)) ? [] : (porItem[i.k] ?? []).map((v) => ({
+    chave: v.chave, item: n + 1, comprador: v.comprador,
+    nome: v.comprador ? nomeComprador : v.nome, telefone: v.telefone || null, cpf: v.cpf || null,
+    // email/cpf: a venda_subir já completa a ficha (só o vazio). nascimento/vinculo: a 0214
+    // ainda ignora (SQL proposto em 09/11); vão no json do item enquanto isso.
+    email: v.comprador ? null : v.email.trim() || null, nascimento: v.comprador ? null : v.nascimento || null,
+    // 30/11: passaporte de quem vai junto (o do comprador vai em `cliente`). A venda_subir repassa pra ficha (0437).
+    passaporte: v.comprador ? null : (v.passaporte ?? "").trim() || null,
+    passaporte_validade: v.comprador ? null : v.passaporte_validade || null,
+    vinculo: v.comprador ? null : v.vinculo || null, cliente_id: v.comprador ? null : v.cliente_id || null,
+    // 02/12 (0445): de quem é o vínculo (chave de outra pessoa desta lista; null = titular) +
+    // o que veio da busca na hora (contato do Bitrix, RG, endereço — a ficha só completa o vazio).
+    vinculo_de_chave: v.comprador ? null : vinculoDeValido(v, porItem[i.k] ?? []) || null,
+    ...(v.comprador ? {} : extrasParaPayload(v.extras)),
+    valor_contratado: lerValor(v.valor_contratado), valor_pago: lerValor(v.valor_pago) ?? 0,
+    aereo_incluso: i.tipo === "expedicao" ? v.aereo_incluso : null, quarto_desejado: v.quarto_desejado || null,
+    // 0444: qual preço da tabela (padrão / em call / sem aéreo) — a venda_subir grava em condicao_pagamento.
+    condicao: i.tipo === "expedicao" ? condicaoDe(v) : null,
+    // 23/12 (0545): POR QUE o valor saiu da tabela. Faltava mandar: o motivo que a tela
+    // exige desde 22/12 ficava só no rascunho e no json do item, e a ficha da pessoa
+    // (passageiros.condicao_obs) acabava com o rótulo fixo "Fechamento em call".
+    condicao_obs: i.tipo === "expedicao" ? (v.condicao_obs ?? "").trim() || null : null,
+    divide_com_chave: v.divide.startsWith("v:") ? v.divide.slice(2) : null,
+    divide_com_passageiro_id: v.divide.startsWith("p:") ? v.divide.slice(2) : null,
+    divide_com_nome: v.divide === "t" ? v.divide_nome : null,
+    responsavel_chave: v.comprador ? null : v.responsavel || null,
+    // 0426: turma só desta pessoa (vazio = a do item, dados.grupo_id).
+    grupo_id: i.tipo === "expedicao" ? v.grupo_id || null : null,
+  })));
+}
+
 /** Viajantes da tela → json do item (guarda tudo: reabrir o rascunho não perde nada). */
 export function viajantesParaJson(vs: Viajante[], nomeComprador: string): PaxJson[] {
   const vazio = (s: string) => (s.trim() ? s.trim() : null);
