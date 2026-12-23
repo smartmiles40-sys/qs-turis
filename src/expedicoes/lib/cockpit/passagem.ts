@@ -118,6 +118,56 @@ const desc = (v: VooPassagem) => [v.numero, v.localizador ? `(${v.localizador})`
 /** Voo dentro do Brasil (os dois aeroportos daqui) — ex.: FOR → GRU até o encontro. */
 export const ehNacional = (v: Pick<VooPassagem, "origem" | "destino">) => nacional(iataDe(v.origem)) && nacional(iataDe(v.destino));
 
+/** Uma viagem do Rel disputando o "Passagem Aérea" de uma pessoa. */
+export interface ViagemCandidata {
+  id: string;
+  bitrix_deal_id: string | null;
+  data_embarque: string | null;
+  expedicoes_id?: string | null;
+  /** Texto do campo "Passagem Aérea" do card. Vazio/nulo = esse card não diz nada. */
+  passagem: string | null;
+}
+
+/**
+ * 23/12: QUAL card do Bitrix vale quando a pessoa tem VÁRIAS viagens do Rel na janela
+ * da expedição — card repetido, ou um negócio solto sem título com a data quase igual.
+ *
+ * Antes valia a primeira que o banco devolvesse, sem ordem nenhuma. Bastava um card
+ * errado dizendo "Não inclusa" chegar antes pra apagar o certo, e a pessoa saía em
+ * VERMELHO como "Compra própria · sem bilhete" tendo comprado o aéreo com a gente —
+ * e o time ia atrás de um bilhete que não existe.
+ *
+ * Agora a ordem é explícita:
+ *   1. a viagem ligada a ESTA expedição;
+ *   2. a do próprio negócio do passageiro;
+ *   3. a de embarque mais perto do da expedição;
+ *   4. o id — pra escolha não variar de uma tela pra outra.
+ * Vale o texto da primeira que DIZ alguma coisa: card mudo não apaga o que o seguinte sabe.
+ */
+export function passagemDaPessoa(
+  candidatas: readonly ViagemCandidata[],
+  alvo: { expedicaoId?: string | null; dataEmbarque?: string | null; dealDoPax?: string | null },
+): string | null {
+  const dia = (s: string | null | undefined) => (s ? Date.parse(`${String(s).slice(0, 10)}T00:00:00Z`) : NaN);
+  const base = dia(alvo.dataEmbarque);
+  const longe = (v: ViagemCandidata) => {
+    const d = dia(v.data_embarque);
+    return Number.isNaN(d) || Number.isNaN(base) ? Number.MAX_SAFE_INTEGER : Math.abs(d - base);
+  };
+  const daExp = (v: ViagemCandidata) => !!alvo.expedicaoId && v.expedicoes_id === alvo.expedicaoId;
+  const doPax = (v: ViagemCandidata) => !!alvo.dealDoPax && v.bitrix_deal_id === alvo.dealDoPax;
+  const ordenadas = [...candidatas].sort((a, b) =>
+    Number(daExp(b)) - Number(daExp(a))
+    || Number(doPax(b)) - Number(doPax(a))
+    || longe(a) - longe(b)
+    || a.id.localeCompare(b.id));
+  for (const v of ordenadas) {
+    const t = (v.passagem ?? "").trim();
+    if (t) return t;
+  }
+  return null;
+}
+
 /** Aeroporto onde o grupo embarca: origem do 1º voo de ida internacional do grupo. */
 export function pontoDeEncontro(grupo: readonly VooPassagem[]): string | null {
   const ida = grupo.find((v) => v.lado === "ida" && !ehNacional(v));
