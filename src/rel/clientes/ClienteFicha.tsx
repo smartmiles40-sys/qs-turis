@@ -683,9 +683,11 @@ export default function ClienteFicha({ id, onAbrir, onVoltar, onAbrirConversa, o
 
             {aba === "expedamigo" && (
               <div className="space-y-4">
+                {/* 23/12: o Portal do Viajante primeiro — é o acesso que funciona hoje; o app de
+                    celular ainda não está no ar e sua mensagem aponta pro bloco de cima. */}
+                <ExpedAmigoDoCliente nome={c.nome} cpf={c.cpf} telefone={c.telefone} idas={idas} onMudou={() => void carregar()} />
                 {/* 0487: acesso ao app do viajante (nasce na venda consolidada) */}
                 <AcessoAppDoPassageiro clienteId={c.id} nome={c.nome} somenteLeitura={bloqueado} />
-                <ExpedAmigoDoCliente nome={c.nome} cpf={c.cpf} telefone={c.telefone} idas={idas} onMudou={() => void carregar()} />
               </div>
             )}
 

@@ -24,6 +24,20 @@ export function useEhAdminExp(): boolean | null {
   return v;
 }
 
+/**
+ * 23/12: quem pode GERAR o link do portal do viajante — a mesma pergunta que o servidor
+ * faz em api/_expAcesso.js (admin OU exp_pode_decidir_inscricao). Inclui o Relacionamento
+ * mesmo em só-leitura, que é quem manda esses links. Pra telas FORA do ExpProvider
+ * (a ficha do cliente); dentro dele, use useExp().podeDecidirInscricao.
+ */
+export function usePodeGerarLinkPortal(): boolean | null {
+  const [v, setV] = useState<boolean | null>(null);
+  useEffect(() => {
+    supabase.rpc("exp_pode_decidir_inscricao").then(({ data, error }) => setV(error ? false : Boolean(data)));
+  }, []);
+  return v;
+}
+
 /** Chama uma função SQL (RPC) e devolve o resultado, com o erro traduzido. */
 export async function rpc<T>(nome: string, args?: Record<string, unknown>): Promise<T> {
   const { data, error } = await supabase.rpc(nome, args);

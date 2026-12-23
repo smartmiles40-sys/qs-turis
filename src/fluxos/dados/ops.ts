@@ -47,7 +47,7 @@ export const OPS: SetorFluxo = {
           oque: "Quando a venda vira consolidada, cada pessoa ganha acesso ao app do viajante e fica liberada no ExpedAmigo (portal). Venda cancelada retira o acesso.",
           regras: ["Consolidar duas vezes não duplica.", "Pessoa removida da venda perde o acesso.", "Boas-vindas fica \"pendente\": hoje nada é enviado.", "O app nunca mostra valores.", "Erro aqui nunca trava consolidar ou cancelar."],
           proximos: [{ id: "ops-acesso-portal-link", quando: "Ops ainda manda o link" }, { id: "ops-sync-portal" }],
-          status: "parcial", obs: "Nenhum envio automático; \"Copiar link\" do app novo dá erro 503 (falta APP_VIAJANTE_URL).",
+          status: "parcial", obs: "Nenhum envio automático. O app de celular NÃO existe ainda: o \"Copiar link de acesso\" dá 503 e agora manda usar o Portal do Viajante (23/12). Quem precisa dar acesso hoje usa o bloco do portal, logo acima.",
           arquivos: ["supabase/migrations/0487_app_acesso_venda_consolidada.sql", "src/expedicoes/acessoApp/AcessoAppDoPassageiro.tsx"],
         },
       ],
@@ -160,11 +160,11 @@ export const OPS: SetorFluxo = {
           arquivos: ["src/expedicoes/detalhe/abas/AbaApp.tsx", "src/expedicoes/portal/RoteiroInline.tsx"],
         },
         {
-          id: "ops-acesso-portal-link", titulo: "Mandar o link de acesso", quem: "Operações", tela: "Vendas novas / Acessos ao portal / perfil (botão WhatsApp)",
+          id: "ops-acesso-portal-link", titulo: "Mandar o link de acesso", quem: "Operações", tela: "Vendas novas / Acessos ao portal / perfil do passageiro / ficha do cliente (o Relacionamento também manda)",
           oque: "Um clique gera o link do portal (30 dias), libera o acesso e abre o WhatsApp com a mensagem pronta. O viajante cria a própria senha.",
-          regras: ["Nada é enviado sozinho: alguém do Ops clica e manda.", "Sem telefone: copia a mensagem.", "Se EXP_ESPELHO_LIGADO=1 ainda estiver na Vercel, dá erro 423."],
+          regras: ["Nada é enviado sozinho: alguém clica e manda.", "Sem telefone: copia a mensagem.", "Quem gera: Operações, Relacionamento (mesmo só lendo) e admin — a mesma regra do servidor. Até 23/12 o bloco \"ExpedAmigo (portal do viajante)\" no perfil do passageiro só aparecia pra admin, então o Relacionamento não achava o link.", "Só admin reseta a senha de quem já criou a dela.", "Precisa do CPF: é o login do portal."],
           proximos: [{ id: "ops-sync-portal" }, { id: "ops-viajante-portal" }],
-          status: "parcial", obs: "Dúvida se a variável EXP_ESPELHO_LIGADO já saiu da Vercel.", arquivos: ["api/_expAcesso.js"],
+          status: "no-ar", obs: "23/12: EXP_ESPELHO_LIGADO já saiu da Vercel (amigo-status responde espelho=false), então o modo validação não trava mais nada.", arquivos: ["api/_expAcesso.js", "src/expedicoes/passageiros/blocos.tsx"],
         },
         {
           id: "ops-sync-portal", titulo: "QS e portal trocam dados", quem: "Sistema", tela: "automático (a cada 2 min)",
