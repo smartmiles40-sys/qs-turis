@@ -382,7 +382,7 @@ export function passoDaFalta(f: string): number {
   const t = normNome(f);
   // 0437: "Rateio: …" (valor de cada pessoa passa do total) — o valor por pessoa fica em Detalhes.
   if (/^rateio|valor de cada pessoa/.test(t)) return PASSO.detalhes;
-  if (/pagamento|soma|parcela|forma de pag|financeiro|total|valor da venda/.test(t)) return PASSO.pagamento;
+  if (/pagamento|soma|parcela|forma de pag|financeiro|total|valor da venda|custo/.test(t)) return PASSO.pagamento;
   // "falta a data de nascimento" é da PESSOA (antes caía em Detalhes pelo "data").
   if (/nascimento|cpf|vinculo|telefone|e-?mail|passaporte/.test(t)) return PASSO.quem;
   if (/o que (o cliente )?(comprou|vendeu)|nenhum item|tipo de venda/.test(t)) return PASSO.oque;
