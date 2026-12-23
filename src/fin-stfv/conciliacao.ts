@@ -15,6 +15,8 @@ export interface LinhaBanco {
   status: "pendente" | "conciliado" | "arquivado"; baixa_id: string | null; transferencia_id: string | null;
   /** 13/12: o que a conciliação automática (Asaas) fez — ou, se começa com "conferir:", por que parou. */
   auto?: string | null;
+  /** 23/12: "juntadas" = baixas que JÁ existiam (Conta Azul) ligadas a esta linha; taxa_lanc = a taxa lançada junto. */
+  detalhe?: { juntadas?: string[]; taxa_lanc?: string | null; [k: string]: unknown } | null;
 }
 export interface TxOfx { fitid: string; data: string; valor: number; descricao: string }
 
@@ -187,6 +189,13 @@ export async function conciliarComTransferencia(l: LinhaBanco, outraConta: strin
 
 /** Desfazer conciliação: apaga a baixa/transferência criada e a linha volta para pendente. */
 export async function desfazerConciliacao(l: LinhaBanco) {
+  // 23/12: linha ligada a baixas que JÁ existiam: só solta a ligação (as baixas do cliente ficam); a taxa lançada junto sai.
+  if (l.detalhe?.juntadas?.length) {
+    if (l.detalhe.taxa_lanc) ok(await fin.from("stfv_lancamentos").delete().eq("id", l.detalhe.taxa_lanc).eq("origem", "Conciliação bancária"));
+    const { juntadas: _j, taxa_lanc: _t, ...resto } = l.detalhe;
+    ok(await fin.from("stfv_extrato_bancario").update({ baixa_id: null, transferencia_id: null, status: "pendente", conciliado_em: null, auto: null, detalhe: resto }).eq("id", l.id));
+    return;
+  }
   if (l.baixa_id) {
     // Se o lançamento foi CRIADO pela conciliação, sai junto (12/12: antes ficava sobrando em aberto).
     const b = ok(await fin.from("stfv_baixas").select("parcela_id").eq("id", l.baixa_id).maybeSingle()) as { parcela_id: string } | null;
@@ -222,4 +231,55 @@ export async function ultimaSyncAsaas(): Promise<SyncAsaas | null> {
   const r = ok(await fin.from("stfv_config").select("valor").eq("chave", "asaas_ultima_sync").maybeSingle()) as { valor: string } | null;
   try { return r?.valor ? JSON.parse(r.valor) as SyncAsaas : null; } catch { return null; }
 }
-export const AUTO_ROTULO: Record<string, string> = { baixa: "baixa automática", tarifa: "tarifa automática", transferencia: "transferência automática", ja_lancado: "já estava lançado" };
+export const AUTO_ROTULO: Record<string, string> = { juntadas: "ligado a baixas que já estavam lançadas", venda: "pela venda do Agente Pro", baixa: "baixa automática", tarifa: "tarifa automática", transferencia: "transferência automática", ja_lancado: "já estava lançado" };
+
+// ── 23/12 (Milena): repasse que junta vários clientes JÁ BAIXADOS (ex.: TED da Pagar.me; baixas vindas do Conta Azul) ──
+// Não cria baixa nem mexe no cliente: liga a linha do banco às baixas que já existem nessa conta. Se o banco veio
+// menor (taxa da maquininha), a diferença vira uma despesa já paga, na mesma data. Desfazer só solta a ligação.
+export interface BaixaJa { id: string; data: string; valor: number; descricao: string; pessoa_id: string | null; observacao: string | null }
+
+export async function baixasParaJuntar(l: LinhaBanco): Promise<BaixaJa[]> {
+  const de = somaDias(l.data, -15), ate = somaDias(l.data, 5);
+  const tipo = l.valor < 0 ? "pagar" : "receber";
+  type Raw = { id: string; data: string; valor: number; juros: number | null; multa: number | null; desconto: number | null; extrato_id: string | null; observacao: string | null;
+    stfv_parcelas: { stfv_lancamentos: { tipo: string; descricao: string; pessoa_id: string | null } | null } | null };
+  const [bx, usadas] = await Promise.all([
+    todos<Raw>((a, b) => fin.from("stfv_baixas").select("id,data,valor,juros,multa,desconto,extrato_id,observacao,stfv_parcelas(stfv_lancamentos(tipo,descricao,pessoa_id))")
+      .eq("conta_id", l.conta_id).gte("data", de).lte("data", ate).is("extrato_id", null).order("data").order("id").range(a, b).returns<Raw[]>()),
+    todos<{ baixa_id: string | null; detalhe: LinhaBanco["detalhe"] }>((a, b) => fin.from("stfv_extrato_bancario").select("baixa_id,detalhe")
+      .eq("conta_id", l.conta_id).eq("status", "conciliado").gte("data", somaDias(de, -30)).order("id").range(a, b)),
+  ]);
+  const ligadas = new Set<string>();
+  for (const u of usadas) { if (u.baixa_id) ligadas.add(u.baixa_id); for (const j of u.detalhe?.juntadas ?? []) ligadas.add(j); }
+  return bx.filter((b) => !ligadas.has(b.id) && b.stfv_parcelas?.stfv_lancamentos?.tipo === tipo).map((b) => ({
+    id: b.id, data: b.data, valor: r2(Number(b.valor) + Number(b.juros ?? 0) + Number(b.multa ?? 0) - Number(b.desconto ?? 0)),
+    descricao: b.stfv_parcelas?.stfv_lancamentos?.descricao ?? "—", pessoa_id: b.stfv_parcelas?.stfv_lancamentos?.pessoa_id ?? null, observacao: b.observacao,
+  }));
+}
+
+export async function conciliarJuntando(l: LinhaBanco, baixas: BaixaJa[], taxa: { categoria_id: string } | null) {
+  if (!baixas.length) throw new Error("Marque as baixas que formam este valor do banco.");
+  const banco = r2(Math.abs(l.valor));
+  const soma = r2(baixas.reduce((s, b) => s + b.valor, 0));
+  const dif = r2(soma - banco);
+  if (dif < -0.004) throw new Error(`As baixas marcadas (R$ ${soma.toFixed(2)}) somam menos que o banco (R$ ${banco.toFixed(2)}). Marque mais.`);
+  if (dif > 0.004 && !taxa) throw new Error(`Sobram R$ ${dif.toFixed(2)}: escolha a categoria da taxa ou desmarque baixas.`);
+  // Ninguém ligou essas baixas a outra linha enquanto a tela estava aberta?
+  const ids = baixas.map((b) => b.id);
+  const ja = ok(await fin.from("stfv_extrato_bancario").select("id").in("baixa_id", ids).limit(1)) as { id: string }[];
+  if (ja.length) throw new Error("Uma das baixas marcadas já foi ligada a outra linha do extrato. Atualize a tela.");
+  let taxaLanc: string | null = null;
+  if (dif > 0.004 && taxa) {
+    [taxaLanc] = await criarLancamento({
+      tipo: l.valor < 0 ? "receber" : "pagar", pessoa_id: null, data_competencia: l.data, descricao: `Taxa do repasse · ${l.descricao ?? "extrato"}`.slice(0, 200), valor: dif,
+      categoria_id: taxa.categoria_id, centro_custo_id: null, codigo_referencia: null, rateios: null, observacoes: null, nsu: null,
+      condicao: "avista", parcelas: 1, vencimento: l.data, intervalo_dias: 30, recorrencia: null, forma_pagamento: null, conta_id: l.conta_id, pago: true, agendado: false,
+    });
+    ok(await fin.from("stfv_lancamentos").update({ origem: "Conciliação bancária" }).eq("id", taxaLanc));
+  }
+  const { error } = await fin.from("stfv_extrato_bancario").update({
+    status: "conciliado", baixa_id: ids[0], conciliado_em: new Date().toISOString(), auto: "juntadas",
+    detalhe: { ...(l.detalhe ?? {}), juntadas: ids, taxa_lanc: taxaLanc },
+  }).eq("id", l.id);
+  if (error) { if (taxaLanc) await fin.from("stfv_lancamentos").delete().eq("id", taxaLanc); throw new Error(error.message); }
+}

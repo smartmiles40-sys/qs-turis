@@ -97,6 +97,7 @@ import PagamentoLinhas from "./PagamentoLinhas";
 import GerarPixVenda, { juntarPixNasLinhas, pixDoRef, type ContextoPix } from "./GerarPixVenda";
 import { useComprovantesDoRef } from "./GerarComprovanteVenda";
 import { supabase } from "@/lib/supabase";
+import { avisoDoReceber, lancarNoReceber } from "./vendaReceber";
 import { linksDoRef, type LinkQs } from "./GerarLinkVenda";
 import { juntarLinksNasLinhas } from "./juntarLinks";
 import type { LinksDaVenda } from "./PagamentoLinhas";
@@ -933,6 +934,17 @@ export default function SubirVenda({ origem, aberto, onFechar, onSalvo, negocio,
     // 0368: agora que a venda existe, a lista de vagas conta quem já é dela.
     if (r.venda_id && r.venda_id !== vendaId) void listarExpedicoesParaVenda(r.venda_id).then(setExpedicoes).catch(() => undefined);
     if (r.estado) setEstado(estadoDaVenda(r.estado));
+    // 23/12: a venda vira Contas a receber no Financeiro - STFV (um título por pessoa, centro da expedição).
+    // Em negociação o Financeiro ignora; gravou de novo sem nada recebido, ele refaz.
+    if (r.venda_id) {
+      const expItem = final.find((i) => i.tipo === "expedicao" && i.dados.expedicao_id);
+      const expV = expItem ? expedicoes?.find((x) => x.id === expItem.dados.expedicao_id) : undefined;
+      const rec = await lancarNoReceber(r.venda_id, {
+        pessoas: pessoasDoPagamento(),
+        expedicao: expItem ? { id: String(expItem.dados.expedicao_id), nome: expV?.nome ?? "" } : null,
+      });
+      aviso += avisoDoReceber(rec);
+    }
     lsApagar(chaveLocal); // está no banco (com o rascunho junto)
     const pax = (r.passageiros ? ` ${r.passageiros} passageiro(s) na expedição (o Operacional confirma).` : "")
       + ((r.pessoas ?? 0) > 1 ? ` Família: ${r.pessoas} pessoas na pasta da venda (cada uma ganha o card dela no Bitrix).` : "")
