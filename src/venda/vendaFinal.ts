@@ -215,6 +215,14 @@ export function pagamentoLegadoDasLinhas(ls: LinhaPagamento[], obs = ""): Pagame
     return { forma, condicao: "entrada", entrada: v[0].valor, entrada_data: v[0].data,
       parcelas: String(resto.reduce((s, l) => s + Math.max(1, Number(l.parcelas) || 1), 0)), primeira_parcela: resto[0].data, obs };
   }
+  // 23/12: uma linha SÓ de entrada é entrada, não "à vista". Antes caía no galho
+  // de baixo e virava condicao "avista" com entrada e data vazias — aí o contrato
+  // dizia que o cliente paga o TOTAL de uma vez: uma entrada de R$ 2.000 numa
+  // venda de R$ 12.000 virava "À vista (R$ 12.000,00)".
+  if (v.length === 1 && v[0].forma === "pix_entrada") {
+    return { forma, condicao: "entrada", entrada: v[0].valor, entrada_data: v[0].data,
+      parcelas: "", primeira_parcela: "", obs };
+  }
   const p = Math.max(1, Number(v[0]?.parcelas) || 1);
   return { forma, condicao: p > 1 ? "parcelado" : "avista", entrada: "", entrada_data: "",
     parcelas: p > 1 ? String(p) : "", primeira_parcela: v[0]?.data ?? "", obs };

@@ -811,12 +811,22 @@ export function montarPreviaDaPessoa(base, viajante, { responsavel = null, total
   const marcadas = linhasPag.filter((l) => pessoaDaLinhaDePagamento(l.obs));
   const daPessoa = marcadas.filter((l) => { const p = pessoaDaLinhaDePagamento(l.obs); return p !== '*' && nomeChave(p) === nomeChave(v.nome); });
   const textoProprio = daPessoa.length ? textoDasLinhasDePagamento(daPessoa) : '';
+  // 23/12: SEM nenhuma linha marcada, as linhas são da venda toda — e continuam
+  // mandando no texto. Antes o contrato as descartava e ficava com o resumo
+  // qs_vendas.pagamento, que numa venda de uma pessoa só nem sabe dizer que a
+  // linha era entrada: uma venda cujo pagamento lançado era só a entrada saía
+  // como "À vista" pelo valor CHEIO da venda — o total inteiro, de uma vez.
+  const textoDaVenda = !marcadas.length && linhasPag.length ? textoDasLinhasDePagamento(linhasPag) : '';
   if (textoProprio) {
     campos.forma_pagamento = textoProprio;
     origem.forma_pagamento = 'pagamento da pessoa';
-  } else if ((nViajantes || 0) > 1 && linhasPag.length && !marcadas.length) {
+  } else if (textoDaVenda) {
+    campos.forma_pagamento = textoDaVenda;
+    origem.forma_pagamento = 'pagamento da venda';
+  }
+  if (!textoProprio && (nViajantes || 0) > 1 && linhasPag.length && !marcadas.length) {
     avisos.push('Forma de pagamento é a da venda toda: no Subir venda, marque de quem é cada pagamento para o contrato de cada pessoa sair só com o dela.');
-  } else if ((nViajantes || 0) > 1 && marcadas.length && !marcadas.some((l) => pessoaDaLinhaDePagamento(l.obs) === '*')) {
+  } else if (!textoProprio && (nViajantes || 0) > 1 && marcadas.length && !marcadas.some((l) => pessoaDaLinhaDePagamento(l.obs) === '*')) {
     avisos.push(`Nenhum pagamento marcado para ${v.nome || 'esta pessoa'} no Subir venda: confira a forma de pagamento do contrato.`);
   }
 
