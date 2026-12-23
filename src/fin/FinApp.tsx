@@ -38,6 +38,10 @@ const ComissoesPage = lazy(() => import("./comissoes/ComissoesPage"));
 const CancelamentosPage = lazy(() => import("@/cancelamento/CancelamentosPage"));
 const CartoesPage = lazy(() => import("./cartoes/CartoesPage"));
 const GastosPage = lazy(() => import("./cartoes/GastosPage"));
+// 23/12 (Everton): carteira de clientes no Financeiro, igual Rel e Ops (ficha + viagem com a aba Financeiro).
+const ClientesPage = lazy(() => import("@/rel/clientes/ClientesPage"));
+const ClienteFicha = lazy(() => import("@/rel/clientes/ClienteFicha"));
+const ViagemPage = lazy(() => import("@/rel/viagens/ViagemPage"));
 
 const PREFIXO = "fin";
 /** As telas do Financeiro. */
@@ -49,7 +53,7 @@ const PREFIXO = "fin";
 // 22/10: pagamentos (pedidos de Pix, link, cartão e provisão dos outros setores, 0201).
 // 06/11: comissoes (SDRs e closers card a card, fechamento do mês, 0327).
 // 30/11: cartoes (cartões da empresa e limite, 0330) e gastos (compras nos cartões, 0331).
-const TELAS = ["inicio", "atendimentos", "conversas", "solicitacoes", "receber", "pagamentos", "comissoes", "cartoes", "gastos", "cancelamentos", "modelos", "equipe"] as const;
+const TELAS = ["inicio", "atendimentos", "conversas", "solicitacoes", "receber", "pagamentos", "comissoes", "cartoes", "gastos", "cancelamentos", "modelos", "equipe", "clientes", "ficha", "viagem"] as const;
 type Tela = (typeof TELAS)[number];
 interface Rota { tela: Tela; id?: string }
 
@@ -155,6 +159,9 @@ export default function FinApp() {
       { id: "conversas", rotulo: "Conversas (WhatsApp)", badge: cont.esperando || undefined },
       { id: "modelos", rotulo: "Modelos de mensagem" },
     ] },
+    { id: "carteira", rotulo: "Carteira", icone: ICONES_AREA.equipe, itens: [
+      { id: "clientes", rotulo: "Clientes" },
+    ] },
     // Redesign (out/2026): Financeiro = recebimentos + pagamentos num grupo só;
     // Gestão = Solicitações + Time (HANDOFF.md, "Menus por setor").
     { id: "financeiro", rotulo: "Financeiro", icone: ICONES_AREA.lista, itens: [
@@ -174,7 +181,7 @@ export default function FinApp() {
 
   return (
     <CascaDeArea setor="financeiro" nome="Financeiro" subtitulo="recebimentos e pagamentos" css={FIN_CSS}
-      grupos={grupos} ativo={rota.tela} onIr={(t) => ir({ tela: t as Tela })} chaveMenu="qs_fin_menu_aberto">
+      grupos={grupos} ativo={rota.tela === "ficha" || rota.tela === "viagem" ? "clientes" : rota.tela} onIr={(t) => ir({ tela: t as Tela })} chaveMenu="qs_fin_menu_aberto">
       {/* ── Telas ── */}
       <Suspense fallback={<p className="text-[13px]" style={{ color: "var(--ink3)" }}>Carregando…</p>}>
       {rota.tela === "inicio" && <InicioFin nome={currentUser.name} cont={cont} ir={(t) => ir({ tela: t })} />}
@@ -205,6 +212,15 @@ export default function FinApp() {
           onAbrirId={(id) => ir(id ? { tela: "solicitacoes", id } : { tela: "solicitacoes" })} />
       )}
       {rota.tela === "equipe" && <EquipePage area="financeiro" />}
+      {rota.tela === "clientes" && <ClientesPage onAbrir={(id) => ir({ tela: "ficha", id })} />}
+      {rota.tela === "ficha" && rota.id && (
+        <ClienteFicha key={rota.id} id={rota.id} setor="financeiro" onAbrir={(id) => ir({ tela: "ficha", id })}
+          onVoltar={() => ir({ tela: "clientes" })} onAbrirViagem={(id) => ir({ tela: "viagem", id })} />
+      )}
+      {rota.tela === "viagem" && rota.id && (
+        <ViagemPage key={rota.id} id={rota.id} onVoltar={() => ir({ tela: "clientes" })} onAbrirCliente={(id) => ir({ tela: "ficha", id })}
+          onAbrirConversa={(id) => ir({ tela: "conversas", id })} />
+      )}
       </Suspense>
     </CascaDeArea>
   );
