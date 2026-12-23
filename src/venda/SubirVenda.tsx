@@ -98,6 +98,7 @@ import GerarPixVenda, { juntarPixNasLinhas, pixDoRef, type ContextoPix } from ".
 import { useComprovantesDoRef } from "./GerarComprovanteVenda";
 import { supabase } from "@/lib/supabase";
 import { avisoDoReceber, lancarNoReceber } from "./vendaReceber";
+import CustoDoItem, { ResumoCusto, pedeCusto } from "./CustoDoItem";
 import { linksDoRef, type LinkQs } from "./GerarLinkVenda";
 import { juntarLinksNasLinhas } from "./juntarLinks";
 import type { LinksDaVenda } from "./PagamentoLinhas";
@@ -1082,6 +1083,8 @@ export default function SubirVenda({ origem, aberto, onFechar, onSalvo, negocio,
             trechos: precisaDeTrechos(i) ? lerTrechos(i.dados) : null,
           })),
         });
+        // 23/12 (Everton/Milena): sem custo não dá pra saber a margem — obrigatório em todo item que não é expedição.
+        for (const i of comValores) if (pedeCusto(i) && i.custo == null) f.push(`${rotuloDoItem(i)}: falta o custo (para calcular lucro e margem).`);
         // 16/12 (0530): passaporte não trava a venda — quem coleta é o Relacionamento, depois.
         if (f.length) { setFaltasDe("consolidar"); setFaltas(f); irPara(primeiroPassoDasFaltas(f)); return; }
         // 14/12: contrato enviado + Pix/link gerado (só na 1ª vez; corrigir venda já lançada não trava).
@@ -1427,11 +1430,17 @@ A regra é subir a venda com a maior parte já emitida. Consolidar mesmo assim? 
                     <Campo rotulo="Valor (R$) *">
                       <Entrada inputMode="decimal" placeholder="R$ 0,00" value={valores[i.k] ?? ""} onChange={(e) => setValores((v) => ({ ...v, [i.k]: e.target.value }))} />
                     </Campo>
+                    {/* 23/12: custo → lucro e margem (obrigatório para consolidar) + custos detalhados */}
+                    <div className="sm:col-span-2">
+                      <CustoDoItem valor={lerValor(valores[i.k] ?? "")} custo={i.custo} obs={i.dados.custo_obs ?? ""}
+                        onCusto={(c) => mudarItem(i.k, { custo: c })} onObs={(t) => mudarDado(i.k, "custo_obs", t)} />
+                    </div>
                   </div>
                 )))}
                 {total > 0 && (
                   <p className="text-[14px] font-bold text-right" style={{ color: "var(--ink)" }}>Total da venda: <span style={{ color: "var(--rel-ink)" }}>{brl(total)}</span></p>
                 )}
+                {total > 0 && <ResumoCusto itens={comValores} />}
               </section>
             )}
             {itens.length > 0 && (
@@ -1473,6 +1482,7 @@ A regra é subir a venda com a maior parte já emitida. Consolidar mesmo assim? 
                   <span className="flex-1">Total</span><span>{brl(total)}</span>
                 </li>
               </ul>
+              <ResumoCusto itens={comValores} />
               {entradaLancada && (
                 <p className="text-[12.5px] mt-1" style={{ color: "var(--ok)" }}>✓ Pix de entrada de {brl(valorEntrada)} lançado.</p>
               )}
@@ -1652,6 +1662,13 @@ A regra é subir a venda com a maior parte já emitida. Consolidar mesmo assim? 
                       ? <span className="text-[13.5px] font-semibold text-right pr-2" style={{ color: "var(--ink)" }}>{brl(i.valor)}</span>
                       : <Entrada inputMode="decimal" aria-label={`Valor de ${i.nome || TIPOS[i.tipo].rotulo}`} placeholder="R$ 0,00"
                           value={valores[i.k] ?? ""} onChange={(e) => setValores((v) => ({ ...v, [i.k]: e.target.value }))} />}
+                    {/* 23/12: custo → lucro e margem (obrigatório para consolidar) + custos detalhados */}
+                    {i.tipo !== "expedicao" && (
+                      <div className="col-span-full pl-6 pb-2">
+                        <CustoDoItem valor={i.valor} custo={i.custo} obs={i.dados.custo_obs ?? ""}
+                          onCusto={(c) => mudarItem(i.k, { custo: c })} onObs={(t) => mudarDado(i.k, "custo_obs", t)} />
+                      </div>
+                    )}
                   </li>
                 ))}
               </ul>
@@ -1659,6 +1676,7 @@ A regra é subir a venda com a maior parte já emitida. Consolidar mesmo assim? 
                 <span className="text-[14px] font-bold flex-1" style={{ color: "var(--ink)" }}>Total da venda</span>
                 <span className="text-[18px] font-bold" style={{ color: total > 0 ? "var(--rel-ink)" : "var(--ink3)" }}>{brl(total)}</span>
               </div>
+              <ResumoCusto itens={comValores} />
               {ehCloser && principal && total > 0 && (
                 <p className="text-[12px] mt-1" style={{ color: "var(--ink3)" }}>No Dashboard/Bitrix entra como <b>{tipoVendaBitrix(principal.tipo).nome}</b> (o item de maior valor).</p>
               )}

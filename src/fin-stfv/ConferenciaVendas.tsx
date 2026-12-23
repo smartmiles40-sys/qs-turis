@@ -27,6 +27,7 @@ import { cronograma } from "./cronogramaVenda";
 import { ROTULO_CONTRATO, situacaoDoContrato, type ContratoQs, type PessoaVenda, type SituacaoContrato } from "./contratoConferencia";
 import { Botao, Campo, Entrada, Modal, msgErro, useAviso } from "./comp";
 import { dadosDaVendaGravada, lancarNoReceber } from "@/venda/vendaReceber";
+import { margemTxt } from "@/venda/CustoDoItem";
 
 interface VendaQs {
   id: string; origem: string; estado: string; valor_total: number | null; criado_em: string;
@@ -56,6 +57,8 @@ interface Linha {
   contrato: SituacaoContrato | null;
   /** 23/12: títulos no Contas a receber desta venda (null = SQL F001 ainda não rodou). */
   titulos: number | null;
+  /** 23/12: custo dos itens (fora expedição) → lucro e margem; obs = custos detalhados. null = não deu para ler. */
+  custo: { venda: number; custo: number; semCusto: number; itens: { nome: string; valor: number; custo: number | null; obs: string }[] } | null;
 }
 
 const ESTADOS = ["reservada", "consolidada"];
@@ -97,6 +100,8 @@ async function carregarTudo(desde: string): Promise<Linha[]> {
     ]).then(([a, b]) => [...a, ...b]).catch(() => null),
     emLotes<{ qs_venda_id: string }>(ids, (l) => fin.from("stfv_lancamentos").select("qs_venda_id").in("qs_venda_id", l)).catch(() => null),
   ]);
+  type ItemQs = { venda_id: string; tipo: string; nome: string; valor: number | null; custo: number | null; dados: { custo_obs?: string } | null };
+  const itensQs = await emLotes<ItemQs>(ids, (l) => supabase.from("qs_venda_itens").select("venda_id,tipo,nome,valor,custo,dados").in("venda_id", l).neq("tipo", "expedicao")).catch(() => null);
   const nTit = new Map<string, number>();
   for (const t of tits ?? []) nTit.set(t.qs_venda_id, (nTit.get(t.qs_venda_id) ?? 0) + 1);
   // Nome de quem viaja junto (as pessoas da venda que não são o cliente principal).
@@ -126,6 +131,14 @@ async function carregarTudo(desde: string): Promise<Linha[]> {
       posicao: posicao.get(v.id) ?? null,
       contrato: pessoas && contratos ? comNomes(situacaoDoContrato(v, pessoas, contratos), nome) : null,
       titulos: tits ? nTit.get(v.id) ?? 0 : null,
+      custo: (() => {
+        if (!itensQs) return null;
+        const its = itensQs.filter((i) => i.venda_id === v.id);
+        if (!its.length) return null;
+        const lista = its.map((i) => ({ nome: i.nome, valor: Number(i.valor) || 0, custo: i.custo == null ? null : Number(i.custo), obs: i.dados?.custo_obs ?? "" }));
+        return { venda: r2(lista.reduce((s, i) => s + i.valor, 0)), custo: r2(lista.reduce((s, i) => s + (i.custo ?? 0), 0)),
+          semCusto: lista.filter((i) => i.custo == null && i.valor > 0).length, itens: lista };
+      })(),
     };
   });
 }
@@ -439,6 +452,21 @@ export default function ConferenciaVendas({ onMudou, podeEditarColunas = true }:
               {x.atraso > 0 ? <Sinal okk={false} texto={`${brlR(x.atraso)} em atraso desde ${dataBR(x.atrasoDesde)}`} />
                 : x.proximo && !pago(x) ? <Sinal okk={null} texto={`Próximo vencimento ${dataBR(x.proximo.data)} · ${brlR(x.proximo.valor)}`} /> : null}
             </div>
+            {x.custo && (
+              <div style={{ border: "1px solid var(--line)", borderRadius: 10, padding: "8px 12px", fontSize: 13 }}>
+                <div style={{ display: "flex", gap: 16, flexWrap: "wrap" }}>
+                  <span>Pago pelo cliente <b>{brlR(x.recebido)}</b></span>
+                  <span>Vendido (sem expedição) <b>{brlR(x.custo.venda)}</b></span>
+                  <span>Custo <b>{brlR(x.custo.custo)}</b></span>
+                  <span>Lucro <b style={{ color: x.custo.venda - x.custo.custo < 0 ? "var(--err-ink)" : "var(--green, #15803D)" }}>{brlR(r2(x.custo.venda - x.custo.custo))}</b></span>
+                  <span>Margem <b>{margemTxt(x.custo.venda, x.custo.custo)}</b></span>
+                  {x.custo.semCusto > 0 && <span style={{ color: "var(--warn-ink)" }}>{x.custo.semCusto} item(ns) sem custo</span>}
+                </div>
+                {x.custo.itens.filter((i) => i.obs.trim()).map((i, n) => (
+                  <p key={n} style={{ margin: "6px 0 0", color: "var(--ink2)", whiteSpace: "pre-wrap" }}><b>{i.nome}:</b> {i.obs}</p>
+                ))}
+              </div>
+            )}
             {x.conf && (
               <p style={{ fontSize: 13, margin: 0, color: x.conf.status === "divergencia" ? "var(--err-ink)" : "var(--green, #15803D)" }}>
                 {x.conf.status === "divergencia" ? "Divergência" : "Conferida"} em {dataBR(x.conf.em.slice(0, 10))}{x.conf.por_email ? ` por ${x.conf.por_email.split("@")[0]}` : ""}{x.conf.motivo ? `: ${x.conf.motivo}` : ""}
