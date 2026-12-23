@@ -26,6 +26,7 @@ import { Neve } from "@/natal/Neve";
 import { useNatal } from "@/natal/natal";
 import BotaoBaixarBolinha from "@/bolinha/BaixarBolinha";
 import { abrirReportesTi } from "@/reporteTi/entrada";
+import { abrirRh } from "@/rh/entrada";
 import { abrirFinStfv, usePodeAbrirFinStfv } from "@/fin-stfv/acesso";
 import { ITEM_KANBAN, ehHashDoKanban } from "@/kanban/entrada";
 import { ITEM_EMAIL, fecharEmail, useEmailAberto } from "@/email/entrada";
@@ -236,6 +237,9 @@ export default function AppShell({
           // Pipeline de Tecnologia (09/12/2026): todo mundo; o TI vê tudo, os outros os próprios pedidos.
           opcoes.push({ id: "tecnologia", grupo: "Crescimento e suporte", nome: "Tecnologia", sub: "Pipeline de pedidos ao TI",
             cor: "#0EA5E9", icone: ICONE_AREA.tecnologia, onClick: () => { fechar(); abrirReportesTi(); } });
+          // RH (22/12/2026): área em estruturação, só administrador por enquanto.
+          if (currentUser.role === "admin") opcoes.push({ id: "rh", grupo: "Back-office", nome: "RH", sub: "Pessoas · em estruturação",
+            cor: "#DB2777", icone: ICONE_AREA.rh, onClick: () => { fechar(); abrirRh(); } });
           // Financeiro - STFV fica logo depois de Gestão no grupo Back-office (como na prévia).
           opcoes.sort((a, b) => (a.id === "fin-stfv" ? -1 : 0) - (b.id === "fin-stfv" ? -1 : 0));
           const sub = currentUser.role === "admin" ? "Você é administrador: vê todas as áreas." : "As áreas que você pode abrir.";

@@ -46,6 +46,9 @@ import { ehHashDosFluxos } from "@/fluxos/entrada";
 import BotaoDireitoReporteTi from "@/reporteTi/BotaoDireito";
 import { ehHashDoTi } from "@/reporteTi/entrada";
 const ReportesApp = lazy(() => import("@/reporteTi/ReportesApp"));
+// RH (22/12/2026): área em estruturação, só administrador por enquanto. Ver src/rh.
+import { ehHashDoRh } from "@/rh/entrada";
+const RhApp = lazy(() => import("@/rh/RhApp"));
 // Caixa de e-mail (18/12/2026): o e-mail de cada um, em #email, pra todo mundo logado. Ver src/email.
 import { ehHashDoEmail } from "@/email/entrada";
 const CaixaEmailPage = lazy(() => import("@/email/CaixaEmailPage"));
@@ -167,11 +170,12 @@ function AppContent() {
   const [hashKanban, setHashKanban] = useState(ehHashDoKanban);
   const [hashFluxos, setHashFluxos] = useState(ehHashDosFluxos);
   const [hashTi, setHashTi] = useState(ehHashDoTi);
+  const [hashRh, setHashRh] = useState(ehHashDoRh);
   const [hashEmail, setHashEmail] = useState(ehHashDoEmail);
   const [hashFinStfv, setHashFinStfv] = useState(ehHashDoFinStfv);
   const podeFinStfv = usePodeAbrirFinStfv(currentUser?.email);
   useEffect(() => {
-    const on = () => { setHashCloser(ehHashDoCloser()); setHashGestao(ehHashDaGestao()); setHashKanban(ehHashDoKanban()); setHashFluxos(ehHashDosFluxos()); setHashTi(ehHashDoTi()); setHashEmail(ehHashDoEmail()); setHashFinStfv(ehHashDoFinStfv()); };
+    const on = () => { setHashCloser(ehHashDoCloser()); setHashGestao(ehHashDaGestao()); setHashKanban(ehHashDoKanban()); setHashFluxos(ehHashDosFluxos()); setHashTi(ehHashDoTi()); setHashRh(ehHashDoRh()); setHashEmail(ehHashDoEmail()); setHashFinStfv(ehHashDoFinStfv()); };
     window.addEventListener("hashchange", on);
     return () => window.removeEventListener("hashchange", on);
   }, []);
@@ -258,6 +262,13 @@ function AppContent() {
       return (
         <Suspense fallback={<div className="min-h-screen" style={{ background: "var(--bg)" }} />}>
           <ReportesApp />
+        </Suspense>
+      );
+    }
+    if (hashRh && currentUser?.role === "admin") {
+      return (
+        <Suspense fallback={<div className="min-h-screen" style={{ background: "var(--bg)" }} />}>
+          <RhApp />
         </Suspense>
       );
     }
