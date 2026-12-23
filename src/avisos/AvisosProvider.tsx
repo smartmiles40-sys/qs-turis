@@ -112,7 +112,7 @@ export default function AvisosProvider({ children, modoBolinha, abrirFora }: {
   const avisar = useCallback((a: Aviso) => {
     setPulso((n) => n + 1);
     const ehPedido = a.tipo === "solicitacao" || a.tipo === "prazo";
-    // 23/12 (0543): contrato assinado também aparece em toast — é a notícia que
+    // 23/12 (0544): contrato assinado também aparece em toast — é a notícia que
     // o closer fica esperando, e o sino sozinho só conta quem já está olhando.
     const comToast = ehPedido || a.tipo === "contrato";
     // A conversa desse pedido já está aberta na frente da pessoa: nada de toast
