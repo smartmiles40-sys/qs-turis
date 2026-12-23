@@ -277,6 +277,12 @@ export default function PagamentoLinhas({ linhas, total, onLinhas, pix, links, c
                 </div>
               );
             })()}
+            {/* 23/12 (Milena): transferência/TED (ex.: empresa pagando) também anexa o comprovante. */}
+            {pix && comprovantes && pix.ref && l.forma === "transferencia" && (
+              <div className="mt-2">
+                <AnexarComprovante valor={lerValor(l.valor) ?? 0} ordem={n + 1} contexto={{ ref: pix.ref, cliente: pix.cliente }} comps={comprovantes} />
+              </div>
+            )}
             {links && (l.forma === "credito" || l.forma === "credito_recorrente") && (
               <LinkDaLinha linha={l} links={links} pagador={pagador} pessoas={pessoas} onMarcar={(obs) => mudar(l.chave, { obs })} />
             )}

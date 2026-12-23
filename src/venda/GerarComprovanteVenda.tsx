@@ -183,7 +183,7 @@ export default function AnexarComprovante({ valor, ordem, contexto, comps }: {
       <input ref={inputRef} type="file" accept="image/*,application/pdf" className="hidden"
         onChange={(e) => { const f = e.target.files?.[0]; if (f) void anexar(f); }} />
       <Botao variante="secundario" disabled={subindo || !(valorOk > 0)} onClick={() => inputRef.current?.click()}
-        title="Suba o comprovante do Pix pago direto na chave. O Financeiro confere antes de contar como pago.">
+        title="Suba o comprovante do pagamento (Pix na chave ou transferência). O Financeiro confere antes de contar como pago.">
         {subindo ? "Enviando…" : valorOk > 0 ? `Anexar comprovante de ${brl(valorOk)}` : "Anexar comprovante (coloque o valor)"}
       </Botao>
       <p className="text-[12px]" style={{ color: "var(--ink3)" }}>Foto ou PDF do comprovante. Entra como “a conferir”: o Financeiro valida antes de contar como pago.</p>
