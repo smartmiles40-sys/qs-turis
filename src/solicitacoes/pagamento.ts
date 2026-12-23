@@ -292,9 +292,24 @@ export function rotuloPagamento(s: Pick<Pagamento, "status" | "aguardando_quem" 
 export async function listarPagamentos(dias = 60): Promise<Pagamento[]> {
   const desde = new Date(Date.now() - dias * 86_400_000).toISOString();
   const { data, error } = await supabase.from("fin_pagamentos_v").select("*").eq("para_setor", "financeiro")
-    .or(`aberta.eq.true,concluido_em.gte."${desde}"`).order("criado_em", { ascending: true }).limit(1000);
+    .or(`aberta.eq.true,concluido_em.gte."${desde}",pag_parcelas_abertas.gt.0`).order("criado_em", { ascending: true }).limit(1000);
   if (error) throw new Error(error.message);
   return (data ?? []) as Pagamento[];
+}
+
+/**
+ * 0543: a data que manda em cada pedido — a data provisionada do Pix/cartão ou
+ * a próxima parcela a pagar da provisão. Sem a 0543 no banco, volta vazio.
+ */
+export async function listarAgenda(): Promise<Map<string, string>> {
+  const { data, error } = await supabase.from("fin_pag_agenda_v").select("solicitacao_id, provisionado_para, proximo_venc").limit(2000);
+  const m = new Map<string, string>();
+  if (error) return m;
+  for (const r of (data ?? []) as { solicitacao_id: string; provisionado_para: string | null; proximo_venc: string | null }[]) {
+    const d = r.provisionado_para ?? r.proximo_venc;
+    if (d) m.set(r.solicitacao_id, d.slice(0, 10));
+  }
+  return m;
 }
 
 /** Parcelas das provisões: todas as a pagar + as pagas dos últimos `dias`. */
@@ -316,13 +331,13 @@ export async function carregarPagamento(solId: string) {
   const e = p.error ?? x.error ?? a.error;
   if (e) throw new Error(e.message);
   return {
-    feito: p.data as { link: string | null; pago_em: string | null; pago_valor: number | null; pago_moeda: string | null; obs: string | null; feito_em: string } | null,
+    feito: p.data as { link: string | null; provisionado_para?: string | null; pago_em: string | null; pago_valor: number | null; pago_moeda: string | null; obs: string | null; feito_em: string } | null,
     parcelas: (x.data ?? []) as Omit<ParcelaPag, "situacao" | "total_parcelas" | "sol_numero" | "titulo" | "sobre_nome" | "de_setor" | "cliente_id" | "viagem_id" | "expedicao_id" | "criado_por" | "criado_por_nome" | "formulario">[],
     anexos: (a.data ?? []) as AnexoPag[],
   };
 }
 
-export async function acaoPagamento(id: string, acao: "link" | "pago" | "provisionar", p: { link?: string; data?: string; valor?: number | null; obs?: string } = {}) {
+export async function acaoPagamento(id: string, acao: "link" | "pago" | "provisionar" | "desprovisionar", p: { link?: string; data?: string; valor?: number | null; obs?: string } = {}) {
   const { error } = await supabase.rpc("fin_pag_acao", {
     p_id: id, p_acao: acao, p_link: p.link ?? null, p_data: p.data || null, p_valor: p.valor ?? null, p_obs: p.obs || null,
   });
