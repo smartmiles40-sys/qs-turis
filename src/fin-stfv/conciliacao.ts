@@ -181,6 +181,22 @@ export async function conciliarComNovo(l: LinhaBanco, d: { descricao: string; ca
 
 export async function conciliarComTransferencia(l: LinhaBanco, outraConta: string, descricao: string) {
   const saida = l.valor < 0;
+  // 23/12 (Milena): a transferência já existe (veio do Conta Azul ou da conciliação da outra conta)?
+  // Liga nela em vez de criar outra — antes ficava em dobro e o extrato mostrava "Só no sistema".
+  const origem = saida ? l.conta_id : outraConta, destino = saida ? outraConta : l.conta_id;
+  const candidatas = ok(await fin.from("stfv_transferencias").select("id, data")
+    .eq("conta_origem_id", origem).eq("conta_destino_id", destino).eq("valor", Math.abs(l.valor))
+    .gte("data", somaDias(l.data, -3)).lte("data", somaDias(l.data, 3))) as { id: string; data: string }[];
+  if (candidatas.length) {
+    const usadas = ok(await fin.from("stfv_extrato_bancario").select("transferencia_id")
+      .eq("conta_id", l.conta_id).in("transferencia_id", candidatas.map((c) => c.id))) as { transferencia_id: string }[];
+    const livre = candidatas.filter((c) => !usadas.some((u) => u.transferencia_id === c.id))
+      .sort((x, y) => Math.abs(deYmd(x.data).getTime() - deYmd(l.data).getTime()) - Math.abs(deYmd(y.data).getTime() - deYmd(l.data).getTime()))[0];
+    if (livre) {
+      ok(await fin.from("stfv_extrato_bancario").update({ transferencia_id: livre.id, status: "conciliado", conciliado_em: new Date().toISOString(), auto: "ja_lancado" }).eq("id", l.id));
+      return;
+    }
+  }
   const t = ok(await fin.from("stfv_transferencias").insert({
     conta_origem_id: saida ? l.conta_id : outraConta, conta_destino_id: saida ? outraConta : l.conta_id, descricao, data: l.data, valor: Math.abs(l.valor),
   }).select("id").single()) as { id: string };
@@ -205,8 +221,13 @@ export async function desfazerConciliacao(l: LinhaBanco) {
   }
   // 15/12: as outras baixas da mesma linha (conciliação com vários lançamentos).
   ok(await fin.from("stfv_baixas").delete().eq("extrato_id", l.id));
-  if (l.transferencia_id) ok(await fin.from("stfv_transferencias").delete().eq("id", l.transferencia_id));
+  // 23/12: transferência que já existia (Conta Azul/outra conta) ou usada pelo extrato da outra conta não é apagada — só solta.
+  if (l.transferencia_id && l.auto !== "ja_lancado") {
+    const outras = ok(await fin.from("stfv_extrato_bancario").select("id").eq("transferencia_id", l.transferencia_id).neq("id", l.id)) as { id: string }[];
+    if (!outras.length) ok(await fin.from("stfv_transferencias").delete().eq("id", l.transferencia_id));
+  }
   await marcar(l.id, { baixa_id: null, transferencia_id: null, status: "pendente" });
+  ok(await fin.from("stfv_extrato_bancario").update({ auto: null }).eq("id", l.id));
 }
 export async function arquivar(l: LinhaBanco, voltar = false) { await marcar(l.id, { status: voltar ? "pendente" : "arquivado" }); }
 

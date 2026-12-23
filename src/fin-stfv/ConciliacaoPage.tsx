@@ -239,7 +239,7 @@ export function LinhaConc({ l, abertos, onFeito, onErro }: { l: LinhaBanco; aber
               <Campo rotulo="Descrição *"><Entrada value={desc} onChange={(e) => setDesc(e.target.value)} /></Campo>
               <ContaSelect value={destino} onChange={setDestino} vazio={saida ? "Conta de destino *" : "Conta de origem *"} />
             </div>
-            <div><Botao variante="primario" disabled={ocupado || !desc.trim() || !destino || destino === l.conta_id} onClick={() => rodar(() => conciliarComTransferencia(l, destino!, desc.trim()), "Transferência criada e conciliada.")}>Conciliar</Botao></div>
+            <div><Botao variante="primario" disabled={ocupado || !desc.trim() || !destino || destino === l.conta_id} onClick={() => rodar(() => conciliarComTransferencia(l, destino!, desc.trim()), "Conciliado. Se a transferência já estava lançada, foi ligada a ela (sem duplicar).")}>Conciliar</Botao></div>
           </div>
         )}
         {aba === "buscar" && <BuscarVarios l={l} ocupado={ocupado} rodar={rodar} />}
