@@ -63,6 +63,12 @@ test("revogar vale com acesso, convite pendente ou aparelho conectado", () => {
 test("erros viram frase pra equipe", () => {
   assert.match(mensagemErroAcesso(new Error("P0001 sem-permissao")), /Sem permissão/);
   assert.match(mensagemErroAcesso(new Error("PGRST202 Could not find the function public.app_acesso_da_pessoa")), /0487/);
-  assert.match(mensagemErroAcesso(new Error("Falta APP_VIAJANTE_URL no servidor")), /configurado/);
+  // 23/12: app sem endereço = app que não existe. A frase manda pro Portal do Viajante,
+  // que é o acesso que funciona, em vez de mandar caçar configuração no servidor.
+  for (const e of ["Falta APP_VIAJANTE_URL no servidor", "nao-configurado"]) {
+    const m = mensagemErroAcesso(new Error(e));
+    assert.match(m, /Portal do Viajante/, e);
+    assert.doesNotMatch(m, /APP_VIAJANTE_URL|servidor/, e);
+  }
   assert.equal(mensagemErroAcesso(new Error("Ficha não encontrada.")), "Ficha não encontrada.");
 });

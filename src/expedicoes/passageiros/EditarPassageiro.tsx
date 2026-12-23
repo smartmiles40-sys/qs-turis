@@ -4,7 +4,7 @@
 // e Cliente: a ficha do Relacionamento da pessoa (cadastro único, 0172/0173).
 // Salvar chama exp_atualizar_passageiro: os dados PESSOAIS vão pra todas as
 // reservas da pessoa. Embaixo: documentos (passaporte + Drive do pax), quarto e
-// acompanhante, perfil, passeios/extensões, ExpedAmigo (admin), mudar de
+// acompanhante, perfil, passeios/extensões, Portal do Viajante, mudar de
 // expedição e remover desta expedição.
 // 10/12 (Bruno: "só 1 tipo de perfil dentro de expedições"): esta gaveta é o PERFIL
 // ÚNICO. Abre sempre por PerfilViajante.tsx (que carrega o que falta). Ganhou o que
@@ -57,7 +57,7 @@ function formDe(p: PassageiroRow): Form {
 export type AbaPerfil = "dados" | "prontidao" | "saude" | "expedicoes" | "cliente";
 
 type Props = {
-  exp: ExpedicaoRow; pax: PassageiroRow; dados: DadosAba; resultado?: ResultadoProntidao; posicao?: number; admin: boolean;
+  exp: ExpedicaoRow; pax: PassageiroRow; dados: DadosAba; resultado?: ResultadoProntidao; posicao?: number;
   abaInicial?: AbaPerfil;
   /** A pessoa na base (todas as reservas dela) — liga a aba Expedições. */
   pessoa?: PessoaAgregada | null;
@@ -66,8 +66,8 @@ type Props = {
   onFechar: () => void; onMudou: () => void; onMovido: (novaExpId: string) => void;
 };
 
-export default function EditarPassageiro({ exp, pax, dados, resultado, posicao, admin, abaInicial = "dados", pessoa, abrirReserva, onFechar, onMudou, onMovido }: Props) {
-  const { somenteLeitura, avisar, ir } = useExp();
+export default function EditarPassageiro({ exp, pax, dados, resultado, posicao, abaInicial = "dados", pessoa, abrirReserva, onFechar, onMudou, onMovido }: Props) {
+  const { somenteLeitura, podeDecidirInscricao, avisar, ir } = useExp();
   const [aba, setAba] = useState<AbaPerfil>(abaInicial);
   const { area } = useQsAuth();
   const podePedir = SETORES_CENTRAL.includes(area);
@@ -229,7 +229,13 @@ export default function EditarPassageiro({ exp, pax, dados, resultado, posicao, 
             </Bloco>
             <PerfilConexoes pax={pax} fotoUrl={pax.foto_arquivo_id ? dados.fotos[pax.foto_arquivo_id] : null} />
             <PasseiosEExtensoes exp={exp} pax={pax} onMudou={onMudou} />
-            {admin && <LiberarExpedAmigo pax={pax} onMudou={onMudou} />}
+            {/* 23/12: o Portal do Viajante é o acesso que funciona HOJE (o app de celular ainda não
+                está no ar), e vem ANTES dele aqui. Estava atrás do `admin`, bem mais apertado que
+                o servidor (api/_expAcesso.js: gerar link = admin OU exp_pode_decidir_inscricao) —
+                então o Relacionamento, que é quem manda esses links, não via o bloco.
+                `podeDecidirInscricao` é essa MESMA regra no contexto, e já inclui o Relacionamento
+                mesmo em só-leitura. Reset de senha segue só pra admin (ele se esconde sozinho). */}
+            {podeDecidirInscricao && <LiberarExpedAmigo pax={pax} onMudou={onMudou} />}
             {/* 0487: acesso ao app nasce na venda consolidada; aqui confere, copia o convite ou revoga (era da página completa). */}
             <AcessoAppDoPassageiro clienteId={pax.cliente_id} passageiroId={pax.id} nome={pax.nome_completo} somenteLeitura={somenteLeitura} />
 

@@ -13,7 +13,7 @@ import { useCallback, useEffect, useState } from "react";
 import { supabase } from "@/lib/supabase";
 import { Aviso, Botao, Etiqueta } from "@/rel/ui";
 import type { IdaEmExpedicao } from "./cadastroUnico";
-import { copiar, rpc, useEhAdminExp } from "@/expedicoes/paginas/_admin/comum";
+import { copiar, rpc, useEhAdminExp, usePodeGerarLinkPortal } from "@/expedicoes/paginas/_admin/comum";
 import { montarMensagem } from "@/expedicoes/paginas/AcessosAmigo";
 import { formatDate, formatDateTime } from "@/expedicoes/lib/utils";
 import { pedirLinkAmigo, useModoValidacaoAmigo } from "@/expedicoes/expedamigo/servidor";
@@ -34,6 +34,9 @@ export default function ExpedAmigoDoCliente({ nome, cpf, idas, telefone, onMudou
   nome: string; cpf: string | null; idas: IdaEmExpedicao[]; telefone: string | null; onMudou: () => void;
 }) {
   const admin = useEhAdminExp();
+  // 23/12: gerar link = admin OU quem decide inscrição (o cabeçalho deste arquivo já dizia
+  // isso; o botão abaixo é que estava só pra admin, escondendo-o do Relacionamento).
+  const podeGerar = usePodeGerarLinkPortal();
   const validacao = useModoValidacaoAmigo();
   const travado = validacao !== false;
   const digitos = (cpf ?? "").replace(/\D/g, "");
@@ -150,7 +153,7 @@ export default function ExpedAmigoDoCliente({ nome, cpf, idas, telefone, onMudou
                 </span>
                 <Etiqueta tom={liberado[i.id] ? "rel" : "aviso"}>{liberado[i.id] ? "Liberado" : "Não liberado"}</Etiqueta>
                 <Botao disabled={indo === `lib-${i.id}`} onClick={() => void alternar(i)}>{liberado[i.id] ? "Bloquear" : "Liberar"}</Botao>
-                {admin && cpfOk && <Botao disabled={indo === `link-${i.id}` || travado} title={travado ? "Modo validação: link só pelo sistema antigo" : undefined}
+                {(admin || podeGerar) && cpfOk && <Botao disabled={indo === `link-${i.id}` || travado} title={travado ? "Modo validação: link só pelo sistema antigo" : undefined}
                   onClick={() => void gerarLink(i)}>{indo === `link-${i.id}` ? "Gerando…" : "Link de acesso"}</Botao>}
                 {cpfOk && <BotaoWhatsAppAcesso key={`${i.id}-${link?.idaId === i.id ? link.url : ""}`} passageiroId={i.id} nome={nome} telefone={telefone}
                   viagem={i.expedicao ?? undefined} linkExistente={link?.idaId === i.id ? link.url : null}

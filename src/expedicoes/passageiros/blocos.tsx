@@ -305,7 +305,7 @@ export function MudarExpedicao({ exp, pax, onMovido }: { exp: ExpedicaoRow; pax:
  * pelo LINK MÁGICO (botão WhatsApp/Copiar, gerado no servidor); reset no bloco abaixo.
  */
 export function LiberarExpedAmigo({ pax, onMudou }: { pax: PassageiroRow; onMudou: () => void }) {
-  const { avisar } = useExp();
+  const { avisar, somenteLeitura } = useExp();
   const [lib, setLib] = useState(Boolean(pax.liberado_expedamigo));
   const [recarga, setRecarga] = useState(0);
   const cpfOk = soDigitosCpf(pax.cpf ?? "").length === 11;
@@ -313,13 +313,16 @@ export function LiberarExpedAmigo({ pax, onMudou }: { pax: PassageiroRow; onMudo
     <Bloco titulo="ExpedAmigo (portal do viajante)">
       <div className="flex items-center gap-3 text-[13px]">
         <span className="flex-1" style={{ color: lib ? "#166534" : "var(--ink2)" }}>{lib ? "Liberado — aparece no portal do viajante" : "Não liberado — oculto no portal"}</span>
-        <Botao onClick={async () => {
+        {/* 23/12: Liberar/Bloquear escreve em passageiros, e a RLS (exp_pode_escrever + não
+            só-leitura) recusa de quem só lê. O Relacionamento não precisa dele: gerar o link
+            já libera o portal no servidor. Sem isto, o botão apareceria só pra dar erro. */}
+        {!somenteLeitura && <Botao onClick={async () => {
           const v = !lib; setLib(v);
           try { await atualizarLiberado(pax.id, v); }
           catch (e) { setLib(!v); avisar(e instanceof Error ? e.message : "Erro", "erro"); return; }
           setRecarga((n) => n + 1);
           onMudou();
-        }}>{lib ? "Bloquear" : "Liberar ExpedAmigo"}</Botao>
+        }}>{lib ? "Bloquear" : "Liberar ExpedAmigo"}</Botao>}
       </div>
       {cpfOk ? (
         <>

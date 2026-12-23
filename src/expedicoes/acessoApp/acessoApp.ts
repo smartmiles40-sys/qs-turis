@@ -114,7 +114,10 @@ export function mensagemErroAcesso(erro: unknown): string {
   const t = erro instanceof Error ? erro.message : String(erro ?? "");
   if (/sem-permissao|proibido|permission denied/i.test(t)) return "Sem permissão para o acesso ao app (só Operações, Relacionamento ou gestão).";
   if (/em-preparacao|PGRST202|could not find the function|app_viajante_acessos/i.test(t)) return "O acesso automático ao app ainda não foi ligado no banco (migration 0487).";
-  if (/nao-configurado|APP_VIAJANTE_URL/i.test(t)) return "O app ainda não está configurado no servidor (falta o endereço do app).";
+  // 23/12: a frase antiga ("falta o endereço do app") mandava o time caçar uma
+  // configuração que não resolve — o app de celular ainda não foi construído.
+  // Quem precisa dar acesso HOJE usa o Portal do Viajante, logo acima.
+  if (/nao-configurado|APP_VIAJANTE_URL/i.test(t)) return "O app de celular ainda não está no ar. Para dar acesso agora, use o link do Portal do Viajante (bloco acima).";
   if (/muitas-tentativas/i.test(t)) return "Muitos links seguidos. Espere um minuto.";
   if (/nao-autenticado|sess[aã]o expirada/i.test(t)) return "Sua sessão expirou. Entre de novo no QS.";
   return t || "Não deu certo. Tente de novo.";

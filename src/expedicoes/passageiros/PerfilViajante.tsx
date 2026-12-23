@@ -17,7 +17,7 @@ import { construirPosicoesFidelidade } from "../lib/fidelidade";
 import { listPessoas, type PessoaAgregada } from "../lib/pessoas";
 import { esquecer } from "../lib/cache";
 import type { ExpedicaoRow, PassageiroRow } from "../lib/database";
-import { carregarAba, prontidaoDe, souAdmin, type DadosAba } from "./dados";
+import { carregarAba, prontidaoDe, type DadosAba } from "./dados";
 import EditarPassageiro, { type AbaPerfil } from "./EditarPassageiro";
 
 type Props = {
@@ -41,7 +41,6 @@ export default function PerfilViajante({ paxId, exp: expDado, dados: dadosDados,
   const [exp, setExp] = useState<ExpedicaoRow | null>(expDado ?? null);
   const [dados, setDados] = useState<DadosAba | null>(null);
   const [pessoas, setPessoas] = useState<PessoaAgregada[] | null>(null);
-  const [admin, setAdmin] = useState(false);
   const [erro, setErro] = useState<string | null>(null);
 
   // Dados de quem abriu só valem enquanto estamos na expedição deles.
@@ -66,7 +65,6 @@ export default function PerfilViajante({ paxId, exp: expDado, dados: dadosDados,
     } catch (er) { setErro(er instanceof Error ? er.message : "Erro ao abrir o perfil"); }
   }, [alvo.expId, alvo.paxId, expDado, dadosProntos]);
   useEffect(() => { void carregar(); }, [carregar]);
-  useEffect(() => { souAdmin().then(setAdmin).catch(() => setAdmin(false)); }, []);
   const carregarPessoas = useCallback((fresco = false) => {
     if (fresco) esquecer("passageiros");
     listPessoas().then(setPessoas).catch(() => setPessoas([]));
@@ -91,7 +89,7 @@ export default function PerfilViajante({ paxId, exp: expDado, dados: dadosDados,
     return <Gaveta aberta titulo="Abrindo perfil…" onFechar={onFechar}><Carregando /></Gaveta>;
   }
   return (
-    <EditarPassageiro key={pax.id} exp={exp} pax={pax} dados={dados} resultado={resultado} posicao={posicao} admin={admin}
+    <EditarPassageiro key={pax.id} exp={exp} pax={pax} dados={dados} resultado={resultado} posicao={posicao}
       abaInicial={abaInicial} pessoa={pessoa}
       abrirReserva={(expId, outroPax) => { setDados(null); setExp(null); setAlvo({ expId, paxId: outroPax }); }}
       onFechar={onFechar} onMudou={mudou}
