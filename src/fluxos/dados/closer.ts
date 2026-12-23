@@ -123,7 +123,7 @@ export const CLOSER: SetorFluxo = {
           regras: ["Assinou, o sino toca (23/12): quem enviou o contrato e o closer dono do cartão recebem o aviso na hora, com o nome de quem assinou, a viagem e, na família, quantos contratos já voltaram (\"2 de 4\"). Clicar abre o cartão. Vale pelos três caminhos: o ZapSign avisando, a conferência de hora em hora e o \"Assinou por fora\" do modo manual — quem marcou na mão não recebe aviso de si mesmo.", "Menor: o responsável assina.", "Contrato assinado não pode ser cancelado.", "Dados corrigidos no contrato voltam pra ficha.", "Salvar rascunho guarda o que foi digitado (um por pessoa), sem enviar nada nem mudar a etapa; some quando o contrato é enviado.", "\"Enviar para todos\" usa o rascunho de quem tem.", "Na família dá pra copiar os dados da viagem do contrato de outra pessoa; dados pessoais e valor nunca são copiados.", "Modo manual pra contrato feito por fora.", "Rel e Ops também mandam contrato."],
           proximos: [{ id: "clo-consolidar" }],
           status: "no-ar", obs: "Precisa de ZAPSIGN_API_TOKEN na Vercel; sem ele, só modo manual.",
-          arquivos: ["src/closer/ContratoBloco.tsx", "api/_contrato.js", "api/_contratoRascunho.js", "supabase/migrations/0543_aviso_contrato_assinado.sql"],
+          arquivos: ["src/closer/ContratoBloco.tsx", "api/_contrato.js", "api/_contratoRascunho.js", "supabase/migrations/0544_aviso_contrato_assinado.sql"],
         },
         {
           id: "clo-consolidar", titulo: "3. Lançar venda", quem: "Closer", tela: "Card › Lançar venda",

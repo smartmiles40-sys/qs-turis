@@ -1,4 +1,4 @@
--- 0543_aviso_contrato_assinado.sql
+-- 0544_aviso_contrato_assinado.sql
 -- -----------------------------------------------------------------------------
 -- AVISO DE CONTRATO ASSINADO (Toni, 23/12/2026): "tem algum aviso quando o
 -- passageiro assina?". Não tinha. O ZapSign avisava o QS, o QS gravava o status
