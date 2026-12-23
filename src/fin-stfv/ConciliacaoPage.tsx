@@ -7,7 +7,7 @@ import { buscarAbertos } from "./buscaConciliacao";
 import { periodoDoOfx, ultimoPeriodo,
   AUTO_ROTULO, abertosParaConciliar, arquivar, buscarAsaas, ultimaSyncAsaas, type SyncAsaas, conciliarComNovo, conciliarComParcela, conciliarComTransferencia, desfazerConciliacao, importarExtrato, janela,
   lerOfx, linhasDoBanco, pendenciasPorConta, sugerir, type LinhaBanco,
-  abertosDoTipo, conciliarComVarias, valorFinalItem,
+  abertosDoTipo, conciliarComVarias, valorFinalItem, baixasParaJuntar, conciliarJuntando, type BaixaJa,
 } from "./conciliacao";
 import { Botao, Campo, CategoriaSelect, CentroSelect, ContaSelect, Entrada, PessoaPicker, Sel, msgErro, useAviso, useCad, useIndices } from "./comp";
 import { PessoaModal } from "./CadastrosPages";
@@ -159,7 +159,7 @@ export function LinhaConc({ l, abertos, onFeito, onErro }: { l: LinhaBanco; aber
   /** 14/12 (Milena): cadastrar cliente/fornecedor direto daqui — 15/12: no formulário completo (CPF/CNPJ…), nome já preenchido. */
   const [cadastrando, setCadastrando] = useState<string | null>(null);
   const sug = useMemo(() => sugerir(l, abertos), [l, abertos]);
-  const [aba, setAba] = useState<"sug" | "novo" | "transf" | "buscar">(sug.length ? "sug" : "novo");
+  const [aba, setAba] = useState<"sug" | "novo" | "transf" | "buscar" | "ja">(sug.length ? "sug" : "novo");
   const [desc, setDesc] = useState(l.descricao ?? "");
   const [cat, setCat] = useState<string | null>(null);
   const [pessoa, setPessoa] = useState<string | null>(null);
@@ -203,6 +203,7 @@ export function LinhaConc({ l, abertos, onFeito, onErro }: { l: LinhaBanco; aber
           <button type="button" role="tab" aria-selected={aba === "novo"} onClick={() => setAba("novo")}>Novo lançamento</button>
           <button type="button" role="tab" aria-selected={aba === "transf"} onClick={() => setAba("transf")}>Nova transferência</button>
           <button type="button" role="tab" aria-selected={aba === "buscar"} onClick={() => setAba("buscar")}>Buscar lançamento</button>
+          <button type="button" role="tab" aria-selected={aba === "ja"} onClick={() => setAba("ja")} title="Repasse (ex.: Pagar.me) de clientes que já estão baixados">Já baixados</button>
         </div>
         {aba === "sug" && (!sug.length ? <p style={{ fontSize: 13, color: "var(--ink3)" }}>Nenhum lançamento em aberto com o mesmo valor perto dessa data.</p> : sug.map((s) => (
           <div key={s.parcela.id} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, padding: "6px 0", borderBottom: "1px solid var(--line)" }}>
@@ -242,6 +243,7 @@ export function LinhaConc({ l, abertos, onFeito, onErro }: { l: LinhaBanco; aber
           </div>
         )}
         {aba === "buscar" && <BuscarVarios l={l} ocupado={ocupado} rodar={rodar} />}
+        {aba === "ja" && <JuntarBaixados l={l} ocupado={ocupado} rodar={rodar} />}
       </div>
     </div>
   );
@@ -339,6 +341,71 @@ function BuscarVarios({ l, ocupado, rodar }: { l: LinhaBanco; ocupado: boolean; 
           {dif > 0 ? `Faltam R$ ${brl(dif)}: marque mais lançamentos ou some juros/multa.` : `Passou R$ ${brl(-dif)}: diminua o valor a baixar (fica parcial) ou lance desconto.`}
         </p>
       )}
+    </div>
+  );
+}
+
+// ── 23/12 (Milena): "Já baixados" — o banco mostra UM valor (repasse da Pagar.me) de vários clientes que JÁ estão
+// baixados (vieram do Conta Azul). Marca as baixas até bater; não baixa de novo, só liga. Sobrou = taxa do repasse.
+function JuntarBaixados({ l, ocupado, rodar }: { l: LinhaBanco; ocupado: boolean; rodar: (fn: () => Promise<void>, msg: string) => Promise<void> }) {
+  const idx = useIndices();
+  const [lista, setLista] = useState<BaixaJa[] | null>(null);
+  const [erro, setErro] = useState<string | null>(null);
+  const [q, setQ] = useState("");
+  const [marc, setMarc] = useState<Set<string>>(new Set());
+  const [cat, setCat] = useState<string | null>(null);
+  useEffect(() => { let vivo = true; baixasParaJuntar(l).then((x) => { if (vivo) setLista(x); }).catch((e) => { if (vivo) { setLista([]); setErro(msgErro(e)); } }); return () => { vivo = false; }; }, [l]);
+  const banco = r2(Math.abs(l.valor));
+  const nomeDe = (b: BaixaJa) => (b.pessoa_id ? idx.pessoa[b.pessoa_id]?.nome ?? "" : "");
+  const escolhidas = (lista ?? []).filter((b) => marc.has(b.id));
+  const soma = r2(escolhidas.reduce((s, b) => s + b.valor, 0));
+  const dif = r2(soma - banco);
+  const bate = escolhidas.length > 0 && Math.abs(dif) < 0.005;
+  const comTaxa = escolhidas.length > 0 && dif > 0.004;
+  const t = semAcento(q.trim().toLowerCase());
+  const visiveis = (lista ?? []).filter((b) => !t || semAcento(`${b.descricao} ${nomeDe(b)} ${brl(b.valor)} ${dataBR(b.data)}`.toLowerCase()).includes(t));
+  const alternar = (id: string) => setMarc((m) => { const n = new Set(m); if (n.has(id)) n.delete(id); else n.add(id); return n; });
+  const doDia = visiveis.filter((b) => b.data === l.data);
+  return (
+    <div>
+      <p style={{ fontSize: 12.5, color: "var(--ink3)", margin: "0 0 6px" }}>
+        Baixas que <b>já estão lançadas</b> nesta conta (até 15 dias antes). Marque as que formam este valor do banco: nada é baixado de novo, só fica ligado.
+      </p>
+      <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
+        <div style={{ flex: 1 }}><Entrada placeholder="Cliente, descrição, valor ou data" value={q} onChange={(e) => setQ(e.target.value)} /></div>
+        {doDia.length > 0 && <Botao variante="secundario" disabled={ocupado} onClick={() => setMarc(new Set([...marc, ...doDia.map((b) => b.id)]))}>Marcar as do dia {dataBR(l.data)} ({doDia.length})</Botao>}
+        {marc.size > 0 && <Botao variante="fantasma" disabled={ocupado} onClick={() => setMarc(new Set())}>Limpar</Botao>}
+      </div>
+      {erro && <p style={{ color: "var(--err-ink)", fontSize: 12.5 }}>{erro}</p>}
+      {lista === null ? <p style={{ fontSize: 12.5, color: "var(--ink3)", marginTop: 6 }}>Carregando baixas…</p> : (
+        <div style={{ maxHeight: 300, overflowY: "auto", marginTop: 4 }}>
+          {visiveis.map((b) => (
+            <label key={b.id} style={{ display: "flex", alignItems: "center", gap: 8, padding: "6px 0", borderBottom: "1px solid var(--line)", fontSize: 13, cursor: "pointer" }}>
+              <input type="checkbox" className="stfv-chk" checked={marc.has(b.id)} onChange={() => alternar(b.id)} />
+              <span style={{ flex: 1, minWidth: 0 }}><b>{nomeDe(b) || b.descricao}</b>{nomeDe(b) ? ` · ${b.descricao}` : ""} · baixado em {dataBR(b.data)}</span>
+              <span style={{ whiteSpace: "nowrap" }}><b>R$ {brl(b.valor)}</b></span>
+            </label>
+          ))}
+          {!visiveis.length && <p style={{ fontSize: 12.5, color: "var(--ink3)", marginTop: 6 }}>Nenhuma baixa solta nesta conta perto dessa data.</p>}
+        </div>
+      )}
+      <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 16, marginTop: 10, fontSize: 13 }}>
+        <span>Banco: <b>R$ {brl(banco)}</b></span>
+        <span>Marcadas ({escolhidas.length}): <b>R$ {brl(soma)}</b></span>
+        <span>Diferença: <b style={{ color: bate ? "var(--green, #15803D)" : "var(--warn-ink)" }}>R$ {brl(r2(banco - soma))}</b></span>
+        <span style={{ flex: 1 }} />
+        <Botao variante="primario" disabled={ocupado || !(bate || (comTaxa && cat))}
+          onClick={() => rodar(() => conciliarJuntando(l, escolhidas, comTaxa && cat ? { categoria_id: cat } : null), `Conciliado com ${escolhidas.length} baixa(s) já lançada(s)${comTaxa ? " + taxa do repasse" : ""}.`)}>
+          Conciliar{escolhidas.length > 1 ? ` ${escolhidas.length} baixas` : ""}
+        </Botao>
+      </div>
+      {comTaxa && (
+        <div style={{ display: "grid", gap: 6, marginTop: 8, gridTemplateColumns: "minmax(240px, 360px)" }}>
+          <p style={{ fontSize: 12.5, color: "var(--ink2)", margin: 0 }}>O banco veio R$ {brl(dif)} menor que as baixas: é a taxa do repasse? Escolha a categoria e ela entra como despesa já paga em {dataBR(l.data)}.</p>
+          <Campo rotulo="Categoria da taxa *"><CategoriaSelect tipo={l.valor < 0 ? "receita" : "despesa"} value={cat} onChange={setCat} /></Campo>
+        </div>
+      )}
+      {escolhidas.length > 0 && dif < -0.004 && <p style={{ fontSize: 12, color: "var(--ink3)", marginTop: 4 }}>Faltam R$ {brl(-dif)}: marque mais baixas.</p>}
     </div>
   );
 }
