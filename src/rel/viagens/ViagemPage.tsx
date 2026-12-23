@@ -56,6 +56,7 @@ import { correcaoDisponivel, correcoesDaViagem, type Correcao } from "../lib/cor
 import { conferidosDoHistorico, jaAconteceu } from "../lib/conferencia";
 import "./viagem-ficha.css";
 import CancelarVendaModal from "@/cancelamento/CancelarVendaModal";
+import FinanceiroDaViagem from "@/venda/FinanceiroDaViagem";
 
 const moeda = (n: number | null) => (n == null ? "" : n.toLocaleString("pt-BR", { style: "currency", currency: "BRL" }));
 
@@ -262,7 +263,7 @@ export default function ViagemPage({ id, onVoltar, onAbrirCliente, onAbrirConver
   const [aba, setAba] = useState<"dia" | "tipo">("dia");
   // 24/11 (Bruno): a ficha em abas — Viagem · Passageiros · Emissão futura (nada repetido entre elas)
   const [ajustes, setAjustes] = useState(false);
-  const [tela, setTela] = useState<"viagem" | "pax" | "emissao">("viagem");
+  const [tela, setTela] = useState<"viagem" | "pax" | "emissao" | "financeiro">("viagem");
   // pra prontidão e a lateral (o TudoDaViagem e a Jornada carregam os seus)
   const [comps, setComps] = useState<Componente[] | null>(null);
   const [docs, setDocs] = useState<DocResumo[] | null>(null);
@@ -516,6 +517,8 @@ export default function ViagemPage({ id, onVoltar, onAbrirCliente, onAbrirConver
           ["viagem", "Viagem", null, false],
           ["pax", "Passageiros", pass.filter((p) => p.cliente).length, false],
           ["emissao", "Emissão futura", nEmissao, nEmissao > 0],
+          // 23/12 (Everton): situação do cliente nos pagamentos (só vendas do Agente Pro)
+          ["financeiro", "Financeiro", null, false],
         ] as const).map(([k, r, n, alerta]) => (
           <button key={k} type="button" role="tab" id={`vf-aba-${k}`} aria-selected={tela === k} aria-controls={`vf-painel-${k}`} onClick={() => setTela(k)}>
             {r}{n != null && <span className={`vf-abas__n${alerta ? " vf-abas__n--alerta" : ""}`}>{n}</span>}
@@ -652,6 +655,12 @@ export default function ViagemPage({ id, onVoltar, onAbrirCliente, onAbrirConver
         <div id="vf-painel-emissao" role="tabpanel" aria-labelledby="vf-aba-emissao">
           <EmissaoFutura viagemId={v.id} comps={comps} quadros={pront.quadros} carregando={carregandoPront}
             dataIda={v.data_embarque} ativa={ativa} onMudou={revisou} />
+        </div>
+      )}
+
+      {tela === "financeiro" && (
+        <div id="vf-painel-financeiro" role="tabpanel" aria-labelledby="vf-aba-financeiro">
+          <FinanceiroDaViagem viagemId={v.id} />
         </div>
       )}
 

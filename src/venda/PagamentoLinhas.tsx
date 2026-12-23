@@ -20,6 +20,7 @@ import GerarPixVenda, { type ContextoPix } from "./GerarPixVenda";
 import AnexarComprovante, { type ComprovantesDoRef } from "./GerarComprovanteVenda";
 import { excluirLinkQs, gerarLinkQs, textoVencimento, type LinkQs } from "./GerarLinkVenda";
 import { marcaDoLink } from "./juntarLinks";
+import { temNomeESobrenome } from "./codigoVenda";
 import { DocumentoDeOutraFicha, cpfValido, salvarPessoa, soDigitos } from "@/clientes/cadastro/api";
 import JuntarFichas from "@/clientes/cadastro/JuntarFichas";
 import EscolhaPagador, { PAGADOR_PF, pagadorDosLinks, problemaPj, type Pagador } from "./Pagador";
@@ -90,7 +91,8 @@ function LinkDaLinha({ linha, links, pagador, pessoas, onMarcar }: { linha: Linh
   const ondeOCpf = outroPagador
     ? `Preencha o CPF de ${quemPaga.nome} (em Quem viaja junto) pra gerar o link — ele fica no nome e CPF de quem paga esta linha.`
     : "Preencha o CPF de quem compra (em Quem comprou) pra gerar o link — o link fica no nome e CPF do cliente.";
-  const problema = problemaPj(pagador) ?? (semCpf ? `${ondeOCpf} Se quem paga é uma empresa, escolha Empresa (CNPJ) acima.` : null) ?? (!(total >= 5) ? "Coloque o valor da linha pra gerar o link." : !linha.data ? "Coloque a data da linha (até quando o cliente paga) pra gerar o link." : n > max || n < min ? (recorrente ? "Recorrente: de 2 a 24 meses (campo Parcelas)." : "Pagar.me: até 12 parcelas.") : null);
+  const semSobrenome = !pj && !temNomeESobrenome(quemPaga.nome);
+  const problema = problemaPj(pagador) ?? (semSobrenome ? `Coloque o nome E o sobrenome de ${quemPaga.nome.trim() || "quem paga"} pra gerar o link: é o que identifica o pagamento no Asaas/Pagar.me.` : null) ?? (semCpf ? `${ondeOCpf} Se quem paga é uma empresa, escolha Empresa (CNPJ) acima.` : null) ?? (!(total >= 5) ? "Coloque o valor da linha pra gerar o link." : !linha.data ? "Coloque a data da linha (até quando o cliente paga) pra gerar o link." : n > max || n < min ? (recorrente ? "Recorrente: de 2 a 24 meses (campo Parcelas)." : "Pagar.me: até 12 parcelas.") : null);
   async function gerar() {
     if (problema) { setErro(problema); return; }
     setGerando(true); setErro(null);
