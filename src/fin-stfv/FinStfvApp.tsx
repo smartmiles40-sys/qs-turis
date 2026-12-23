@@ -32,6 +32,9 @@ import DreModelosPage from "./DreModelosPage";
 import { FluxoCaixaPage, InadimplentesPage } from "./RelatoriosPages";
 import { ANALISES, AnalisePage, DrePage, RELATORIOS, RelatoriosHub } from "./AnalisesPages";
 import QuadroPagamentos, { contarPagamentosPendentes } from "@/solicitacoes/QuadroPagamentos";
+// 22/12: solicitação de pagamento ligada ao Contas a pagar (provisionar/pagar lança aqui).
+import { LigacaoCtx } from "@/solicitacoes/ligacaoContasPagar";
+import { ligacaoContasPagar } from "./ligacaoSolicitacao";
 import AtendimentosPage, { FaixaDoAtendimento } from "@/fin/atendimentos/AtendimentosPage";
 import { supabase } from "@/lib/supabase";
 import { ICONE_KANBAN, ITEM_KANBAN, abrirKanban } from "@/kanban/entrada";
@@ -228,7 +231,11 @@ export default function FinStfvApp() {
               {tela === "movimentacoes" && <MovimentacoesBanco />}
               {tela === "conferencia" && <ConferenciaVendas podeEditarColunas={!soReceber} onMudou={() => contarVendasAConferir().then(setPendConf).catch(() => undefined)} />}
               {tela === "cartao" && <ComprasCartaoPage />}
-              {tela === "solicitacoes" && <QuadroPagamentos onMudou={() => contarPagamentosPendentes().then(setPendPag).catch(() => undefined)} />}
+              {tela === "solicitacoes" && (
+                <LigacaoCtx.Provider value={ligacaoContasPagar}>
+                  <QuadroPagamentos onMudou={() => contarPagamentosPendentes().then(setPendPag).catch(() => undefined)} />
+                </LigacaoCtx.Provider>
+              )}
               {tela === "contas" && <ContasFinanceirasPage />}
               {tela === "categorias" && <CategoriasPage />}
               {tela === "centros" && <CentrosCustoPage />}

@@ -15,6 +15,7 @@ import {
 } from "./pagamento";
 import type { Solicitacao } from "./lib";
 import { centrosDeCusto, nomeDoCentro, type CentroCusto } from "./centrosCusto";
+import { LIGA_NO_CONTAS_PAGAR, faltaCp, useLigacaoContasPagar, type DadosCp, type SituacaoCp } from "./ligacaoContasPagar";
 
 
 const hoje = () => new Date().toLocaleDateString("en-CA", { timeZone: "America/Sao_Paulo" });
@@ -314,10 +315,24 @@ export function PagamentoNoDetalhe({ s, f, financeiro, onMudou }: { s: Solicitac
   const [docs, setDocs] = useState<File[]>([]);
   const [baixa, setBaixa] = useState<{ id: string; data: string; valor: string } | null>(null);
   const [provData, setProvData] = useState("");
+  // 22/12: no Financeiro - STFV, provisionar/pagar também lança no Contas a pagar.
+  const lig = useLigacaoContasPagar();
+  const liga = !!lig && financeiro && !!f && LIGA_NO_CONTAS_PAGAR(f.tipo);
+  const [sit, setSit] = useState<SituacaoCp | null | undefined>(undefined);
+  const [cp, setCp] = useState<DadosCp>({ categoria_id: null, centro_custo_id: null, conta_id: null });
+  const solCp = { id: s.id, numero: s.numero, titulo: s.titulo, criado_por_nome: s.criado_por_nome, sobre_nome: s.sobre_nome };
 
   const carregar = useCallback(async () => {
-    try { setD(await carregarPagamento(s.id)); } catch (e) { setErro(e instanceof Error ? e.message : "Não carregou o pagamento."); }
-  }, [s.id]);
+    try {
+      setD(await carregarPagamento(s.id));
+      if (liga) {
+        const x = await lig!.situacao(s.numero).catch(() => undefined);
+        setSit(x);
+        setCp((c) => ({ ...c, categoria_id: x?.categoria_id ?? c.categoria_id, centro_custo_id: x?.centro_custo_id ?? c.centro_custo_id ?? (f?.centro_custo_id || null) }));
+      }
+    } catch (e) { setErro(e instanceof Error ? e.message : "Não carregou o pagamento."); }
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [s.id, liga]);
   useEffect(() => { void carregar(); setLink(""); setObs(""); setPagoEm(hoje()); setValor(f?.valor ?? ""); setComprovante([]); setDocs([]); setBaixa(null); setErro(null);
     setProvData(f?.data_limite && f.data_limite >= hoje() ? f.data_limite : hoje()); }, [carregar, s.atualizado_em, f?.valor, f?.data_limite]);
 
@@ -330,9 +345,39 @@ export function PagamentoNoDetalhe({ s, f, financeiro, onMudou }: { s: Solicitac
   const valorNum = (t: string) => { const n = valorDe({ valor: t }); return t.trim() && n > 0 ? n : null; };
 
   async function marcarPago() {
+    const falta = liga ? faltaCp(cp, true) : null;
+    if (falta) { setErro(falta); return; }
     await rodar(async () => {
       for (const a of comprovante) await anexarArquivo(s.id, "comprovante", a);
       await acaoPagamento(s.id, "pago", { data: pagoEm, valor: valorNum(valor), obs });
+      if (liga) {
+        try { await lig!.pagar(solCp, f!, { data: pagoEm, valor: valorNum(valor), d: cp }); }
+        catch (e) { throw new Error(`Pedido marcado como pago, mas a baixa no Contas a pagar falhou: ${e instanceof Error ? e.message : e}. Use "Lançar no Contas a pagar".`); }
+      }
+    });
+  }
+  /** Provisiona no pedido e no Contas a pagar; se o pedido recusar, desfaz o lançamento. */
+  async function provisionarLigado(data: string | null) {
+    const falta = liga ? faltaCp(cp) : null;
+    if (falta) { setErro(falta); return; }
+    await rodar(async () => {
+      const desfazer = liga ? await lig!.provisionar(solCp, f!, data, cp) : null;
+      try { await acaoPagamento(s.id, "provisionar", { data: data ?? undefined, obs }); }
+      catch (e) { await desfazer?.().catch(() => undefined); throw e; }
+    });
+  }
+  /** Pedido antigo (de antes da ligação) ou que falhou: lança agora. */
+  async function lancarAgora() {
+    const pago = !!d?.feito?.pago_em;
+    const falta = faltaCp(cp, pago);
+    if (falta) { setErro(falta); return; }
+    await rodar(async () => {
+      if (pago) await lig!.pagar(solCp, f!, { data: d!.feito!.pago_em!, valor: d!.feito!.pago_valor, d: cp });
+      else await lig!.provisionar(solCp, f!, d?.feito?.provisionado_para ?? null, cp);
+      for (const x of d?.parcelas ?? []) if (x.status === "pago" && x.pago_em) {
+        if (!cp.conta_id) throw new Error("Escolha a conta que pagou as parcelas já pagas.");
+        await lig!.pagar(solCp, f!, { data: x.pago_em, valor: x.pago_valor, d: cp, parcela: x.numero });
+      }
     });
   }
 
@@ -340,6 +385,16 @@ export function PagamentoNoDetalhe({ s, f, financeiro, onMudou }: { s: Solicitac
   return (
     <section className="rel-card p-3 space-y-3" aria-label="Pagamento">
       <p className="text-[11px] font-bold uppercase tracking-wide" style={{ color: "var(--ink3)" }}>Pagamento no Financeiro</p>
+      {liga && sit && (
+        <Aviso tom="ok">✓ No Contas a pagar como SOL-{s.numero}{sit.parcelas > 1 ? ` · ${sit.parcelas} parcelas, ${sit.pagas} paga(s)` : sit.pagas ? " · pago" : " · a pagar"}.</Aviso>
+      )}
+      {liga && sit === null && (d?.feito?.provisionado_para || d?.feito?.pago_em || (d?.parcelas.length ?? 0) > 0) && (
+        <div className="rounded-xl p-3 space-y-2 border" style={{ borderColor: "#F59E0B" }}>
+          <p className="text-[13px] font-semibold" style={{ color: "var(--ink)" }}>Este pedido ainda não está no Contas a pagar.</p>
+          <lig.Campos valor={cp} onChange={setCp} conta={!!d?.feito?.pago_em || !!d?.parcelas.some((x) => x.status === "pago")} />
+          <Botao variante="primario" disabled={ocupado} onClick={() => void lancarAgora()}>{ocupado ? "Lançando…" : "Lançar no Contas a pagar"}</Botao>
+        </div>
+      )}
 
       {/* O que já foi feito */}
       {d?.feito?.link && (
@@ -371,7 +426,7 @@ export function PagamentoNoDetalhe({ s, f, financeiro, onMudou }: { s: Solicitac
                     {x.status === "pago" ? `Paga em ${dataBr(x.pago_em)}` : x.status === "cancelado" ? "Cancelada" : atrasada ? "Atrasada" : "A pagar"}
                   </Etiqueta>
                   {financeiro && x.status === "a_pagar" && <Botao disabled={ocupado} onClick={() => setBaixa({ id: x.id, data: hoje(), valor: String(x.valor).replace(".", ",") })}>Marcar paga</Botao>}
-                  {financeiro && x.status === "pago" && <Botao variante="fantasma" disabled={ocupado} onClick={() => void rodar(() => acaoParcela(x.id, "desfazer"))}>Desfazer</Botao>}
+                  {financeiro && x.status === "pago" && <Botao variante="fantasma" disabled={ocupado} onClick={() => void rodar(async () => { await acaoParcela(x.id, "desfazer"); if (liga && sit) await lig!.desfazerPagamento(solCp, x.numero); })}>Desfazer</Botao>}
                 </li>
               );
             })}
@@ -380,7 +435,17 @@ export function PagamentoNoDetalhe({ s, f, financeiro, onMudou }: { s: Solicitac
             <div className="flex flex-wrap items-end gap-2 mt-2">
               <Campo rotulo="Pago em"><input type="date" className="rel-input" max={hoje()} value={baixa.data} onChange={(e) => setBaixa({ ...baixa, data: e.target.value })} /></Campo>
               <Campo rotulo="Valor pago"><Entrada inputMode="decimal" value={baixa.valor} onChange={(e) => setBaixa({ ...baixa, valor: e.target.value })} /></Campo>
-              <Botao variante="primario" disabled={ocupado || !baixa.data} onClick={() => void rodar(async () => { await acaoParcela(baixa.id, "pago", { data: baixa.data, valor: valorNum(baixa.valor) }); setBaixa(null); })}>Confirmar</Botao>
+              {liga && sit && <div className="w-full"><lig.Campos valor={cp} onChange={setCp} conta /></div>}
+              <Botao variante="primario" disabled={ocupado || !baixa.data} onClick={() => {
+                const falta = liga && sit ? faltaCp(cp, true) : null;
+                if (falta) { setErro(falta); return; }
+                void rodar(async () => {
+                  await acaoParcela(baixa.id, "pago", { data: baixa.data, valor: valorNum(baixa.valor) });
+                  const num = d?.parcelas.find((x) => x.id === baixa.id)?.numero;
+                  if (liga && sit && num) await lig!.pagar(solCp, f!, { data: baixa.data, valor: valorNum(baixa.valor), d: cp, parcela: num });
+                  setBaixa(null);
+                });
+              }}>Confirmar</Botao>
               <Botao variante="fantasma" onClick={() => setBaixa(null)}>Voltar</Botao>
             </div>
           )}
@@ -425,13 +490,14 @@ export function PagamentoNoDetalhe({ s, f, financeiro, onMudou }: { s: Solicitac
             <div className="flex flex-wrap items-center gap-2">
               <Etiqueta tom="aviso">Provisionado para {dataBr(d.feito.provisionado_para)}</Etiqueta>
               <span className="text-[12.5px]" style={{ color: "var(--ink3)" }}>Um dia antes vai para Realizar pagamento.</span>
-              <Botao variante="fantasma" disabled={ocupado} onClick={() => void rodar(() => acaoPagamento(s.id, "desprovisionar"))}>Tirar de provisionado</Botao>
+              <Botao variante="fantasma" disabled={ocupado} onClick={() => void rodar(async () => { if (liga) await lig!.desprovisionar(solCp); await acaoPagamento(s.id, "desprovisionar"); })}>Tirar de provisionado</Botao>
             </div>
           ) : (
             <div className="flex flex-wrap items-end gap-2 pb-2.5 border-b" style={{ borderColor: "var(--line)" }}>
               <p className="w-full text-[13px] font-semibold" style={{ color: "var(--ink)" }}>Conferiu e vai pagar depois? Provisione com a data.</p>
               <Campo rotulo="Vai pagar em"><input type="date" className="rel-input" value={provData} onChange={(e) => setProvData(e.target.value)} /></Campo>
-              <Botao disabled={ocupado || !provData} onClick={() => void rodar(() => acaoPagamento(s.id, "provisionar", { data: provData }))}>{ocupado ? "Salvando…" : "Mover para provisionado"}</Botao>
+              {liga && <lig.Campos valor={cp} onChange={setCp} />}
+              <Botao disabled={ocupado || !provData} onClick={() => void provisionarLigado(provData)}>{ocupado ? "Salvando…" : "Mover para provisionado"}</Botao>
             </div>
           ))}
           {(k === "pix" || k === "cartao") && (<>
@@ -442,6 +508,7 @@ export function PagamentoNoDetalhe({ s, f, financeiro, onMudou }: { s: Solicitac
             </div>
             {!temComprovante && <EscolherArquivos arquivos={comprovante} onMudar={setComprovante} rotulo="Escolher o comprovante" multiplo={false} />}
             {temComprovante && <p className="text-[12.5px]" style={{ color: "var(--ink3)" }}>Comprovante já anexado.</p>}
+            {liga && <lig.Campos valor={cp} onChange={setCp} conta />}
             <Entrada value={obs} onChange={(e) => setObs(e.target.value)} placeholder="Observação (opcional)" maxLength={500} aria-label="Observação" />
             <Botao variante="primario" disabled={ocupado || !pagoEm || (!temComprovante && comprovante.length === 0)} onClick={() => void marcarPago()}>
               {ocupado ? "Salvando…" : "Marcar como pago"}
@@ -452,7 +519,8 @@ export function PagamentoNoDetalhe({ s, f, financeiro, onMudou }: { s: Solicitac
               Conferiu? Provisione: vira {Number(f.parcelas) > 1 ? `${f.parcelas} parcelas` : "1 conta"} “a pagar” na aba Provisionado, a partir de {dataBr(f.vencimento)}.
             </p>
             <Entrada value={obs} onChange={(e) => setObs(e.target.value)} placeholder="Observação (opcional)" maxLength={500} aria-label="Observação" />
-            <Botao variante="primario" disabled={ocupado} onClick={() => void rodar(() => acaoPagamento(s.id, "provisionar", { obs }))}>{ocupado ? "Salvando…" : "Provisionar"}</Botao>
+            {liga && <lig.Campos valor={cp} onChange={setCp} />}
+            <Botao variante="primario" disabled={ocupado} onClick={() => void provisionarLigado(null)}>{ocupado ? "Salvando…" : "Provisionar"}</Botao>
           </>)}
           <p className="text-[11.5px]" style={{ color: "var(--ink3)" }}>{k === "pix" || k === "cartao" ? "Provisionar não fecha o pedido; marcar como pago" : "Isso"} conclui o pedido e avisa quem pediu. Faltou informação? Use <b>Pedir ajuste</b>.</p>
         </div>

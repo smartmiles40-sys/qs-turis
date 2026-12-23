@@ -19,6 +19,7 @@
 // -----------------------------------------------------------------------------
 import { useCallback, useEffect, useMemo, useState, type MouseEvent } from "react";
 import SolicitacaoDetalhe from "./SolicitacaoDetalhe";
+import { LIGA_NO_CONTAS_PAGAR, faltaCp, useLigacaoContasPagar, type DadosCp } from "./ligacaoContasPagar";
 import { NOME_SETOR, type Setor } from "./lib";
 import {
   NOME_TIPO_PAG, TIPO_PAG_DO, acaoPagamento, dataBr, dinheiro, lerPagamento, listarAgenda, listarPagamentos, textoFinalidade, valorDe, venceEm, type Pagamento,
@@ -101,14 +102,20 @@ export default function QuadroPagamentos({ deSetor, onMudou }: {
   const [busca, setBusca] = useState("");
   const [verFechados, setVerFechados] = useState(false);
   const [agenda, setAgenda] = useState<Map<string, string>>(new Map());
-  const [provisionando, setProvisionando] = useState<{ id: string; data: string } | null>(null);
+  const [provisionando, setProvisionando] = useState<{ id: string; data: string; d: DadosCp } | null>(null);
+  // 22/12: no Financeiro - STFV o quadro vem ligado ao Contas a pagar (contexto).
+  const lig = useLigacaoContasPagar();
+  const [vinc, setVinc] = useState<Set<number>>(new Set());
   const [ocupado, setOcupado] = useState(false);
   const financeiro = !deSetor;
 
   const carregar = useCallback(async () => {
-    try { const [l, ag] = await Promise.all([listarPagamentos(45), listarAgenda()]); setLista(l); setAgenda(ag); setErro(null); }
+    try {
+      const [l, ag, v] = await Promise.all([listarPagamentos(45), listarAgenda(), lig ? lig.vinculados().catch(() => new Set<number>()) : Promise.resolve(new Set<number>())]);
+      setLista(l); setAgenda(ag); setVinc(v); setErro(null);
+    }
     catch (e) { setErro(e instanceof Error ? e.message : "Não carregou."); setLista([]); }
-  }, []);
+  }, [lig]);
   useEffect(() => { void carregar(); const t = setInterval(() => void carregar(), 60_000); return () => clearInterval(t); }, [carregar]);
 
   const filtrada = useMemo(() => {
@@ -123,9 +130,19 @@ export default function QuadroPagamentos({ deSetor, onMudou }: {
     return l;
   };
 
-  async function provisionar(id: string, data: string) {
+  async function provisionar(p: Pagamento, data: string, d: DadosCp) {
+    const f = lerPagamento(p.formulario);
+    const liga = !!lig && !!f && LIGA_NO_CONTAS_PAGAR(f.tipo);
+    const falta = liga ? faltaCp(d) : null;
+    if (falta) { setErro(falta); return; }
     setOcupado(true); setErro(null);
-    try { await acaoPagamento(id, "provisionar", { data }); setProvisionando(null); await carregar(); onMudou?.(); }
+    try {
+      // 1º o Contas a pagar; se o pedido não aceitar, desfaz o lançamento.
+      const desfazer = liga ? await lig!.provisionar(p, f!, data, d) : null;
+      try { await acaoPagamento(p.id, "provisionar", { data }); }
+      catch (e) { await desfazer?.().catch(() => undefined); throw e; }
+      setProvisionando(null); await carregar(); onMudou?.();
+    }
     catch (e) { setErro(e instanceof Error ? e.message : "Não provisionou."); }
     finally { setOcupado(false); }
   }
@@ -162,10 +179,13 @@ export default function QuadroPagamentos({ deSetor, onMudou }: {
         {p.pag_pago_em && <div style={{ fontSize: 11.5, color: "var(--green, #15803D)", marginTop: 2 }}>✓ pago em {dataBr(p.pag_pago_em)}{p.pag_feito_por_nome ? ` · ${p.pag_feito_por_nome.split(" ")[0]}` : ""}</div>}
         {p.pag_parcelas_abertas > 0 && <div style={{ fontSize: 11.5, color: "var(--ink3)" }}>{p.pag_parcelas_abertas} parcela(s) a pagar · {p.pag_parcelas_pagas} paga(s)</div>}
         {agendado && (() => { const x = selo(quando!); return <div style={{ fontSize: 12, fontWeight: 700, color: x.cor, marginTop: 4 }}>{x.txt}</div>; })()}
+        {lig && tipo && LIGA_NO_CONTAS_PAGAR(tipo) && (vinc.has(p.numero)
+          ? <div style={{ fontSize: 11.5, fontWeight: 600, color: "var(--green, #15803D)", marginTop: 3 }}>✓ No Contas a pagar</div>
+          : (agendado || col === "pago") && <div style={{ fontSize: 11.5, fontWeight: 600, color: "#B45309", marginTop: 3 }}>Fora do Contas a pagar · abra para lançar</div>)}
       </button>
       {podeProvisionar && !editando && (
         <div style={{ padding: "0 10px 10px" }}>
-          <button type="button" className="ap-mover" onClick={(e) => { parar(e); setProvisionando({ id: p.id, data: vence && vence >= hoje ? vence : hoje }); }}>
+          <button type="button" className="ap-mover" onClick={(e) => { parar(e); setProvisionando({ id: p.id, data: vence && vence >= hoje ? vence : hoje, d: { categoria_id: null, centro_custo_id: f?.centro_custo_id || null, conta_id: null } }); }}>
             Mover para provisionado →
           </button>
         </div>
@@ -174,9 +194,11 @@ export default function QuadroPagamentos({ deSetor, onMudou }: {
         <div style={{ padding: "0 10px 10px", display: "flex", flexWrap: "wrap", gap: 6, alignItems: "center" }}>
           <label style={{ fontSize: 12, color: "var(--ink2)" }}>Vai pagar em
             <input type="date" className="rel-input" style={{ marginLeft: 6, padding: "3px 6px", fontSize: 12.5, width: "auto" }}
-              value={provisionando!.data} onChange={(e) => setProvisionando({ id: p.id, data: e.target.value })} />
+              value={provisionando!.data} onChange={(e) => setProvisionando({ ...provisionando!, data: e.target.value })} />
           </label>
-          <button type="button" className="ap-mover ap-mover--ok" disabled={ocupado || !provisionando!.data} onClick={() => void provisionar(p.id, provisionando!.data)}>
+          {lig && f && LIGA_NO_CONTAS_PAGAR(f.tipo) && <lig.Campos valor={provisionando!.d} onChange={(d) => setProvisionando({ ...provisionando!, d })} />}
+          {lig && tipo === "cartao" && <span style={{ fontSize: 11.5, color: "var(--ink3)" }}>Cartão entra no financeiro pela fatura, não no Contas a pagar.</span>}
+          <button type="button" className="ap-mover ap-mover--ok" disabled={ocupado || !provisionando!.data} onClick={() => void provisionar(p, provisionando!.data, provisionando!.d)}>
             {ocupado ? "Salvando…" : "Provisionar"}
           </button>
           <button type="button" className="ap-mover ap-mover--sec" onClick={() => setProvisionando(null)}>Cancelar</button>
