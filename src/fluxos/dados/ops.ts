@@ -14,10 +14,10 @@ export const OPS: SetorFluxo = {
         {
           id: "ops-venda-vira-passageiro", titulo: "Venda do QS cria o passageiro", quem: "Sistema", tela: "automático (sai do Subir venda)",
           oque: "Quando a vaga é reservada numa venda de expedição, o QS cria o passageiro na expedição como \"venda nova\". Se a pessoa já estava lá (ficha, negócio do Bitrix ou CPF), reaproveita o cadastro.",
-          regras: ["Tipo de quarto é obrigatório pra reservar vaga de expedição.", "Nasce como Vaga reservada (Pré-reserva); a vaga já fica presa, e vira Confirmado quando o Operacional revisa a venda.", "Quem estava cancelado e comprou de novo volta como Pré-reserva.", "Expedição lotada: a reserva é recusada.", "O nº do negócio do Bitrix vai junto pro passageiro."],
+          regras: ["Tipo de quarto é obrigatório pra reservar vaga de expedição.", "Nasce como Vaga reservada (Pré-reserva); a vaga já fica presa, e vira Confirmado quando o Operacional revisa a venda.", "Quem estava cancelado e comprou de novo volta como Pré-reserva.", "Expedição lotada: a reserva é recusada.", "O nº do negócio do Bitrix vai junto pro passageiro.", "A ficha guarda qual preço da tabela valeu (padrão · fechamento em call · sem aéreo) e, quando o valor saiu da tabela, o MOTIVO escrito na venda pra aquela pessoa — é o que aparece em \"Condição especial\" nos Valores da expedição (23/12). Sem motivo escrito, continua o texto da condição especial da venda ou o rótulo \"Fechamento em call\". Quem já estava na expedição antes da venda mantém condição, pagamento e motivo que já tinha."],
           proximos: [{ id: "ops-fila-vendas-novas" }, { id: "ops-revisar-venda" }, { id: "ops-acesso-app-automatico", quando: "ao consolidar" }],
           status: "nao-testado", obs: "Migration 0496 aplicada; ninguém testou logado.",
-          arquivos: ["supabase/migrations/0496_venda_qs_vira_passageiro.sql", "src/venda/SubirVendaOps.tsx"],
+          arquivos: ["supabase/migrations/0496_venda_qs_vira_passageiro.sql", "supabase/migrations/0545_motivo_da_condicao_na_ficha.sql", "src/venda/SubirVendaOps.tsx"],
         },
         {
           id: "ops-bitrix-sync", titulo: "Bitrix traz passageiros", quem: "Bitrix", tela: "Expedição › Passageiros › \"Atualizar do Bitrix\" (e automático às 9h)",
