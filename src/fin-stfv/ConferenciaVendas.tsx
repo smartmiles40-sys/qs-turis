@@ -8,8 +8,9 @@
 // Lê a venda do QS (qs_vendas + qs_venda_pagamentos + rel_clientes, que o
 // financeiro já enxerga pelo RLS) e cruza com os links/Pix do banco do
 // Financeiro (stfv_links_qs / stfv_pix_cobrancas, pelo qs_ref). A marcação fica
-// SÓ no banco do Financeiro (stfv_conferencia_vendas). "Conferido" não cria
-// conta a receber sozinho.
+// SÓ no banco do Financeiro (stfv_conferencia_vendas).
+// 23/12: a venda já entra no Contas a receber ao ser gravada (venda-receber, "a conferir");
+// "Conferido" marca os títulos da venda como conferidos. Venda sem título: botão "Lançar".
 // -----------------------------------------------------------------------------
 import { useCallback, useEffect, useMemo, useState } from "react";
 import "@/kanban/kanban.css";
@@ -25,6 +26,7 @@ import { brlR, dataBR, r2, semAcento, somaDias, hoje } from "./fmt";
 import { cronograma } from "./cronogramaVenda";
 import { ROTULO_CONTRATO, situacaoDoContrato, type ContratoQs, type PessoaVenda, type SituacaoContrato } from "./contratoConferencia";
 import { Botao, Campo, Entrada, Modal, msgErro, useAviso } from "./comp";
+import { dadosDaVendaGravada, lancarNoReceber } from "@/venda/vendaReceber";
 
 interface VendaQs {
   id: string; origem: string; estado: string; valor_total: number | null; criado_em: string;
@@ -52,6 +54,8 @@ interface Linha {
   posicao: string | null;
   /** 19/12: contrato por pessoa (assinados/total). null = não deu para ler os contratos. */
   contrato: SituacaoContrato | null;
+  /** 23/12: títulos no Contas a receber desta venda (null = SQL F001 ainda não rodou). */
+  titulos: number | null;
 }
 
 const ESTADOS = ["reservada", "consolidada"];
@@ -78,7 +82,7 @@ async function carregarTudo(desde: string): Promise<Linha[]> {
   const refs = [...new Set([...ids, ...clientes, ...vendas.map((v) => v.negocio_id).filter(Boolean) as string[]])];
 
   const negocios = vendas.map((v) => v.negocio_id).filter(Boolean) as string[];
-  const [pgs, cls, links, pix, confs, poss, comps, pessoas, contratos] = await Promise.all([
+  const [pgs, cls, links, pix, confs, poss, comps, pessoas, contratos, tits] = await Promise.all([
     emLotes<LinhaPg>(ids, (l) => supabase.from("qs_venda_pagamentos").select("venda_id,ordem,forma,valor,data,parcelas,obs").in("venda_id", l)).catch(() => [] as LinhaPg[]),
     emLotes<{ id: string; nome: string }>(clientes, (l) => supabase.from("rel_clientes").select("id,nome").in("id", l)).catch(() => [] as { id: string; nome: string }[]),
     emLotes<LinkFin>(refs, (l) => fin.from("stfv_links_qs").select("id,gateway,valor,parcelas,url,status,pago_em,pago_valor,qs_ref,criado_em,cliente_cpf,vencimento,pagador_tipo,cliente_nome").in("qs_ref", l)),
@@ -91,7 +95,10 @@ async function carregarTudo(desde: string): Promise<Linha[]> {
       emLotes<ContratoQs>(ids, (l) => supabase.from("qs_contratos").select("venda_id,negocio_id,venda_pessoa_id,status,criado_em").in("venda_id", l)),
       emLotes<ContratoQs>(negocios, (l) => supabase.from("qs_contratos").select("venda_id,negocio_id,venda_pessoa_id,status,criado_em").in("negocio_id", l)),
     ]).then(([a, b]) => [...a, ...b]).catch(() => null),
+    emLotes<{ qs_venda_id: string }>(ids, (l) => fin.from("stfv_lancamentos").select("qs_venda_id").in("qs_venda_id", l)).catch(() => null),
   ]);
+  const nTit = new Map<string, number>();
+  for (const t of tits ?? []) nTit.set(t.qs_venda_id, (nTit.get(t.qs_venda_id) ?? 0) + 1);
   // Nome de quem viaja junto (as pessoas da venda que não são o cliente principal).
   const outros = [...new Set((pessoas ?? []).map((p) => p.cliente_id).filter((id) => !clientes.includes(id)))];
   if (outros.length) cls.push(...await emLotes<{ id: string; nome: string }>(outros, (l) => supabase.from("rel_clientes").select("id,nome").in("id", l)).catch(() => []));
@@ -118,6 +125,7 @@ async function carregarTudo(desde: string): Promise<Linha[]> {
       }),
       posicao: posicao.get(v.id) ?? null,
       contrato: pessoas && contratos ? comNomes(situacaoDoContrato(v, pessoas, contratos), nome) : null,
+      titulos: tits ? nTit.get(v.id) ?? 0 : null,
     };
   });
 }
@@ -293,6 +301,16 @@ export default function ConferenciaVendas({ onMudou, podeEditarColunas = true }:
     } finally { setSalvando(false); }
   }
 
+  async function lancarReceber(l: Linha) {
+    setSalvando(true);
+    try {
+      const r = await lancarNoReceber(l.v.id, await dadosDaVendaGravada(l.v.id, l.v.cliente_id));
+      if (r.erro) throw new Error(r.erro);
+      avisar(r.pulado ?? `No Contas a receber: ${r.titulos} título(s)${r.sem_centro ? " · escolha o centro de custo (expedição sem centro ligado)" : ""}.`, !!r.pulado);
+      await carregar(); onMudou?.();
+    } catch (e) { avisar(msgErro(e), true); } finally { setSalvando(false); }
+  }
+
   async function marcar(l: Linha, status: "conferido" | "divergencia" | null, mot?: string) {
     setSalvando(true);
     try {
@@ -305,6 +323,9 @@ export default function ConferenciaVendas({ onMudou, podeEditarColunas = true }:
           checagens: { total: l.total, declarado: l.declarado, recebido: l.recebido, links: l.links.length, pix: l.pix.length },
         }).select("venda_id"));
       }
+      // 23/12: os títulos da venda no Contas a receber acompanham a conferência.
+      await fin.from("stfv_lancamentos").update({ qs_situacao: status === "conferido" ? "conferido" : "a_conferir" })
+        .eq("qs_venda_id", l.v.id).neq("qs_situacao", "cancelado").then(() => undefined, () => undefined);
       avisar(status === "conferido" ? "Venda conferida." : status === "divergencia" ? "Divergência registrada." : "Voltou para conferência.");
       setDivergindo(null); setMotivo("");
       await carregar(); onMudou?.();
@@ -413,6 +434,8 @@ export default function ConferenciaVendas({ onMudou, podeEditarColunas = true }:
               <Sinal okk={valorBate(x)} texto={valorBate(x) ? "Valor declarado bate com o total" : `Declarado ${brlR(x.declarado)} · diferença ${brlR(r2(x.total - x.declarado))}`} />
               <Sinal okk={x.links.length + x.pix.length ? true : null} texto={x.links.length + x.pix.length ? `${x.links.length} link · ${x.pix.length} Pix` : "Sem link/Pix pelo QS"} />
               <Sinal okk={x.recebido > 0 ? true : null} texto={`Recebido ${brlR(x.recebido)}`} />
+              {x.titulos !== null && <Sinal okk={x.titulos > 0 ? true : false} texto={x.titulos > 0 ? `No Contas a receber · ${x.titulos} título(s)` : "Fora do Contas a receber"} />}
+              {x.titulos === 0 && <Botao variante="secundario" disabled={salvando} onClick={() => void lancarReceber(x)}>Lançar no Contas a receber</Botao>}
               {x.atraso > 0 ? <Sinal okk={false} texto={`${brlR(x.atraso)} em atraso desde ${dataBR(x.atrasoDesde)}`} />
                 : x.proximo && !pago(x) ? <Sinal okk={null} texto={`Próximo vencimento ${dataBR(x.proximo.data)} · ${brlR(x.proximo.valor)}`} /> : null}
             </div>
