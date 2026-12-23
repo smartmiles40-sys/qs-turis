@@ -154,6 +154,7 @@ export const COR_TIPO: Record<string, string> = {
   alerta: "#DC2626",    // alarmes da gestão (api/qs-alertas.js) — antes caíam no "Aviso" genérico
   cadastro: "#0E7490",  // 0392: divergência ficha × expedição nova
   vagas: "#C2410C",     // 0490: expedição com mais gente que vagas (pro Ops)
+  contrato: "#15803D",  // 0543: o cliente assinou (verde — é a boa notícia da venda)
 };
 export const ROTULO_TIPO: Record<string, string> = {
   solicitacao: "Solicitação",
@@ -165,6 +166,7 @@ export const ROTULO_TIPO: Record<string, string> = {
   alerta: "Alarme",
   cadastro: "Cadastro",
   vagas: "Vagas",
+  contrato: "Contrato",
 };
 
 export function temNotificacao(): boolean {

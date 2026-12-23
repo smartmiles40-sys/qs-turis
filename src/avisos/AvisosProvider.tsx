@@ -112,11 +112,14 @@ export default function AvisosProvider({ children, modoBolinha, abrirFora }: {
   const avisar = useCallback((a: Aviso) => {
     setPulso((n) => n + 1);
     const ehPedido = a.tipo === "solicitacao" || a.tipo === "prazo";
+    // 23/12 (0543): contrato assinado também aparece em toast — é a notícia que
+    // o closer fica esperando, e o sino sozinho só conta quem já está olhando.
+    const comToast = ehPedido || a.tipo === "contrato";
     // A conversa desse pedido já está aberta na frente da pessoa: nada de toast
     // nem bip — ela está vendo (marca o aviso como lido).
     if (ehPedido && a.origem === "qs_solicitacoes" && pedidoEstaEmFoco(a.origem_id)) { marcarRef.current([a.id]); return; }
     // Aba à vista: toast clicável (cada aba à vista mostra o seu).
-    if (ehPedido && !modoBolinha && !document.hidden) mostrarToast(a);
+    if (comToast && !modoBolinha && !document.hidden) mostrarToast(a);
     if (!pegarVez(a.id)) return; // outra aba já tocou
     if (!prefsRef.current.semBip) bip();
     // A bolinha mora DENTRO do QS: com o QS escondido, quem avisa é o Windows.
