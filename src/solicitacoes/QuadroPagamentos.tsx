@@ -17,12 +17,12 @@
 // é avisado. O mesmo quadro aparece no Financeiro (todos) e no Operacional
 // (só os pedidos do Operacional, pra acompanhar e ver o comprovante).
 // -----------------------------------------------------------------------------
-import { useCallback, useEffect, useMemo, useState, type MouseEvent } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import SolicitacaoDetalhe from "./SolicitacaoDetalhe";
-import { LIGA_NO_CONTAS_PAGAR, faltaCp, useLigacaoContasPagar, type DadosCp } from "./ligacaoContasPagar";
+import { LIGA_NO_CONTAS_PAGAR, useLigacaoContasPagar } from "./ligacaoContasPagar";
 import { NOME_SETOR, type Setor } from "./lib";
 import {
-  NOME_TIPO_PAG, TIPO_PAG_DO, acaoPagamento, dataBr, dinheiro, lerPagamento, listarAgenda, listarPagamentos, textoFinalidade, valorDe, venceEm, type Pagamento,
+  NOME_TIPO_PAG, TIPO_PAG_DO, dataBr, dinheiro, lerPagamento, listarAgenda, listarPagamentos, textoFinalidade, valorDe, venceEm, type Pagamento,
 } from "./pagamento";
 
 type Coluna = "novo" | "andamento" | "ajuste" | "provisionado" | "realizar" | "pago" | "fechado";
@@ -65,17 +65,6 @@ export async function contarPagamentosPendentes(): Promise<number> {
   return l.filter((p) => { const c = colunaDoPagamento(p, ag.get(p.id)); return c === "novo" || c === "andamento" || c === "realizar"; }).length;
 }
 
-const CSS = `
-.ap-mover { font-size: 12px; font-weight: 600; padding: 4px 10px; border-radius: 8px; border: 1px solid #8B5CF6; color: #6D28D9; background: transparent; cursor: pointer; }
-.ap-mover:hover:not(:disabled) { background: #8B5CF6; color: #fff; }
-.ap-mover--ok { background: #8B5CF6; color: #fff; }
-.ap-mover--sec { border-color: var(--line); color: var(--ink2); }
-.ap-mover--sec:hover:not(:disabled) { background: var(--line); color: var(--ink); }
-.ap-mover:disabled { opacity: .6; cursor: default; }
-html.dark .ap-mover { color: #C4B5FD; }
-html.dark .ap-mover--ok, html.dark .ap-mover:hover:not(:disabled) { color: #fff; }
-`;
-
 function selo(quando: string): { txt: string; cor: string } {
   const n = diasAte(quando);
   if (n < 0) return { txt: `Atrasado ${-n} dia${n === -1 ? "" : "s"}`, cor: "var(--err-ink)" };
@@ -102,11 +91,9 @@ export default function QuadroPagamentos({ deSetor, onMudou }: {
   const [busca, setBusca] = useState("");
   const [verFechados, setVerFechados] = useState(false);
   const [agenda, setAgenda] = useState<Map<string, string>>(new Map());
-  const [provisionando, setProvisionando] = useState<{ id: string; data: string; d: DadosCp } | null>(null);
   // 22/12: no Financeiro - STFV o quadro vem ligado ao Contas a pagar (contexto).
   const lig = useLigacaoContasPagar();
   const [vinc, setVinc] = useState<Set<number>>(new Set());
-  const [ocupado, setOcupado] = useState(false);
   const financeiro = !deSetor;
 
   const carregar = useCallback(async () => {
@@ -130,23 +117,7 @@ export default function QuadroPagamentos({ deSetor, onMudou }: {
     return l;
   };
 
-  async function provisionar(p: Pagamento, data: string, d: DadosCp) {
-    const f = lerPagamento(p.formulario);
-    const liga = !!lig && !!f && LIGA_NO_CONTAS_PAGAR(f.tipo);
-    const falta = liga ? faltaCp(d) : null;
-    if (falta) { setErro(falta); return; }
-    setOcupado(true); setErro(null);
-    try {
-      // 1º o Contas a pagar; se o pedido não aceitar, desfaz o lançamento.
-      const desfazer = liga ? await lig!.provisionar(p, f!, data, d) : null;
-      try { await acaoPagamento(p.id, "provisionar", { data }); }
-      catch (e) { await desfazer?.().catch(() => undefined); throw e; }
-      setProvisionando(null); await carregar(); onMudou?.();
-    }
-    catch (e) { setErro(e instanceof Error ? e.message : "Não provisionou."); }
-    finally { setOcupado(false); }
-  }
-  const parar = (e: MouseEvent) => e.stopPropagation();
+
   const fechados = porColuna("fechado");
 
   const cartao = (p: Pagamento) => {
@@ -158,8 +129,6 @@ export default function QuadroPagamentos({ deSetor, onMudou }: {
     const col = colunaDoPagamento(p, quando);
     const agendado = (col === "provisionado" || col === "realizar") && !!quando;
     const atrasado = agendado ? quando! < hoje : !!vence && vence < hoje && p.aberta;
-    const podeProvisionar = financeiro && p.aberta && (tipo === "pix" || tipo === "cartao") && (col === "novo" || col === "andamento");
-    const editando = provisionando?.id === p.id;
     return (
       <div key={p.id} className="rel-card"
         style={{ marginBottom: 8, borderLeft: `3px solid ${atrasado ? "var(--err-ink)" : col === "realizar" ? "#E11D48" : "var(--line)"}`, overflow: "hidden" }}>
@@ -183,38 +152,16 @@ export default function QuadroPagamentos({ deSetor, onMudou }: {
           ? <div style={{ fontSize: 11.5, fontWeight: 600, color: "var(--green, #15803D)", marginTop: 3 }}>✓ No Contas a pagar</div>
           : (agendado || col === "pago") && <div style={{ fontSize: 11.5, fontWeight: 600, color: "#B45309", marginTop: 3 }}>Fora do Contas a pagar · abra para lançar</div>)}
       </button>
-      {podeProvisionar && !editando && (
-        <div style={{ padding: "0 10px 10px" }}>
-          <button type="button" className="ap-mover" onClick={(e) => { parar(e); setProvisionando({ id: p.id, data: vence && vence >= hoje ? vence : hoje, d: { categoria_id: null, centro_custo_id: f?.centro_custo_id || null, conta_id: null } }); }}>
-            Mover para provisionado →
-          </button>
-        </div>
-      )}
-      {editando && (
-        <div style={{ padding: "0 10px 10px", display: "flex", flexWrap: "wrap", gap: 6, alignItems: "center" }}>
-          <label style={{ fontSize: 12, color: "var(--ink2)" }}>Vai pagar em
-            <input type="date" className="rel-input" style={{ marginLeft: 6, padding: "3px 6px", fontSize: 12.5, width: "auto" }}
-              value={provisionando!.data} onChange={(e) => setProvisionando({ ...provisionando!, data: e.target.value })} />
-          </label>
-          {lig && f && LIGA_NO_CONTAS_PAGAR(f.tipo) && <lig.Campos valor={provisionando!.d} onChange={(d) => setProvisionando({ ...provisionando!, d })} />}
-          {lig && tipo === "cartao" && <span style={{ fontSize: 11.5, color: "var(--ink3)" }}>Cartão entra no financeiro pela fatura, não no Contas a pagar.</span>}
-          <button type="button" className="ap-mover ap-mover--ok" disabled={ocupado || !provisionando!.data} onClick={() => void provisionar(p, provisionando!.data, provisionando!.d)}>
-            {ocupado ? "Salvando…" : "Provisionar"}
-          </button>
-          <button type="button" className="ap-mover ap-mover--sec" onClick={() => setProvisionando(null)}>Cancelar</button>
-        </div>
-      )}
       </div>
     );
   };
 
   return (
     <div>
-      <style>{CSS}</style>
       <div style={{ display: "flex", flexWrap: "wrap", gap: 8, alignItems: "center", marginBottom: 10 }}>
         <input className="rel-input" style={{ maxWidth: 300 }} placeholder="Buscar nº, fornecedor, expedição, quem pediu" value={busca} onChange={(e) => setBusca(e.target.value)} />
         <span style={{ fontSize: 12.5, color: "var(--ink3)" }}>
-          {financeiro ? "Conferiu? Mova para provisionado com a data em que vai pagar. Um dia antes, o card vai sozinho para Realizar pagamento." : "Clique no card para ver o pedido e o comprovante."}
+          {financeiro ? "Clique no card para conferir e mover para provisionado. Um dia antes da data, o card vai sozinho para Realizar pagamento." : "Clique no card para ver o pedido e o comprovante."}
         </span>
       </div>
       {erro && <p role="alert" style={{ color: "var(--err-ink)", fontSize: 13 }}>{erro}</p>}
