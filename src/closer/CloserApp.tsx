@@ -81,6 +81,7 @@ class Cerca extends Component<{ nome: string; children: ReactNode }, { erro: boo
 
 export default function CloserApp() {
   const { currentUser } = useQsAuth();
+  const papel = currentUser?.role;
   const [rota, setRota] = useState<Rota>(lerRota);
   const [central, recontarCentral] = useContagemSolicitacoes("comercial");
   const [aprovacoes, recontarAprovacoes] = useAprovacoesNovas(currentUser?.id, "comercial");
@@ -101,12 +102,16 @@ export default function CloserApp() {
     // abrem o Kanban no Comercial 1. Com venda (#closer/pipeline/<id>) segue abrindo
     // o painel, pra não quebrar avisos e atalhos que apontam pra uma venda.
     if ((rota.tela === "inicio" || rota.tela === "pipeline") && !rota.id) {
+      // 24/12 (Everton: "trava no Closer, não consigo trocar de setor"): ao SAIR da área o endereço
+      // fica vazio ou vira o de outra área (#gestao, #fin-stfv…), a rota cai em "inicio" e este efeito
+      // jogava de volta para o Kanban do closer. Só reescreve quem está ENTRANDO (#closer) ou é closer.
+      if (!window.location.hash.startsWith(`#${PREFIXO}`) && papel !== "closer") return;
       history.replaceState(null, "", window.location.pathname + window.location.search + `#${ITEM_KANBAN}/${FUNIL_DO_PIPELINE}?de=closer`);
       window.dispatchEvent(new HashChangeEvent("hashchange"));
       return;
     }
     if (!window.location.hash.startsWith(`#${PREFIXO}`)) history.replaceState(null, "", window.location.pathname + window.location.search + hashDaArea(PREFIXO, rota));
-  }, [rota]);
+  }, [rota, papel]);
 
   // Endereço antigo da agenda (#closer/reunioes/…, #closer/painel, #closer/agenda
   // sem aba) vira o novo (#closer/agenda/<aba>) sem empilhar no histórico.
