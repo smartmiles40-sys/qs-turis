@@ -23,7 +23,7 @@ import { conferirComprovante, urlComprovante } from "@/venda/GerarComprovanteVen
 import type { OrigemVenda } from "@/venda/api";
 import { fin, ok } from "./db";
 import { brlR, dataBR, r2, semAcento, somaDias, hoje } from "./fmt";
-import { cronograma } from "./cronogramaVenda";
+import { cronogramaCompleto } from "./cronogramaVenda";
 import { ROTULO_CONTRATO, situacaoDoContrato, type ContratoQs, type PessoaVenda, type SituacaoContrato } from "./contratoConferencia";
 import { Botao, Campo, Entrada, Modal, msgErro, useAviso } from "./comp";
 import { dadosDaVendaGravada, lancarNoReceber } from "@/venda/vendaReceber";
@@ -51,6 +51,8 @@ interface Linha {
   proximo: { data: string; valor: number } | null;
   /** Linhas com data muito antes da venda (ano digitado errado): não viram atraso, viram aviso. */
   datasEstranhas: number;
+  /** 24/12: só o PRIMEIRO pagamento de cada linha (o resto o Asaas cobra sozinho): é ele que decide a etapa. */
+  inicial: { total: number; falta: number; atraso: number; atrasoDesde: string | null; proximo: { data: string; valor: number } | null };
   /** Coluna manual para onde a Milena moveu o card (sem = regra automática). */
   posicao: string | null;
   /** 19/12: contrato por pessoa (assinados/total). null = não deu para ler os contratos. */
@@ -117,14 +119,15 @@ async function carregarTudo(desde: string): Promise<Linha[]> {
     const ln = pgs.filter((p) => p.venda_id === v.id).map((p) => ({ ...p, valor: Number(p.valor) || 0 })).sort((a, b) => a.ordem - b.ordem);
     const cp = comps.filter((x) => minhas.has(x.qs_ref)).map((x) => ({ ...x, valor: Number(x.valor) })).sort((a, b) => a.ordem - b.ordem);
     const compAConferir = r2(cp.filter((x) => x.status === "a_conferir").reduce((s, x) => s + x.valor, 0));
-    const recebido = r2(lk.filter((x) => x.status === "pago").reduce((s, x) => s + (x.pago_valor ?? x.valor), 0)
+    // 24/12: link recorrente ainda aberto já soma o que foi pago (pago_valor acumula mês a mês).
+    const recebido = r2(lk.reduce((s, x) => s + (x.status === "pago" ? (x.pago_valor ?? x.valor) : x.status === "aberto" ? Math.max(0, x.pago_valor ?? 0) : 0), 0)
       + px.filter((x) => x.status === "recebido").reduce((s, x) => s + x.valor, 0)
       + cp.filter((x) => x.status === "conferido").reduce((s, x) => s + x.valor, 0));
     return {
       v, cliente: (v.cliente_id && nome.get(v.cliente_id)) || "—", linhas: ln, links: lk, pix: px, conf: conf.get(v.id) ?? null,
       comps: cp, compAConferir,
       total: r2(Number(v.valor_total) || 0), declarado: r2(ln.reduce((s, p) => s + p.valor, 0)), recebido,
-      ...cronograma(ln, r2(recebido + compAConferir), hoje(), {
+      ...cronogramaCompleto(ln, r2(recebido + compAConferir), hoje(), {
         inicioVenda: v.criado_em,
         vencLink: new Map(lk.filter((k) => k.vencimento).map((k) => [k.id, k.vencimento!.slice(0, 10)])),
       }),
@@ -149,7 +152,7 @@ const comNomes = (sc: SituacaoContrato, nome: Map<string, string>): SituacaoCont
 /** Bolinha do menu: vendas dos últimos 30 dias sem conferência. */
 export async function contarVendasAConferir(): Promise<number> {
   const l = await carregarTudo(somaDias(hoje(), -30));
-  return l.filter((x) => !x.conf).length;
+  return l.filter((x) => consolidada(x) && !x.conf).length;
 }
 
 const ROT_LINK: Record<string, string> = { aberto: "Aguardando pagamento", pago: "Pago", cancelado: "Cancelado", expirado: "Expirado" };
@@ -165,50 +168,67 @@ function copiar(t: string, avisar: (m: string) => void) {
   void navigator.clipboard.writeText(t).then(() => avisar("Copiado."));
 }
 
-// ── Kanban (Everton, 16/12, 3ª volta): colunas pelo que aconteceu com os links/Pix, editáveis ──────────
-// As colunas vêm de stfv_conferencia_colunas (nome, cor e ordem editáveis; dá pra criar colunas novas).
-// Cada coluna automática tem uma REGRA; as novas são "manuais": só entra quem a Milena arrasta pra lá.
-//   Com divergência → Conferida → (coluna manual) → Em atraso · cobrar → Aguardando pagamento · no prazo
-//   → Pago · conferir → Sem link/Pix gerado
+// ── Kanban (Everton, 24/12, 4ª volta): o PROCESSO de conferência e validação ───────────────────────
+// Só venda CONSOLIDADA entra no quadro (pré-venda/reserva fica na aba "Reservas", só para consulta).
+//   1) Pendente · conferência do Financeiro   → ainda não conferida (o Financeiro clica em Conferido)
+//   Depois do Conferido, a venda anda sozinha, nesta prioridade (pagamento antes do contrato):
+//   2) Divergência · aguardando correção      → marcada com problema (manual, manda sobre tudo)
+//   3) Em atraso                              → o PRIMEIRO pagamento venceu e não caiu
+//   4) Aguardando pagamento · no prazo        → o primeiro pagamento ainda não venceu
+//   5) Contrato pendente                      → primeiro pagamento ok, falta alguém assinar
+//   6) Venda finalizada                       → primeiro pagamento ok e todos os contratos assinados
+// "Primeiro pagamento" = a entrada / 1ª parcela / link de cada linha de pagamento; da 2ª parcela em diante
+// quem cobra é o Asaas (Everton, 24/12). Venda sem linha pelo QS (só transferência): vale ter recebido algo.
+// As colunas ficam em stfv_conferencia_colunas (nome, cor e ordem editáveis; dá pra criar colunas manuais).
+// Os códigos de regra são os do banco (CHECK): "pago_conferir" = Pendente de conferência e
+// "conferida" = Venda finalizada; "sem_cobranca" saiu do processo (vira aviso no cartão).
 type Regra = "sem_cobranca" | "aguardando" | "atraso" | "pago_conferir" | "contrato_pendente" | "conferida" | "divergencia" | "manual";
 interface ColunaCfg { id: string; nome: string; cor: string; ordem: number; regra: Regra; ativa: boolean }
 const DICA: Record<Regra, string> = {
-  sem_cobranca: "Nenhum link nem Pix gerado pelo QS: conferir se o cliente pagou por fora (transferência, link manual).",
-  aguardando: "Tem link ou Pix gerado, ainda não pago, e nada venceu: o cliente paga na data combinada (ex.: janeiro).",
-  atraso: "Passou a data combinada e não caiu: cobrar o cliente.",
-  pago_conferir: "Tudo o que foi gerado pelo QS já foi pago, ou o vendedor anexou o comprovante do Pix: falta o Financeiro conferir (o que vence depois aparece no cartão).",
-  contrato_pendente: "Pagamento conferido, mas falta assinar o contrato: cada pessoa da venda assina o seu (menor de idade, pelo responsável).",
-  conferida: "Conferida pelo Financeiro e com o contrato de todas as pessoas assinado.",
-  divergencia: "Marcada com problema: valor, link ou pagamento. Volta para o setor ajustar.",
-  manual: "Coluna criada por vocês: entra quem for arrastado pra cá.",
+  pago_conferir: "Venda consolidada que o Financeiro ainda não conferiu: valor, links/Pix, comprovantes e contrato. Clique em Conferido (ou Divergência).",
+  divergencia: "Marcada com problema (valor, link, pagamento, contrato): o setor corrige e o Financeiro confere de novo.",
+  atraso: "Conferida, mas o primeiro pagamento (entrada/1ª parcela) venceu e não caiu: cobrar o cliente.",
+  aguardando: "Conferida, o primeiro pagamento (entrada/1ª parcela) ainda não venceu: o cliente paga na data combinada.",
+  contrato_pendente: "Primeiro pagamento feito, mas falta assinar o contrato de alguém da venda (menor de idade: pelo responsável).",
+  conferida: "Primeiro pagamento feito e o contrato de todas as pessoas assinado: venda finalizada. As parcelas seguintes o Asaas cobra sozinho.",
+  sem_cobranca: "Coluna antiga (não usada mais).",
+  manual: "Coluna criada por vocês: entra a venda conferida que for arrastada pra cá.",
 };
 const PADRAO: ColunaCfg[] = [
-  { id: "sem_cobranca", nome: "Sem link/Pix gerado", cor: "#64748B", ordem: 10, regra: "sem_cobranca", ativa: true },
-  { id: "aguardando", nome: "Aguardando pagamento · no prazo", cor: "#2563EB", ordem: 20, regra: "aguardando", ativa: true },
-  { id: "atraso", nome: "Em atraso · cobrar", cor: "#EA580C", ordem: 30, regra: "atraso", ativa: true },
-  { id: "pago_conferir", nome: "Pago · conferir", cor: "#7C3AED", ordem: 40, regra: "pago_conferir", ativa: true },
-  { id: "contrato_pendente", nome: "Pendente de assinatura de contrato", cor: "#CA8A04", ordem: 45, regra: "contrato_pendente", ativa: true },
-  { id: "conferida", nome: "Conferida", cor: "#16A34A", ordem: 50, regra: "conferida", ativa: true },
-  { id: "divergencia", nome: "Com divergência", cor: "#DC2626", ordem: 60, regra: "divergencia", ativa: true },
+  { id: "pago_conferir", nome: "Pendente · conferência do Financeiro", cor: "#7C3AED", ordem: 10, regra: "pago_conferir", ativa: true },
+  { id: "divergencia", nome: "Divergência · aguardando correção", cor: "#DC2626", ordem: 20, regra: "divergencia", ativa: true },
+  { id: "aguardando", nome: "Aguardando pagamento · no prazo", cor: "#2563EB", ordem: 30, regra: "aguardando", ativa: true },
+  { id: "atraso", nome: "Em atraso · cobrar", cor: "#EA580C", ordem: 40, regra: "atraso", ativa: true },
+  { id: "contrato_pendente", nome: "Contrato pendente", cor: "#CA8A04", ordem: 50, regra: "contrato_pendente", ativa: true },
+  { id: "conferida", nome: "Venda finalizada", cor: "#16A34A", ordem: 60, regra: "conferida", ativa: true },
 ];
-const abertoCob = (x: Linha) => x.links.filter((l) => l.status === "aberto").length + x.pix.filter((p) => p.status === "pendente" || p.status === "conferir").length;
-const pago = (x: Linha) => x.total > 0 && x.recebido >= x.total - 0.01;
-/** A situação automática da venda. */
-export function regraDe(x: Pick<Linha, "conf" | "atraso" | "recebido" | "links" | "pix"> & { compAConferir?: number; contrato?: SituacaoContrato | null }): Exclude<Regra, "manual"> {
-  if (x.conf?.status === "divergencia") return "divergencia";
-  // 19/12: o dinheiro foi conferido, mas o contrato de alguém ainda não foi assinado.
-  if (x.conf?.status === "conferido") return x.contrato?.pendente ? "contrato_pendente" : "conferida";
-  // 18/12: o vendedor anexou o comprovante do Pix pago na chave: falta o Financeiro olhar.
-  if ((x.compAConferir ?? 0) > 0) return "pago_conferir";
-  if (x.atraso > 0) return "atraso";
-  if (abertoCob(x as Linha) > 0) return "aguardando";
-  if (x.recebido > 0) return "pago_conferir";
-  return "sem_cobranca";
+/** Colunas gravadas antes de 24/12 (com "Sem link/Pix gerado"): passam para o processo novo, mantendo as manuais. */
+function migrarColunas(salvas: ColunaCfg[]): ColunaCfg[] {
+  const manuais = salvas.filter((c) => c.regra === "manual");
+  if (salvas.some((c) => c.regra === "sem_cobranca")) return [...PADRAO, ...manuais.map((c, i) => ({ ...c, ordem: 100 + i * 10 }))];
+  const faltam = PADRAO.filter((p) => !salvas.some((c) => c.regra === p.regra));
+  return [...salvas.filter((c) => c.regra !== "sem_cobranca"), ...faltam];
 }
-function colunaDe(x: Linha, cols: ColunaCfg[]): string {
+const abertoCob = (x: Linha) => x.links.filter((l) => l.status === "aberto").length + x.pix.filter((p) => p.status === "pendente" || p.status === "conferir").length;
+const pago = (x: Pick<Linha, "total" | "recebido">) => x.total > 0 && x.recebido >= x.total - 0.01;
+const consolidada = (x: Pick<Linha, "v">) => x.v.estado === "consolidada";
+/** A etapa automática da venda (null = pré-venda: fora do quadro). */
+export function regraDe(x: Pick<Linha, "v" | "conf" | "recebido" | "total" | "inicial"> & { compAConferir?: number; contrato?: SituacaoContrato | null }): Exclude<Regra, "manual" | "sem_cobranca"> | null {
+  if (!consolidada(x)) return null;
+  if (x.conf?.status === "divergencia") return "divergencia";
+  if (!x.conf) return "pago_conferir";
+  // Primeiro pagamento antes do contrato; o resto das parcelas o Asaas cobra.
+  if (x.inicial.atraso > 0) return "atraso";
+  if (x.inicial.falta > 0) return "aguardando";
+  if (x.inicial.total === 0 && !(x.recebido + (x.compAConferir ?? 0) > 0) && !pago(x)) return "aguardando";
+  if (x.contrato?.pendente) return "contrato_pendente";
+  return "conferida";
+}
+function colunaDe(x: Linha, cols: ColunaCfg[]): string | null {
   const r = regraDe(x);
-  // Conferida e divergência mandam; depois, a coluna para onde a Milena moveu; depois, a regra.
-  if (r !== "conferida" && r !== "divergencia" && r !== "contrato_pendente" && x.posicao && cols.some((c) => c.id === x.posicao && c.ativa)) return x.posicao;
+  if (!r) return null;
+  // Conferida e fora de divergência: a coluna manual para onde a Milena moveu vale sobre a regra.
+  if (x.conf?.status === "conferido" && x.posicao && cols.some((c) => c.id === x.posicao && c.ativa && c.regra === "manual")) return x.posicao;
   return cols.find((c) => c.regra === r && c.ativa)?.id ?? cols.find((c) => c.ativa)?.id ?? r;
 }
 const falta = (x: Linha) => Math.max(0, r2(x.total - x.recebido));
@@ -239,10 +259,7 @@ export default function ConferenciaVendas({ onMudou, podeEditarColunas = true }:
   const carregarCols = useCallback(async () => {
     const { data } = await fin.from("stfv_conferencia_colunas").select("id,nome,cor,ordem,regra,ativa").order("ordem");
     if (data?.length) {
-      const salvas = data as ColunaCfg[];
-      // 19/12: coluna nova de contrato entra mesmo se as colunas já foram salvas antes dela.
-      const faltam = PADRAO.filter((p) => p.regra !== "manual" && !salvas.some((c) => c.regra === p.regra));
-      setCols([...salvas, ...faltam]);
+      setCols(migrarColunas(data as ColunaCfg[]));
     }
   }, []);
   const carregar = useCallback(async () => {
@@ -251,9 +268,9 @@ export default function ConferenciaVendas({ onMudou, podeEditarColunas = true }:
   useEffect(() => { void carregarCols(); }, [carregarCols]);
   const ativas = useMemo(() => cols.filter((c) => c.ativa).sort((a, b) => a.ordem - b.ordem), [cols]);
   const FILTROS = useMemo(() => [
-    { id: "pendentes", nome: "Pendentes de conferência", teste: (x: Linha) => !x.conf },
     ...ativas.map((c) => ({ id: c.id, nome: c.nome, teste: (x: Linha) => colunaDe(x, cols) === c.id })),
-    { id: "todos", nome: "Todas", teste: () => true },
+    { id: "todos", nome: "Todas", teste: (x: Linha) => consolidada(x) },
+    { id: "reservas", nome: "Reservas (pré-venda)", teste: (x: Linha) => !consolidada(x) },
   ], [ativas, cols]);
   useEffect(() => { void carregar(); }, [carregar]);
 
@@ -263,20 +280,24 @@ export default function ConferenciaVendas({ onMudou, podeEditarColunas = true }:
   }, [lista, busca, origem]);
   const filtrada = useMemo(() => base.filter((FILTROS.find((f) => f.id === filtro) ?? FILTROS[FILTROS.length - 1]).teste), [base, filtro, FILTROS]);
 
-  /** Mover o card: conferida/divergência marcam; coluna manual guarda a posição; outra automática volta pra regra. */
+  /** Mover o card (24/12): Pendente desfaz a conferência; Divergência pede o motivo; as etapas depois do
+   *  Conferido conferem a venda (se ainda não foi) e a regra decide a coluna; coluna manual guarda a posição. */
   async function mover(l: Linha, colunaId: string) {
     const c = cols.find((k) => k.id === colunaId);
-    if (!c) return;
-    if (c.regra === "conferida") return void marcar(l, "conferido");
+    if (!c || !consolidada(l)) return;
     if (c.regra === "divergencia") { setMotivo(""); setDivergindo(l); return; }
+    if (c.regra === "pago_conferir") return void marcar(l, null);
     try {
+      const { data } = await fin.auth.getUser();
       if (c.regra === "manual") {
-        const { data } = await fin.auth.getUser();
+        if (l.conf?.status !== "conferido") { avisar("Confira a venda (Conferido) antes de mover para uma coluna manual.", true); return; }
         ok(await fin.from("stfv_conferencia_posicao").upsert({ venda_id: l.v.id, coluna_id: c.id, por_email: data.user?.email ?? null, em: new Date().toISOString() }).select("venda_id"));
-      } else {
-        ok(await fin.from("stfv_conferencia_posicao").delete().eq("venda_id", l.v.id).select("venda_id"));
-        if (l.conf) ok(await fin.from("stfv_conferencia_vendas").delete().eq("venda_id", l.v.id).select("venda_id"));
+        await carregar(); onMudou?.(); return;
       }
+      ok(await fin.from("stfv_conferencia_posicao").delete().eq("venda_id", l.v.id).select("venda_id"));
+      if (l.conf?.status !== "conferido") return void marcar(l, "conferido", undefined, c.id);
+      const r = regraDe(l);
+      if (r && r !== c.regra) avisar(`Pela situação da venda, ela fica em “${cols.find((k) => k.regra === r)?.nome ?? r}”.`);
       await carregar(); onMudou?.();
     } catch (e) { avisar(msgErro(e), true); }
   }
@@ -324,7 +345,7 @@ export default function ConferenciaVendas({ onMudou, podeEditarColunas = true }:
     } catch (e) { avisar(msgErro(e), true); } finally { setSalvando(false); }
   }
 
-  async function marcar(l: Linha, status: "conferido" | "divergencia" | null, mot?: string) {
+  async function marcar(l: Linha, status: "conferido" | "divergencia" | null, mot?: string, alvo?: string) {
     setSalvando(true);
     try {
       if (status === null) {
@@ -339,26 +360,33 @@ export default function ConferenciaVendas({ onMudou, podeEditarColunas = true }:
       // 23/12: os títulos da venda no Contas a receber acompanham a conferência.
       await fin.from("stfv_lancamentos").update({ qs_situacao: status === "conferido" ? "conferido" : "a_conferir" })
         .eq("qs_venda_id", l.v.id).neq("qs_situacao", "cancelado").then(() => undefined, () => undefined);
-      avisar(status === "conferido" ? "Venda conferida." : status === "divergencia" ? "Divergência registrada." : "Voltou para conferência.");
+      const depois = status === "conferido" ? regraDe({ ...l, conf: { venda_id: l.v.id, status, motivo: null, por_email: null, em: "" } }) : null;
+      const nomeDepois = depois ? cols.find((k) => k.regra === depois && k.ativa)?.nome : null;
+      avisar(status === "conferido"
+        ? `Venda conferida${nomeDepois ? `: foi para “${nomeDepois}”` : ""}.${alvo && depois && cols.find((k) => k.id === alvo)?.regra !== depois ? " (A coluna vem da situação da venda.)" : ""}`
+        : status === "divergencia" ? "Divergência registrada." : "Voltou para conferência.");
+      await fin.from("stfv_conferencia_posicao").delete().eq("venda_id", l.v.id).then(() => undefined, () => undefined);
       setDivergindo(null); setMotivo("");
       await carregar(); onMudou?.();
     } catch (e) { avisar(msgErro(e), true); } finally { setSalvando(false); }
   }
 
   const cartao = (l: Linha) => {
-    const cor = cols.find((c) => c.id === colunaDe(l, cols))?.cor ?? "#64748B";
+    const cor = cols.find((c) => c.id === colunaDe(l, cols))?.cor ?? "#94A3B8";
     const pend = abertoCob(l);
     const nCob = l.links.length + l.pix.length;
     return (
       <button key={l.v.id} type="button" className="kb-cartao" style={{ borderLeftColor: cor, textAlign: "left", opacity: arrastando === l.v.id ? 0.5 : 1 }} onClick={() => setAberta(l.v.id)}
-        draggable onDragStart={(e) => { e.dataTransfer.setData("text/plain", l.v.id); setArrastando(l.v.id); }} onDragEnd={() => setArrastando(null)}>
+        draggable={consolidada(l)} onDragStart={(e) => { e.dataTransfer.setData("text/plain", l.v.id); setArrastando(l.v.id); }} onDragEnd={() => setArrastando(null)}>
         <span className="kb-cartao__t">{l.cliente}</span>
         <span className="kb-cartao__valor">{brlR(l.total)}</span>
         <span className="kb-cartao__quando">{nomeOrigem(l.v.origem)} · {l.v.estado === "consolidada" ? "Consolidada" : "Reservada"} · {dataBR(l.v.criado_em.slice(0, 10))}</span>
         <span style={{ display: "flex", flexWrap: "wrap", gap: 4 }}>
           {l.conf?.status === "conferido" && <Etq cor="#15803D">✓ Conferida</Etq>}
-          {l.atraso > 0 && <Etq cor="#C2410C">{brlR(l.atraso)} em atraso desde {dataBR(l.atrasoDesde)}</Etq>}
-          {l.atraso <= 0 && l.proximo && !pago(l) && <Etq cor="#1D4ED8">{abertoCob(l) > 0 ? "Paga até" : "Próximo"}: {dataBR(l.proximo.data)} · {brlR(l.proximo.valor)}</Etq>}
+          {l.inicial.atraso > 0 && <Etq cor="#C2410C">1º pagamento em atraso desde {dataBR(l.inicial.atrasoDesde)} · {brlR(l.inicial.atraso)}</Etq>}
+          {l.inicial.atraso <= 0 && l.inicial.proximo && <Etq cor="#1D4ED8">1º pagamento até {dataBR(l.inicial.proximo.data)} · {brlR(l.inicial.proximo.valor)}</Etq>}
+          {l.inicial.falta <= 0 && l.atraso > 0 && <Etq cor="#9A3412">Parcela seguinte em atraso (Asaas cobra) · {brlR(l.atraso)}</Etq>}
+          {l.inicial.falta <= 0 && l.atraso <= 0 && l.proximo && !pago(l) && <Etq cor="#475569">Próxima parcela {dataBR(l.proximo.data)} · {brlR(l.proximo.valor)}</Etq>}
           {l.contrato && (l.contrato.pendente
             ? <Etq cor="#A16207">Contrato: {l.contrato.assinados}/{l.contrato.total} assinado{l.contrato.total > 1 ? "s" : ""}</Etq>
             : <Etq cor="#15803D">✓ Contrato assinado{l.contrato.total > 1 ? ` (${l.contrato.total})` : ""}</Etq>)}
@@ -403,10 +431,25 @@ export default function ConferenciaVendas({ onMudou, podeEditarColunas = true }:
 
       {lista === null ? <p style={{ color: "var(--ink3)" }}>Carregando…</p> : (
         <div className="kb-quadro" style={{ padding: "4px 0 12px", minHeight: 460 }}>
-          {ativas.map((c) => {
+          {filtro === "reservas" && (
+            <section aria-label="Reservas (pré-venda)" className="kb-col">
+              <div className="kb-col__cab" title="Pré-venda: o vendedor lançou o Pix de entrada e reservou a vaga, mas ainda não consolidou. A conferência começa quando ele consolidar.">
+                <div className="kb-faixa" style={{ background: "#94A3B8", color: corDoTextoSobre("#94A3B8") }}>
+                  <span className="kb-faixa__nome">Reserva · aguardando o vendedor consolidar</span>
+                  <span className="kb-faixa__n">{filtrada.length}</span>
+                </div>
+              </div>
+              <div className="kb-col__soma">{brlR(filtrada.reduce((s, l) => s + l.total, 0))}</div>
+              <div className="kb-col__lista">
+                {!filtrada.length && <div className="kb-col__vazia">Nenhuma reserva</div>}
+                {filtrada.map(cartao)}
+              </div>
+            </section>
+          )}
+          {filtro !== "reservas" && ativas.map((c) => {
             const col = filtrada.filter((l) => colunaDe(l, cols) === c.id);
             // Aguardando: o que falta receber; em atraso: o atrasado; as outras: o total das vendas.
-            const soma = col.reduce((s, l) => s + (c.regra === "aguardando" ? falta(l) : c.regra === "atraso" ? l.atraso : l.total), 0);
+            const soma = col.reduce((s, l) => s + (c.regra === "aguardando" ? (l.inicial.total ? l.inicial.falta : falta(l)) : c.regra === "atraso" ? l.inicial.atraso : l.total), 0);
             return (
               <section key={c.id} aria-label={`Coluna ${c.nome}`} className="kb-col"
                 onDragOver={(e) => e.preventDefault()}
@@ -430,7 +473,11 @@ export default function ConferenciaVendas({ onMudou, podeEditarColunas = true }:
 
       {x && (
         <Modal aberto titulo={`${x.cliente} · ${brlR(x.total)}`} onFechar={() => setAberta(null)} largura={760}
-          rodape={<>
+          rodape={!consolidada(x) ? <>
+            <Botao variante="secundario" onClick={() => setVendaAberta(x.v)}>Abrir venda (contrato e links)</Botao>
+            <div style={{ flex: 1 }} />
+            <span style={{ fontSize: 12.5, color: "var(--ink2)" }}>Pré-venda: a conferência abre quando o vendedor consolidar.</span>
+          </> : <>
             <Botao variante="secundario" onClick={() => setVendaAberta(x.v)}>Abrir venda (contrato e links)</Botao>
             <select className="kb-sel" aria-label="Mover para a coluna" value="" onChange={(e) => { const id = e.target.value; if (id) { setAberta(null); void mover(x, id); } }}>
               <option value="">Mover para…</option>
@@ -567,7 +614,7 @@ export default function ConferenciaVendas({ onMudou, podeEditarColunas = true }:
             <Botao variante="primario" onClick={() => void salvarColunas(editando)}>Salvar colunas</Botao>
           </>}>
           <p style={{ margin: "0 0 10px", fontSize: 12.5, color: "var(--ink2)" }}>
-            Mude o nome, a cor e a ordem. As colunas automáticas recebem as vendas sozinhas (pela situação dos links/Pix); as novas são manuais: arraste o card até elas (ou use "Mover para…").
+            Mude o nome, a cor e a ordem. As colunas automáticas seguem o processo: Pendente de conferência → (Conferido) → Em atraso / Aguardando pagamento → Contrato pendente → Venda finalizada; a Divergência manda sobre todas. As novas são manuais: recebem a venda conferida que for arrastada até elas.
           </p>
           <div style={{ display: "grid", gap: 6 }}>
             {editando.map((c, i) => (
