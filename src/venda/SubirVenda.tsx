@@ -604,7 +604,8 @@ export default function SubirVenda({ origem, aberto, onFechar, onSalvo, negocio,
   function confirmarEntrada() {
     if (!itens.length) { setErro("Toque no que o cliente comprou: Expedição, Pacote ou Outros."); return; }
     const oQue = formaEntrada === "pix_entrada" ? "o Pix de entrada" : "o pagamento do link do Mercado Pago";
-    if (!linhaEntrada || valorEntrada <= 0) { setErro(formaEntrada === "pix_entrada" ? "Coloque o valor do Pix de entrada." : "Simule o link do Mercado Pago e clique em \"Usar na venda\"."); return; }
+    if (!linhaEntrada || valorEntrada <= 0) { setErro(formaEntrada === "pix_entrada" ? "Coloque o valor do Pix de entrada." : "Cole o link do Mercado Pago e, depois que o cliente pagar, clique em \"Lançar este pagamento\"."); return; }
+    if (formaEntrada === "credito" && !/pagamento nº \d+/.test(linhaEntrada.obs ?? "")) { setErro("O Mercado Pago ainda não confirmou o pagamento deste link. Lance depois que o cliente pagar."); return; }
     if (!linhaEntrada.data) { setErro(`Coloque o dia em que ${oQue} caiu.`); return; }
     if (total > 0 && valorEntrada > total + 0.009) { setErro(`O valor de ${oQue} (${brl(valorEntrada)}) é maior que o total da venda (${brl(total)}).`); return; }
     void executar(temExpedicaoNaVenda && estado === "negociacao" ? "reservar" : "salvar");
@@ -1488,9 +1489,6 @@ A regra é subir a venda com a maior parte já emitida. Consolidar mesmo assim? 
                         return null;
                       }}
                       onSalvarLink={negocio?.id ? (url) => pagamentoLink(negocio.id, url, "Link Mercado Pago colado no lançamento") : undefined} />
-                    <Campo rotulo="Dia que o cliente pagou *">
-                      <Entrada type="date" value={linhaEntrada?.data ?? ""} onChange={(e) => mudarEntrada({ data: e.target.value })} />
-                    </Campo>
                   </>
                 )}
                 {formaEntrada === "pix_entrada" && <>
