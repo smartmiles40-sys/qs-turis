@@ -318,8 +318,9 @@ export default function PagamentoLinhas({ linhas, total, onLinhas, pix, links, c
                     </div>
                   )}
                   {mp && onMercadoPago && (
-                    <SimuladorMercadoPago valorDaLinha={lerValor(l.valor) ?? 0} refSimulacao={refSimulacao} onUsar={(s, acrescimo) => {
-                      const erro = onMercadoPago(acrescimo, s, taxaMpDaLinha(l.obs));
+                    <SimuladorMercadoPago valorDaLinha={lerValor(l.valor) ?? 0} refSimulacao={refSimulacao} onUsar={(s) => {
+                      const antes = taxaMpDaLinha(l.obs);
+                      const erro = onMercadoPago(Math.round((s.taxa - antes) * 100) / 100, s, antes);
                       if (erro) return erro;
                       const resto = semTextoMp(l.obs);
                       mudar(l.chave, { valor: mostrarValor(s.cobrar), parcelas: String(s.parcelas), obs: resto ? `${resto} · ${textoDaLinha(s)}` : textoDaLinha(s) });

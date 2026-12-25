@@ -14,7 +14,8 @@ test("cobrar arredonda para cima e o líquido nunca fica abaixo do pedido", () =
   assert.equal(s.cobrar, 5434.79); // 5000 / 0,92 = 5434,78… → sobe o centavo
   assert.equal(s.parcela, 905.8);
   assert.ok(s.liquido >= 5000);
-  assert.equal(s.taxa, Math.round(5434.79 * 0.08 * 100) / 100);
+  assert.equal(s.taxa, 434.79); // cobrar − líquido (vira custo)
+  assert.equal(s.liquido, 5000);
 });
 
 test("sem taxa para as parcelas ou valor zerado não simula", () => {

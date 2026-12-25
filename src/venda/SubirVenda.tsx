@@ -102,7 +102,8 @@ import CustoDoItem, { ResumoCusto, pedeCusto } from "./CustoDoItem";
 import { linksDoRef, type LinkQs } from "./GerarLinkVenda";
 import { juntarLinksNasLinhas } from "./juntarLinks";
 import type { LinksDaVenda } from "./PagamentoLinhas";
-import type { Simulacao } from "./simuladorMp";
+import { taxaMpDaLinha, textoDaLinha, type Simulacao } from "./simuladorMp";
+import SimuladorMercadoPago from "./SimuladorMercadoPago";
 import BlocosDaVenda from "./BlocosDaVenda";
 import { STATUS_ANALISE, abrirPedidoSem0230, analisarRascunho, analisarVendaGravada, type Analise } from "./analise";
 import { anexarPropostas, desfazerAnexos, listarPropostasDaVenda, vincularPropostas, type PropostaAnexada } from "./propostaAnexo";
@@ -563,16 +564,19 @@ export default function SubirVenda({ origem, aberto, onFechar, onSalvo, negocio,
 
   // ── 04/12: tela guiada — Pix de entrada / Consolidar ──
   /** A linha do Pix de entrada (a 1ª com essa forma), se já existe. */
-  const linhaEntrada = linhas.find((l) => l.forma === "pix_entrada") ?? null;
+  // 24/12 (Everton): Pix de entrada só na expedição; pacote, aéreo, passeio e outros pagam o 1º pelo link do Mercado Pago.
+  const formaEntrada: "pix_entrada" | "credito" = temExpedicaoNaVenda || !itens.length ? "pix_entrada" : "credito";
+  const linhaEntrada = linhas.find((l) => l.forma === formaEntrada) ?? null;
   const valorEntrada = linhaEntrada ? lerValor(linhaEntrada.valor) ?? 0 : 0;
   const entradaLancada = valorEntrada > 0 && !!linhaEntrada?.data;
   /** Muda (ou cria) a linha do Pix de entrada: aproveita a 1ª linha em branco; senão entra na frente. */
   function mudarEntrada(p: Partial<LinhaPagamento>) {
     setErro(null);
     setLinhas((ls) => {
-      const i = ls.findIndex((l) => l.forma === "pix_entrada");
-      if (i >= 0) return ls.map((l, j) => (j === i ? { ...l, ...p, parcelas: "1" } : l));
-      const nova: LinhaPagamento = { ...linhaVazia(), forma: "pix_entrada", data: hojeIso(), obs: "Entrada", ...p, parcelas: "1" };
+      const pix = formaEntrada === "pix_entrada";
+      const i = ls.findIndex((l) => l.forma === formaEntrada);
+      if (i >= 0) return ls.map((l, j) => (j === i ? { ...l, ...p, parcelas: pix ? "1" : (p.parcelas ?? l.parcelas) } : l));
+      const nova: LinhaPagamento = { ...linhaVazia(), forma: formaEntrada, data: hojeIso(), obs: pix ? "Entrada" : "", ...p, parcelas: pix ? "1" : (p.parcelas ?? "1") };
       const b = ls.findIndex(linhaEmBranco);
       return b >= 0 ? ls.map((l, j) => (j === b ? { ...nova, chave: l.chave } : l)) : [nova, ...ls];
     });
@@ -599,9 +603,10 @@ export default function SubirVenda({ origem, aberto, onFechar, onSalvo, negocio,
   /** Etapa 1: confere o essencial e reserva (expedição) ou salva a venda com a entrada. */
   function confirmarEntrada() {
     if (!itens.length) { setErro("Toque no que o cliente comprou: Expedição, Pacote ou Outros."); return; }
-    if (!linhaEntrada || valorEntrada <= 0) { setErro("Coloque o valor do Pix de entrada."); return; }
-    if (!linhaEntrada.data) { setErro("Coloque a data em que o Pix de entrada caiu."); return; }
-    if (total > 0 && valorEntrada > total + 0.009) { setErro(`O Pix de entrada (${brl(valorEntrada)}) é maior que o total da venda (${brl(total)}).`); return; }
+    const oQue = formaEntrada === "pix_entrada" ? "o Pix de entrada" : "o pagamento do link do Mercado Pago";
+    if (!linhaEntrada || valorEntrada <= 0) { setErro(formaEntrada === "pix_entrada" ? "Coloque o valor do Pix de entrada." : "Simule o link do Mercado Pago e clique em \"Usar na venda\"."); return; }
+    if (!linhaEntrada.data) { setErro(`Coloque o dia em que ${oQue} caiu.`); return; }
+    if (total > 0 && valorEntrada > total + 0.009) { setErro(`O valor de ${oQue} (${brl(valorEntrada)}) é maior que o total da venda (${brl(total)}).`); return; }
     void executar(temExpedicaoNaVenda && estado === "negociacao" ? "reservar" : "salvar");
   }
   /** Leva pro passo certo da tela completa (a falta clicada). */
@@ -1467,7 +1472,27 @@ A regra é subir a venda com a maior parte já emitida. Consolidar mesmo assim? 
             )}
             {itens.length > 0 && (
               <section className="rel-card p-4 space-y-3" style={{ borderColor: entradaLancada ? "var(--ok)" : "var(--rel)" }}>
-                <TituloGuia n="C">1º pagamento</TituloGuia>
+                <TituloGuia n="C">{formaEntrada === "pix_entrada" ? "1º pagamento" : "1º pagamento · link do Mercado Pago"}</TituloGuia>
+                {formaEntrada === "credito" && (
+                  <>
+                    <p className="text-[12.5px]" style={{ color: "var(--ink3)" }}>
+                      Pacote, aéreo, passeio e outros: o cliente paga pelo link do Mercado Pago (o mesmo do Card) e só depois a gente emite.
+                      Confira o líquido e as parcelas, clique em <b>Usar na venda</b> e coloque o dia em que o cliente pagou.
+                    </p>
+                    <SimuladorMercadoPago valorDaLinha={valorEntrada > 0 ? valorEntrada : total} refSimulacao={pixRef ?? undefined}
+                      onUsar={(sim) => {
+                        const antes = taxaMpDaLinha(linhaEntrada?.obs);
+                        const erroMp = aplicarMercadoPago(Math.round((sim.taxa - antes) * 100) / 100, sim, antes);
+                        if (erroMp) return erroMp;
+                        mudarEntrada({ valor: mostrarValor(sim.cobrar), parcelas: String(sim.parcelas), obs: textoDaLinha(sim), data: linhaEntrada?.data ?? "" });
+                        return null;
+                      }} />
+                    <Campo rotulo="Dia que o cliente pagou *">
+                      <Entrada type="date" value={linhaEntrada?.data ?? ""} onChange={(e) => mudarEntrada({ data: e.target.value })} />
+                    </Campo>
+                  </>
+                )}
+                {formaEntrada === "pix_entrada" && <>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <Campo rotulo="Valor da entrada *">
                     <Entrada inputMode="decimal" placeholder="R$ 0,00" value={linhaEntrada?.valor ?? ""} onChange={(e) => mudarEntrada({ valor: e.target.value })} />
@@ -1478,7 +1503,8 @@ A regra é subir a venda com a maior parte já emitida. Consolidar mesmo assim? 
                 </div>
                 <GerarPixVenda valor={valorEntrada} contexto={contextoPix} descricao="Pix de entrada"
                   onRecebido={(dia, v) => mudarEntrada({ ...(linhaEntrada?.data ? {} : { data: dia }), ...(valorEntrada > 0 ? {} : { valor: String(v).replace(".", ",") }) })} />
-                {total > 0 && valorEntrada > 0 && valorEntrada <= total && (
+                </>}
+                {total > 0 && valorEntrada > 0 && valorEntrada < total - 0.009 && (
                   <p className="text-[12.5px]" style={{ color: "var(--ink3)" }}>Falta receber {brl(total - valorEntrada)} — isso você combina na etapa 3 (Lançar venda).</p>
                 )}
                 {!ehCloser && campoVendedor}

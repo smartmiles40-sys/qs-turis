@@ -31,8 +31,10 @@ export function simular(liquido: number, parcelas: number, taxas: TaxaMp[]): Sim
   const taxaPct = t.taxa_venda + t.taxa_parcelamento;
   if (!(taxaPct >= 0 && taxaPct < 100)) return null;
   const cobrar = Math.ceil(centavos((liquido / (1 - taxaPct / 100)) * 100)) / 100;
-  const taxa = centavos(cobrar * (taxaPct / 100));
-  return { parcelas, taxaPct: centavos(taxaPct), cobrar, parcela: centavos(cobrar / parcelas), taxa, liquido: centavos(cobrar - taxa) };
+  // A taxa (custo) é o que sobe acima do líquido: assim valor da venda = líquido + taxa, sem sobrar centavo.
+  // (O Mercado Pago desconta cobrar × %, que dá no máximo 1 centavo a menos que isto.)
+  const taxa = centavos(cobrar - liquido);
+  return { parcelas, taxaPct: centavos(taxaPct), cobrar, parcela: centavos(cobrar / parcelas), taxa, liquido: centavos(liquido) };
 }
 
 /** Texto que vai na linha de pagamento (o Financeiro lê). */

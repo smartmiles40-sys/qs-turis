@@ -13,7 +13,7 @@ export default function SimuladorMercadoPago({ valorDaLinha, onUsar, refSimulaca
   /** Valor atual da linha: é o líquido sugerido (o que falta receber). */
   valorDaLinha: number;
   /** Aplica na venda. Devolve um erro (texto) quando não deu. */
-  onUsar: (s: Simulacao, acrescimo: number) => string | null;
+  onUsar: (s: Simulacao) => string | null;
   /** 24/12: Card onde o vendedor já simulou no 1º passo: começa com aquele líquido e aquelas parcelas. */
   refSimulacao?: string;
 }) {
@@ -31,7 +31,7 @@ export default function SimuladorMercadoPago({ valorDaLinha, onUsar, refSimulaca
 
   function usar() {
     if (!s) return;
-    const problema = onUsar(s, Math.round((s.cobrar - valorDaLinha) * 100) / 100);
+    const problema = onUsar(s);
     if (problema) { setErro(problema); setFeito(null); return; }
     setErro(null);
     setFeito(`Pronto: venda em ${brl(s.cobrar)} e taxa de ${brl(s.taxa)} somada ao custo. Agora crie o link no Mercado Pago com ${brl(s.cobrar)}, até ${s.parcelas}x, e cole o link no Card.`);
