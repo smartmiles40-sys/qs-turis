@@ -104,6 +104,7 @@ import { juntarLinksNasLinhas } from "./juntarLinks";
 import type { LinksDaVenda } from "./PagamentoLinhas";
 import { taxaMpDaLinha, textoDaLinha, type Simulacao } from "./simuladorMp";
 import SimuladorMercadoPago from "./SimuladorMercadoPago";
+import PagamentoDoLinkMp from "./PagamentoDoLinkMp";
 import BlocosDaVenda from "./BlocosDaVenda";
 import { STATUS_ANALISE, abrirPedidoSem0230, analisarRascunho, analisarVendaGravada, type Analise } from "./analise";
 import { anexarPropostas, desfazerAnexos, listarPropostasDaVenda, vincularPropostas, type PropostaAnexada } from "./propostaAnexo";
@@ -1477,16 +1478,25 @@ A regra é subir a venda com a maior parte já emitida. Consolidar mesmo assim? 
                   <>
                     <p className="text-[12.5px]" style={{ color: "var(--ink3)" }}>
                       Pacote, aéreo, passeio e outros: o cliente paga pelo link do Mercado Pago (o mesmo do Card) e só depois a gente emite.
-                      Confira o valor, clique em <b>Lançar este pagamento</b> e coloque o dia em que o cliente pagou.
+                      O sistema busca o pagamento no Mercado Pago: confira e clique em <b>Lançar este pagamento</b>.
                     </p>
-                    <SimuladorMercadoPago registrar valorDaLinha={valorEntrada > 0 ? valorEntrada : total} refSimulacao={pixRef ?? undefined}
-                      onUsar={(sim) => {
+                    <PagamentoDoLinkMp link={negocio?.pagamento_link} lancado={/pagamento nº \d+/.test(linhaEntrada?.obs ?? "")}
+                      onLancar={(sim, d) => {
                         const antes = taxaMpDaLinha(linhaEntrada?.obs);
                         const erroMp = aplicarMercadoPago(Math.round((sim.taxa - antes) * 100) / 100, sim, antes);
                         if (erroMp) return erroMp;
-                        mudarEntrada({ valor: mostrarValor(sim.cobrar), parcelas: String(sim.parcelas), obs: textoDaLinha(sim), data: linhaEntrada?.data ?? "" });
+                        mudarEntrada({ valor: mostrarValor(sim.cobrar), parcelas: String(sim.parcelas), obs: `${textoDaLinha(sim)} · pagamento nº ${d.id}`, data: d.data });
                         return null;
-                      }} />
+                      }}>
+                      <SimuladorMercadoPago registrar valorDaLinha={valorEntrada > 0 ? valorEntrada : total} refSimulacao={pixRef ?? undefined}
+                        onUsar={(sim) => {
+                          const antes = taxaMpDaLinha(linhaEntrada?.obs);
+                          const erroMp = aplicarMercadoPago(Math.round((sim.taxa - antes) * 100) / 100, sim, antes);
+                          if (erroMp) return erroMp;
+                          mudarEntrada({ valor: mostrarValor(sim.cobrar), parcelas: String(sim.parcelas), obs: textoDaLinha(sim), data: linhaEntrada?.data ?? "" });
+                          return null;
+                        }} />
+                    </PagamentoDoLinkMp>
                     <Campo rotulo="Dia que o cliente pagou *">
                       <Entrada type="date" value={linhaEntrada?.data ?? ""} onChange={(e) => mudarEntrada({ data: e.target.value })} />
                     </Campo>
