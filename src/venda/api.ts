@@ -445,9 +445,11 @@ export async function cancelarVenda(vendaId: string, motivo: string): Promise<Re
   return lerCancelamento(data);
 }
 
-/** 04/12: a venda já tem o Pix de entrada lançado (valor > 0)? — etapa 1 do passo a passo do cartão. */
+/** 04/12: a venda já tem o Pix de entrada lançado (valor > 0)? — etapa 1 do passo a passo do cartão.
+ *  24/12: fora da expedição o 1º pagamento é o link do Mercado Pago (linha de cartão com "Mercado Pago ·"). */
 export async function temPixDeEntrada(vendaId: string): Promise<boolean> {
-  const { data, error } = await supabase.from("qs_venda_pagamentos").select("valor").eq("venda_id", vendaId).eq("forma", "pix_entrada").gt("valor", 0).limit(1);
+  const { data, error } = await supabase.from("qs_venda_pagamentos").select("valor").eq("venda_id", vendaId)
+    .or("forma.eq.pix_entrada,and(forma.eq.credito,obs.ilike.*Mercado Pago ·*)").gt("valor", 0).limit(1);
   return !error && (data ?? []).length > 0;
 }
 

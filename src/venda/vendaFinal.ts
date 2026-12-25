@@ -49,7 +49,7 @@ export const formaLegada = (f: string): f is FormaLegado => f === "cartao" || f 
 export const AJUDA_FORMA: Record<FormaNova, string> = {
   pix_entrada: "Sinal no Pix — sempre 1 parcela.",
   pix: "Pix à vista (ou em parcelas mensais, uma por mês).",
-  credito: "Link de cartão (Pagar.me): o cliente parcela no cartão em até N vezes. Gere aqui e mande pro cliente.",
+  credito: "Link de cartão: o cliente parcela no cartão. Pacote e outros: cole o link do Mercado Pago (valor, parcelas e dia vêm sozinhos quando o cliente paga).",
   credito_recorrente: "Cobrança todo mês no cartão (link Asaas recorrente): Valor = total, Parcelas = nº de meses.",
   transferencia: "TED/DOC na conta da agência.",
 };

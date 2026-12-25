@@ -45,6 +45,8 @@ import FichaFechamento from "./FichaFechamento";
 import FichaFechamentoResumo from "./FichaFechamentoResumo";
 import ContratoBloco from "./ContratoBloco";
 import PagamentoBloco from "./PagamentoBloco";
+import PedirPagarme from "./PedirPagarme";
+import LinkMercadoPagoCard from "@/venda/LinkMercadoPagoCard";
 import AvisoBitrix from "./AvisoBitrix";
 import InfoDaVenda from "./InfoDaVenda";
 // 28/10 (0214): a venda do closer usa a tela única de venda (src/venda/SubirVenda.tsx).
@@ -53,7 +55,7 @@ import { usePixDoRef } from "@/venda/GerarPixVenda";
 import PixNoVencimento from "@/venda/PixNoVencimento";
 import GerarLinkVenda, { useLinksDoRef } from "@/venda/GerarLinkVenda";
 import { useComprovantesDoRef } from "@/venda/GerarComprovanteVenda";
-import { pagamentoLimpar, pagamentoLink } from "./contrato";
+import { pagamentoLimpar, pagamentoLink, pagamentoPago } from "./contrato";
 import { ListaPropostasAnexadas } from "@/venda/PropostasAnexadas";
 import FamiliaDaVenda from "@/venda/FamiliaDaVenda";
 import { consolidarVenda, temPixDeEntrada, vendaAtivaDoCartao } from "@/venda/api";
@@ -75,6 +77,9 @@ import {
   ETAPAS, ETAPAS_COM_MOTIVO, NOME_ETAPA, brl, carregarNegocio, dataBr, dataHoraBr, emPreVenda, espelharNoBitrix, eventosDoNegocio, listarClosersAtivos, moverNegocio, salvarDataVenda,
   nomeDoLead, notaNoNegocio, salvarNegocio, seloDaVenda, trocarCloser, trocarSdr, listarSdrsEscolhiveis, type Etapa, type EventoNegocio, type Negocio,
 } from "./lib";
+
+/** "O que ele vai comprar" = Expedições (id do tipo de venda no Bitrix). */
+const TIPO_EXPEDICAO = "69";
 
 export interface LinksDoPainel {
   onAbrirLead: (leadId: string) => void;
@@ -327,6 +332,9 @@ export default function NegocioPainel({ id, onVoltar, links, abrirRegistrar = fa
   const mostraPagamento = !!(vendaRegistrada || (!encerrado && itensVenda.length > 0) || n.status_pagamento || n.status_contrato);
   function abrirVenda(e?: "entrada" | "consolidar") { setEtapaVenda(e); setRegistrarAberto(true); }
   const totalDoCard = Number(n.valor_previsto ?? 0) || 0;
+  // 24/12 (Everton): só a expedição usa Pix de entrada / Pagar.me direto; o resto sai pelo link do Mercado Pago.
+  // "O que ele vai comprar" = Expedições (id 69 do Bitrix). Sem escolha ainda, vale o Mercado Pago.
+  const ehExpedicao = n.tipo_venda === TIPO_EXPEDICAO;
   const passos = passosDoFechamento({
     n, vendaEstado: vendaAtiva?.estado ?? null, temEntrada, pagoNoQs: pixCard.pago + comprovantesCard.pago,
     abrirEntrada: () => abrirVenda("entrada"), abrirConsolidar: () => abrirVenda("consolidar"), irPara,
@@ -445,13 +453,29 @@ export default function NegocioPainel({ id, onVoltar, links, abrirRegistrar = fa
             <DataDaVenda key={`${n.id}:${n.data_venda_realizada ?? ""}`} negocio={n} ocupado={ocupado} podeEditar={podeTrocar}
               onSalvar={(dia) => void rodar(() => corrigirDataVenda(dia), "Data da venda salva.")} />
           )}
-          {!encerrado && <PassoAPasso passos={passos} pagamentos={{ contexto: { ref: n.id, setor: "closer", cliente: nome, pessoas: [nome] }, total: totalDoCard, pix: pixCard }}
-            cartao={<div className="rounded-xl p-3 space-y-2" style={{ border: "1px solid var(--line)" }}>
+          {!encerrado && <PassoAPasso passos={passos} cartaoPrimeiro={!ehExpedicao} pagamentos={{ contexto: { ref: n.id, setor: "closer", cliente: nome, pessoas: [nome] }, total: totalDoCard, pix: pixCard }}
+            cartao={ehExpedicao ? (<div className="rounded-xl p-3 space-y-2" style={{ border: "1px solid var(--line)" }}>
               <p className="text-[12px] font-semibold uppercase tracking-wider" style={{ color: "var(--ink3)" }}>Link de cartão · Pagar.me ou Asaas</p>
               <GerarLinkVenda cadastro={{ leadId: n.lead_id }} refCard={n.id} setor="closer" cliente={nome} descricao={[n.tipo_venda ? n.tipo_venda.charAt(0).toUpperCase() + n.tipo_venda.slice(1) : "", n.previa?.destino ?? ""].filter(Boolean).join(" ") || undefined} valorSugerido={totalDoCard || undefined} links={linksCard}
                 onGerado={(l) => { void pagamentoLink(n.id, l.url, `Link ${l.gateway === "pagarme" ? "Pagar.me" : "Asaas"} gerado no QS`).catch(() => null).finally(() => void carregar()); }}
                 onExcluido={(l) => { if (n.pagamento_link === l.url && n.status_pagamento !== "pago") void pagamentoLimpar(n.id, "Link excluído no QS").catch(() => null).finally(() => void carregar()); }} />
-            </div>} />}
+            </div>) : (
+              // 24/12 (Everton): pacote, aéreo, passeio e outros → link do Mercado Pago primeiro (o cliente paga, depois emite).
+              // Pagar.me fora da expedição só com aprovação do Financeiro.
+              <div className="space-y-2">
+                <LinkMercadoPagoCard linkAtual={n.pagamento_link} pago={n.status_pagamento === "pago"}
+                  onSalvarLink={async (url, obs) => { await pagamentoLink(n.id, url, obs); await carregar(); }}
+                  onPago={async (d) => { await pagamentoPago(n.id, d); await carregar(); }} />
+                {linksCard.lista.length > 0 && (
+                  <div className="rounded-xl p-3 space-y-2" style={{ border: "1px solid var(--line)" }}>
+                    <p className="text-[12px] font-semibold uppercase tracking-wider" style={{ color: "var(--ink3)" }}>Links Pagar.me / Asaas já gerados</p>
+                    <GerarLinkVenda cadastro={{ leadId: n.lead_id }} refCard={n.id} setor="closer" cliente={nome} valorSugerido={totalDoCard || undefined} links={linksCard} soLista
+                      onExcluido={(l) => { if (n.pagamento_link === l.url && n.status_pagamento !== "pago") void pagamentoLimpar(n.id, "Link excluído no QS").catch(() => null).finally(() => void carregar()); }} />
+                  </div>
+                )}
+                <PedirPagarme negocioId={n.id} valorSugerido={totalDoCard || undefined} />
+              </div>
+            )} />}
 
           {/* 15/12 (0528): as parcelas em Pix que o QS cobra sozinho no dia. Aparece depois de lançar a venda. */}
           {vendaRegistrada && <PixNoVencimento negocioId={n.id} setor="closer" versao={`${n.etapa}:${n.consolidada_em ?? ""}`} />}
@@ -661,7 +685,7 @@ export default function NegocioPainel({ id, onVoltar, links, abrirRegistrar = fa
       )}
 
       {registrarAberto && (
-        <SubirVenda origem="closer" negocio={n} aberto={registrarAberto} etapa={etapaVenda} onFechar={() => setRegistrarAberto(false)}
+        <SubirVenda origem="closer" negocio={n} aberto={registrarAberto} etapa={etapaVenda} onFechar={() => { setRegistrarAberto(false); void carregar(); }}
           onSalvo={(r) => { setRegistrarAberto(false); setAviso({ tom: r.tom, t: r.mensagem }); setVersaoAnexos((v) => v + 1); void carregar(); }} />
       )}
 
