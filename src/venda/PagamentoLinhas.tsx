@@ -15,7 +15,7 @@ import {
   AJUDA_FORMA, FORMAS_LINHA, PAGA_TODOS, ROTULO_FORMA, brl, conferirPagamento, formaLegada, linhaVazia, pagadorDaLinha, problemaDaLinha, problemasDePessoas,
   type FormaNova, type LinhaPagamento, type PessoaDoPagamento,
 } from "./vendaFinal";
-import { lerValor, normNome } from "./vendaRegras";
+import { lerValor, mostrarValor, normNome } from "./vendaRegras";
 import GerarPixVenda, { type ContextoPix } from "./GerarPixVenda";
 import AnexarComprovante, { type ComprovantesDoRef } from "./GerarComprovanteVenda";
 import { excluirLinkQs, gerarLinkQs, textoVencimento, type LinkQs } from "./GerarLinkVenda";
@@ -23,6 +23,8 @@ import { marcaDoLink } from "./juntarLinks";
 import { DocumentoDeOutraFicha, cpfValido, salvarPessoa, soDigitos } from "@/clientes/cadastro/api";
 import JuntarFichas from "@/clientes/cadastro/JuntarFichas";
 import EscolhaPagador, { PAGADOR_PF, pagadorDosLinks, problemaPj, type Pagador } from "./Pagador";
+import SimuladorMercadoPago from "./SimuladorMercadoPago";
+import { ehLinhaMp, semTextoMp, taxaMpDaLinha, textoDaLinha, type Simulacao } from "./simuladorMp";
 
 /** 15/12: links de cartão do Card/venda — o que já foi gerado aparece na linha; sem link, gera ali mesmo. */
 export interface LinksDaVenda { ref: string; setor: "closer" | "rel" | "ops"; cliente: string; /** 16/12: o que está comprando (vai no link). */ produto?: string; /** CPF de quem compra: obrigatório pra gerar (14/12). */ cpf: string; lista: LinkQs[]; onNovo: (l: LinkQs) => void;
@@ -141,7 +143,7 @@ function LinkDaLinha({ linha, links, pagador, pessoas, onMarcar }: { linha: Linh
   );
 }
 
-export default function PagamentoLinhas({ linhas, total, onLinhas, pix, links, comprovantes, pessoas = [] }: {
+export default function PagamentoLinhas({ linhas, total, onLinhas, pix, links, comprovantes, pessoas = [], onMercadoPago }: {
   linhas: LinhaPagamento[];
   /** 22/12 (Everton): quem está na venda. Com 2+ pessoas, cada linha diz de quem é (o contrato de cada um sai só com o dele). */
   pessoas?: PessoaDoPagamento[];
@@ -153,6 +155,9 @@ export default function PagamentoLinhas({ linhas, total, onLinhas, pix, links, c
   links?: LinksDaVenda;
   /** 16/12: com isto, a linha de Pix deixa ANEXAR COMPROVANTE (pago direto na chave) em vez de gerar o Pix. */
   comprovantes?: ComprovantesDoRef;
+  /** 24/12: com isto, a linha "Link de pagamento" ganha o simulador do Mercado Pago (pacote/outros).
+   *  Recebe quanto o valor da venda sobe e a taxa (custo). Devolve erro em texto, ou null quando aplicou. */
+  onMercadoPago?: (acrescimo: number, s: Simulacao, taxaAnterior: number) => string | null;
 }) {
   const lista = linhas.length ? linhas : [linhaVazia()];
   const c = conferirPagamento(lista, total);
@@ -177,6 +182,8 @@ export default function PagamentoLinhas({ linhas, total, onLinhas, pix, links, c
   const escolher = (chave: string, f: FormaNova) => mudar(chave, f === "pix_entrada" ? { forma: f, parcelas: "1" } : { forma: f });
   // 16/12: por linha de Pix, "Gerar Pix" OU "Anexar comprovante" (um ou o outro).
   const [modoPix, setModoPix] = useState<Record<string, "pix" | "comprovante">>({});
+  // 24/12: linha "Link de pagamento" pelo Pagar.me (gera aqui) ou pelo Mercado Pago (simula e o vendedor cria o link lá).
+  const [modoCartao, setModoCartao] = useState<Record<string, "pagarme" | "mp">>({});
 
   return (
     <div className="space-y-3">
@@ -283,9 +290,40 @@ export default function PagamentoLinhas({ linhas, total, onLinhas, pix, links, c
                 <AnexarComprovante valor={lerValor(l.valor) ?? 0} ordem={n + 1} contexto={{ ref: pix.ref, cliente: pix.cliente }} comps={comprovantes} />
               </div>
             )}
-            {links && (l.forma === "credito" || l.forma === "credito_recorrente") && (
-              <LinkDaLinha linha={l} links={links} pagador={pagador} pessoas={pessoas} onMarcar={(obs) => mudar(l.chave, { obs })} />
-            )}
+            {(() => {
+              const cartao = l.forma === "credito";
+              const mp = cartao && !!onMercadoPago && (modoCartao[l.chave] ?? (ehLinhaMp(l.obs) ? "mp" : "pagarme")) === "mp";
+              return (
+                <>
+                  {cartao && onMercadoPago && (
+                    <div role="radiogroup" aria-label={`Onde sai o link do pagamento ${n + 1}`} className="flex flex-wrap gap-1.5 mt-2">
+                      {([["pagarme", "Pagar.me (gerar aqui)"], ["mp", "Mercado Pago (pacote/outros)"]] as const).map(([m, rotulo]) => {
+                        const on = (mp ? "mp" : "pagarme") === m;
+                        return (
+                          <button key={m} type="button" role="radio" aria-checked={on} onClick={() => setModoCartao((s) => ({ ...s, [l.chave]: m }))}
+                            className="rounded-lg px-2.5 py-1.5 text-[12.5px] font-semibold transition-colors"
+                            style={{ border: `2px solid ${on ? "var(--rel)" : "var(--line)"}`, background: on ? "var(--rel-soft)" : "var(--card)", color: "var(--ink)" }}>
+                            {on && <span aria-hidden>✓ </span>}{rotulo}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+                  {mp && onMercadoPago && (
+                    <SimuladorMercadoPago valorDaLinha={lerValor(l.valor) ?? 0} onUsar={(s, acrescimo) => {
+                      const erro = onMercadoPago(acrescimo, s, taxaMpDaLinha(l.obs));
+                      if (erro) return erro;
+                      const resto = semTextoMp(l.obs);
+                      mudar(l.chave, { valor: mostrarValor(s.cobrar), parcelas: String(s.parcelas), obs: resto ? `${resto} · ${textoDaLinha(s)}` : textoDaLinha(s) });
+                      return null;
+                    }} />
+                  )}
+                  {!mp && links && (l.forma === "credito" || l.forma === "credito_recorrente") && (
+                    <LinkDaLinha linha={l} links={links} pagador={pagador} pessoas={pessoas} onMarcar={(obs) => mudar(l.chave, { obs })} />
+                  )}
+                </>
+              );
+            })()}
             {prob && <p className="text-[12px] mt-1.5" style={{ color: "var(--err-ink)" }}>{prob}</p>}
           </div>
         );

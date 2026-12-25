@@ -102,6 +102,7 @@ import CustoDoItem, { ResumoCusto, pedeCusto } from "./CustoDoItem";
 import { linksDoRef, type LinkQs } from "./GerarLinkVenda";
 import { juntarLinksNasLinhas } from "./juntarLinks";
 import type { LinksDaVenda } from "./PagamentoLinhas";
+import type { Simulacao } from "./simuladorMp";
 import BlocosDaVenda from "./BlocosDaVenda";
 import { STATUS_ANALISE, abrirPedidoSem0230, analisarRascunho, analisarVendaGravada, type Analise } from "./analise";
 import { anexarPropostas, desfazerAnexos, listarPropostasDaVenda, vincularPropostas, type PropostaAnexada } from "./propostaAnexo";
@@ -667,6 +668,27 @@ export default function SubirVenda({ origem, aberto, onFechar, onSalvo, negocio,
 
   const mudarItem = (k: string, p: Partial<ItemVenda>) => setItens((l) => l.map((i) => (i.k === k ? { ...i, ...p } : i)));
   const mudarDado = (k: string, chave: string, v: string) => setItens((l) => l.map((i) => (i.k === k ? { ...i, dados: { ...i.dados, [chave]: v } } : i)));
+  // 24/12 (Everton): Mercado Pago em pacote/outros — "o valor da venda tem que ser o total que o cliente pagou" e
+  // "a taxa do mercado pago entra como custo". Sobe o item de maior valor pelo acréscimo e soma a taxa no custo dele.
+  const aplicarMercadoPago = (acrescimo: number, sim: Simulacao, taxaAnterior: number): string | null => {
+    const alvos = itens.filter((i) => i.tipo !== "expedicao");
+    if (!alvos.length) return "Esta venda só tem expedição: o Mercado Pago é para pacote e outros produtos.";
+    const vl = (i: ItemVenda) => lerValor(valores[i.k] ?? "") ?? 0;
+    const alvo = alvos.reduce((a, b) => (vl(b) > vl(a) ? b : a));
+    const nome = alvo.nome.trim() || nomeSugerido(alvo);
+    if (alvo.custo == null) return `Coloque antes o custo de "${nome}" (no item, lá em cima): a taxa do Mercado Pago entra somada nele.`;
+    const r2 = (n: number) => Math.round(n * 100) / 100;
+    const novoValor = r2(vl(alvo) + acrescimo);
+    if (novoValor <= 0) return `O valor de "${nome}" ficaria zerado. Confira o valor da linha e o líquido.`;
+    setValores((v) => ({ ...v, [alvo.k]: mostrarValor(novoValor) }));
+    const nota = `Inclui taxa Mercado Pago ${brl(sim.taxa)}`;
+    setItens((l) => l.map((i) => {
+      if (i.k !== alvo.k) return i;
+      const antes = (i.dados.custo_obs ?? "").replace(/\s*·?\s*Inclui taxa Mercado Pago [^·]*/g, "").trim();
+      return { ...i, custo: r2((i.custo ?? 0) - taxaAnterior + sim.taxa), dados: { ...i.dados, custo_obs: antes ? `${antes} · ${nota}` : nota } };
+    }));
+    return null;
+  };
 
   /** Quem sai do passo 1 sai também da lista da expedição (e a vaga volta ao salvar). */
   function mudarOutros(novos: Viajante[]) {
@@ -1497,7 +1519,7 @@ A regra é subir a venda com a maior parte já emitida. Consolidar mesmo assim? 
                   <b>No contrato está:</b> {doContrato.forma_pagamento}
                 </p>
               )}
-              <PagamentoLinhas linhas={linhas} total={total} onLinhas={setLinhas} pessoas={pessoasDoPagamento()} pix={contextoPix} links={linksDaVenda} comprovantes={comprovantesDaVenda} />
+              <PagamentoLinhas linhas={linhas} total={total} onLinhas={setLinhas} pessoas={pessoasDoPagamento()} pix={contextoPix} links={linksDaVenda} comprovantes={comprovantesDaVenda} onMercadoPago={aplicarMercadoPago} />
             </section>
             <section className="rel-card p-4 space-y-3">
               <TituloGuia n="C">Antes de consolidar</TituloGuia>
@@ -1693,7 +1715,7 @@ A regra é subir a venda com a maior parte já emitida. Consolidar mesmo assim? 
                   <b>No contrato está:</b> {doContrato.forma_pagamento}
                 </p>
               )}
-              <PagamentoLinhas linhas={linhas} total={total} onLinhas={setLinhas} pessoas={pessoasDoPagamento()} pix={contextoPix} links={linksDaVenda} comprovantes={comprovantesDaVenda} />
+              <PagamentoLinhas linhas={linhas} total={total} onLinhas={setLinhas} pessoas={pessoasDoPagamento()} pix={contextoPix} links={linksDaVenda} comprovantes={comprovantesDaVenda} onMercadoPago={aplicarMercadoPago} />
               <Campo rotulo="Observação para o Financeiro" dica="Ex.: boleto todo dia 10, parte no cartão da mãe, Pix do sinal já caiu.">
                 <textarea className="rel-input" rows={2} value={obsFin} onChange={(e) => setObsFin(e.target.value)} />
               </Campo>
