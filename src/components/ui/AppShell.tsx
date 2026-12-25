@@ -158,6 +158,9 @@ export default function AppShell({
   const [setorAberto, setSetorAberto] = useState(false);
   const [userAberto, setUserAberto] = useState(false);
   const [gaveta, setGaveta] = useState(false);
+  // 24/12 (Everton): botão discreto no topo pra esconder o menu e ganhar tela. Fica lembrado neste navegador.
+  const [semMenu, setSemMenu] = useState(() => { try { return localStorage.getItem("qs:menu-oculto") === "1"; } catch { return false; } });
+  const alternarMenu = () => setSemMenu((v) => { try { localStorage.setItem("qs:menu-oculto", v ? "0" : "1"); } catch { /* sem armazenamento */ } return !v; });
   const [senha, setSenha] = useState(false);
   const verFinStfv = usePodeAbrirFinStfv(currentUser?.email);
   const [noKanban, setNoKanban] = useNoKanban();
@@ -318,7 +321,13 @@ export default function AppShell({
   );
 
   return (
-    <div className="qs-shell">
+    <div className={`qs-shell${semMenu ? " qs-shell--sem-menu" : ""}`}>
+      <button type="button" className="qs-recolher" onClick={alternarMenu}
+        aria-label={semMenu ? "Mostrar o menu" : "Esconder o menu"} title={semMenu ? "Mostrar o menu" : "Esconder o menu"}>
+        <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
+          <rect x="1.8" y="2.5" width="12.4" height="11" rx="2" /><path d="M6 2.5v11" />{semMenu ? <path d="M8.8 6.2 10.6 8l-1.8 1.8" /> : <path d="M10.6 6.2 8.8 8l1.8 1.8" />}
+        </svg>
+      </button>
       <header className="qs-topbar">
         <button type="button" className="qs-btn qs-btn--ghost qs-btn--icon" aria-label="Abrir menu" onClick={() => setGaveta(true)}>{Icon.menu}</button>
         <span className="qs-sector__logo" title="Agente Pro Enterprise"><SimboloAP tam={28} /></span>

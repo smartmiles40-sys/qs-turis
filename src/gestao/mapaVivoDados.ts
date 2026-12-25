@@ -96,6 +96,7 @@ export async function carregarMapa(): Promise<DadosMapa> {
   const msgs = (msgsHora && !msgsHora.error ? msgsHora.data ?? [] : []) as { created_at: string }[];
   const ents = (entradasHora && !entradasHora.error ? entradasHora.data ?? [] : []) as { chegou_em: string }[];
   msgs.forEach((m) => marcar(m.created_at));
+  Object.values(batidas).forEach((x) => marcar(x.em));
   ents.forEach((e) => marcar(e.chegou_em));
   const partes = [msgsHora && !msgsHora.error ? msgs.length : null, entradasHora && !entradasHora.error ? ents.length : null, disparosHora, eventosHora];
   const acoesHora = partes.every((p) => p == null) ? null : partes.reduce<number>((s, p) => s + (p ?? 0), 0);

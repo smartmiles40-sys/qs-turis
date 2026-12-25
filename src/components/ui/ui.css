@@ -164,6 +164,13 @@ a.qs-kpi:hover, button.qs-kpi:hover { background: var(--surface-2); }
 .qs-pop__item--danger { color: var(--danger); }
 .qs-pop__title { font-size: 11px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--subtle); padding: 6px 10px; }
 .qs-main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+/* 24/12: esconder o menu (botão discreto no topo, só em tela larga). */
+.qs-recolher { position: fixed; top: 10px; left: calc(var(--sidebar-w) + 8px); z-index: 40; width: 26px; height: 26px; display: inline-grid; place-items: center;
+  border: 1px solid transparent; border-radius: 7px; background: transparent; color: var(--subtle); opacity: .45; cursor: pointer; transition: opacity .15s, background .15s, left .2s; }
+.qs-recolher:hover, .qs-recolher:focus-visible { opacity: 1; background: var(--surface); border-color: var(--border); color: var(--text); }
+@media (min-width: 1024px) { .qs-shell--sem-menu .qs-side { display: none; } }
+.qs-shell--sem-menu .qs-recolher { left: 8px; }
+@media (max-width: 1023px) { .qs-recolher { display: none; } }
 .qs-topbar { display: none; }
 
 /* ── Fundo liso (15/12, Everton: "esse monte de figurinhas na tela") ───────
