@@ -41,6 +41,7 @@ import {
 } from './_mktDriveGoogle.js';
 import { sincronizar, gravarNoIndice } from './_mktDriveSync.js';
 import { comSentry } from './_sentry.js';
+import { comPulso } from './_rotinaPulso.js';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const TAMANHO_MAX_ENVIO = 50 * 1024 ** 3; // 50 GB (o Google aceita até 5 TB; aqui é bom senso)
@@ -476,4 +477,4 @@ async function handler(req, res) {
 
 export const _interno = { ehDoMarketing, linhaParaTela, tipoDe };
 
-export default comSentry(handler);
+export default comSentry(comPulso((req) => (req.query?.cron ? 'mkt-drive' : null), handler));

@@ -38,6 +38,7 @@ import { simpleParser } from 'mailparser';
 import { rest } from './_supabaseAdmin.js';
 import { quemChama } from './_relWa.js';
 import { comSentry } from './_sentry.js';
+import { comPulso } from './_rotinaPulso.js';
 
 const ORCAMENTO_MS = 50_000;          // maxDuration 60s
 const MAX_NOVOS_POR_RODADA = 25;      // e-mails baixados por vez
@@ -542,4 +543,4 @@ async function handler(req, res) {
 
 export const _regras = { temCaraDeVoo, numeroVoo, mesmaPessoa, comFuso, diaLocal, acharTrecho, camposDaMudanca, alteracoesDaViagem };
 
-export default comSentry(handler);
+export default comSentry(comPulso((req) => (req.query?.caixa ? 'email-caixas' : 'email-reservas'), handler));

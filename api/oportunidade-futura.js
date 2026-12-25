@@ -26,6 +26,7 @@ import { rest, insert, segredoConfere } from './_supabaseAdmin.js';
 import { getSupabaseUserId, assertCanAccessLead } from './_wa.js';
 import { bx, bitrixConfigurado, comentarNoNegocio, passarNegocioPara, atualizarNegocioComFunil } from './_bitrixLead.js';
 import { comSentry } from './_sentry.js';
+import { comPulso } from './_rotinaPulso.js';
 
 // Colunas lidas do portal em 21/09/2026 (crm.dealcategory.stage.list).
 // Se alguém recriar a coluna no Bitrix, o id muda: atualizar AQUI.
@@ -338,4 +339,4 @@ async function handler(req, res) {
   }
 }
 
-export default comSentry(handler);
+export default comSentry(comPulso('oportunidade-futura', handler));

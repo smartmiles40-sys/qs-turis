@@ -32,6 +32,7 @@ import { acaoMais, enviarAgendadas, agendadasLigadas } from './_relGruposMais.js
 import { gravarPrivado, varrerPrivado } from './_relGruposPrivado.js';
 import { lerConteudoGrupo, citacaoDoGrupo, textoDaCitada, desembrulhar } from './_relGruposLer.js';
 import { comSentry } from './_sentry.js';
+import { comPulso } from './_rotinaPulso.js';
 
 export { sincronizarGrupos };
 
@@ -507,4 +508,4 @@ async function handler(req, res) {
   return res.status(400).json({ error: 'Ação desconhecida.' });
 }
 
-export default comSentry(handler);
+export default comSentry(comPulso((req) => (req.query?.cron ? 'rel-grupos' : null), handler));

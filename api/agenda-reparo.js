@@ -82,6 +82,7 @@ import { googleConfigurado, motivoNaoConfigurado } from './_google.js';
 import { bitrixConfigurado } from './_bitrixLead.js';
 import rotaBitrixSync from './bitrix-sync.js';
 import { comSentry } from './_sentry.js';
+import { comPulso } from './_rotinaPulso.js';
 
 const MAX_TENTATIVAS = 5;
 /** Espera (min) antes da tentativa n+1, onde n = tentativas já feitas. */
@@ -447,4 +448,4 @@ async function handler(req, res) {
   return res.status(quebrou ? 500 : 200).json(saida);
 }
 
-export default comSentry(handler);
+export default comSentry(comPulso('agenda-reparo', handler));

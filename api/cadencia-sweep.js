@@ -45,6 +45,7 @@ import { rest, insert, segredoConfere } from './_supabaseAdmin.js';
 import { generateCadenceTasks } from './_leads.js';
 import { bitrixConfigurado } from './_bitrixLead.js';
 import { comSentry } from './_sentry.js';
+import { comPulso } from './_rotinaPulso.js';
 
 const enc = encodeURIComponent;
 const ABERTOS = ['nao_iniciado', 'em_prospeccao'];
@@ -400,4 +401,4 @@ async function handler(req, res) {
   return res.status(tentadas > 0 && feito.erros === tentadas ? 500 : 200).json(saida);
 }
 
-export default comSentry(handler);
+export default comSentry(comPulso('cadencia-sweep', handler));

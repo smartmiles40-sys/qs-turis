@@ -121,6 +121,7 @@ import { buscarPessoa } from './_buscaPessoa.js';
 import { carregarCatalogo } from './_bitrixSaida.js';
 import { ALIAS_HERDADOS } from './_closerBitrixFamilia.js';
 import { acharOpcao } from './_bitrixSaidaRegras.js';
+import { comPulso } from './_rotinaPulso.js';
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 async function quemChama(req) {
@@ -1163,4 +1164,4 @@ async function handler(req, res) {
   }
 }
 
-export default comSentry(handler);
+export default comSentry(comPulso((req) => (req.query?.acao === 'cron-bitrix' ? 'closer-bitrix' : null), handler));

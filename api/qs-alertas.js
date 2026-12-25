@@ -52,7 +52,7 @@
 // -----------------------------------------------------------------------------
 
 import { rest, segredoConfere } from './_supabaseAdmin.js';
-import { checarRotinas } from './_rotinaPulso.js';
+import { checarRotinas, comPulso } from './_rotinaPulso.js';
 import { comSentry } from './_sentry.js';
 
 const MIN = 60_000;
@@ -506,4 +506,4 @@ async function handler(req, res) {
   return res.status(200).json(saida);
 }
 
-export default comSentry(handler);
+export default comSentry(comPulso('qs-alertas', handler));

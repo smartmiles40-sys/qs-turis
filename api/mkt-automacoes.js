@@ -38,6 +38,7 @@ import { simularFluxo, telefoneCanonico, pausaPorRespostaManual } from './_mktAu
 import { ig, enviarDm, montarMensagemIg, janelaIg, instagramLigado, renovarTokensIg, trocarPorTokenLongo } from './_mktInstagram.js';
 import { codigoDoRef, destinoDaEntrada, ehRobo } from './_mktIgRegras.js';
 import { comSentry } from './_sentry.js';
+import { comPulso } from './_rotinaPulso.js';
 
 const enc = encodeURIComponent;
 
@@ -259,4 +260,4 @@ async function handler(req, res) {
   }
 }
 
-export default comSentry(handler);
+export default comSentry(comPulso((req) => (req.query?.cron ? 'mkt-automacoes' : null), handler));

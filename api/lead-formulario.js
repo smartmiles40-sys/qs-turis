@@ -36,6 +36,7 @@ import { instagramDoLead } from './_leads.js';
 import { getSupabaseUserId, assertCanAccessLead } from './_wa.js';
 import { bx, bitrixConfigurado } from './_bitrixLead.js';
 import { comSentry } from './_sentry.js';
+import { comPulso } from './_rotinaPulso.js';
 
 /**
  * OS CAMPOS QUE SÃO RESPOSTA DO CLIENTE — e só eles.
@@ -330,4 +331,4 @@ async function handler(req, res) {
   return res.status(200).json({ answers, atualizado_em: agora, origem: 'bitrix' });
 }
 
-export default comSentry(handler);
+export default comSentry(comPulso((req) => (req.query?.acao === 'instagram' ? 'lead-instagram' : null), handler));

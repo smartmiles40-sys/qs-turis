@@ -32,6 +32,7 @@ import { montarEmail } from './_mktEmailMontar.js';
 import { rodar } from './_mktEmailMotor.js';
 import { UUID, limparPublico, limparPesos, emailValido, remetenteDoDominio } from './_mktEmailRegras.js';
 import { comSentry } from './_sentry.js';
+import { comPulso } from './_rotinaPulso.js';
 
 function temAcesso(u) {
   if (!u?.is_active) return false;
@@ -313,4 +314,4 @@ async function handler(req, res) {
   }
 }
 
-export default comSentry(handler);
+export default comSentry(comPulso('mkt-email', handler));

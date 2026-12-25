@@ -31,6 +31,7 @@ import { comSentry } from './_sentry.js';
 import { rodarSync, statusSync } from './_kanbanSync.js';
 import { UUID_RE, mover, comentar, campo, criar, camposBitrix, puxarHistorico } from './_kanbanAcoes.js';
 import { criarFunil, criarEtapa, editarEtapa, apagarEtapa } from './_kanbanEstrutura.js';
+import { comPulso } from './_rotinaPulso.js';
 
 const PRAZO_CRON_MS = 45_000;   // maxDuration 60 no vercel.json; sobra folga pra gravar o estado
 
@@ -112,4 +113,4 @@ async function handler(req, res) {
   }
 }
 
-export default comSentry(handler);
+export default comSentry(comPulso((req) => (req.query?.acao === 'cron' ? 'kanban-sync' : null), handler));

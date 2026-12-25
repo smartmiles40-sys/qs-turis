@@ -46,6 +46,7 @@ import { getSupabaseUserId } from './_wa.js';
 import { baixarArquivos, enfileirarArquivos } from './_relBitrixArquivos.js';
 import { comSentry } from './_sentry.js';
 import { cpfBate, podeSerAPessoa } from './_fichaPorCpf.js';
+import { comPulso } from './_rotinaPulso.js';
 
 const ORCAMENTO_MS = 50_000;
 const ETAPAS_VENDA = new Set(['WON', 'UC_70BW8E']);
@@ -855,4 +856,4 @@ async function handler(req, res) {
 // Só para teste local (sem banco): as regras puras de leitura do Bitrix.
 export const _regras = { camposDaViagem, dadosDaPessoa, idPai, rotulos, telefoneNormal, cpfValido };
 
-export default comSentry(handler);
+export default comSentry(comPulso((req) => (req.query?.arquivos ? 'rel-viagens-arquivos' : 'rel-viagens'), handler));

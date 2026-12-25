@@ -25,6 +25,7 @@
 
 import { rest, segredoConfere } from './_supabaseAdmin.js';
 import { comSentry } from './_sentry.js';
+import { comPulso } from './_rotinaPulso.js';
 
 /** Endereço do Data Client no servidor de tags. Não é segredo; dá pra trocar por env. */
 const URL_PADRAO = 'https://stape-japao.setuforeuvouviagens.com.br/data?event_name=SAL';
@@ -151,4 +152,4 @@ async function handler(req, res) {
   }
 }
 
-export default comSentry(handler);
+export default comSentry(comPulso('meta-sal', handler));
