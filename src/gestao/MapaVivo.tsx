@@ -50,7 +50,7 @@ export default function MapaVivo() {
   useEffect(() => {
     ler();
     const a = window.setInterval(ler, 60_000);
-    const b = window.setInterval(() => setAgora(Date.now()), 15_000);
+    const b = window.setInterval(() => setAgora(Date.now()), 2_000);
     return () => { window.clearInterval(a); window.clearInterval(b); };
   }, [ler]);
 
@@ -63,7 +63,8 @@ export default function MapaVivo() {
   const ok = conta(["ok"]), atencao = conta(["atencao"]), parados = conta(["parado"]);
   const vivos = ROBOS.filter((r) => r.sinal.tipo !== "fora").length;
 
-  const grupoVivo = useCallback((g: IdGrupo) => ROBOS.some((r) => r.grupo === g && sits.get(r.id)?.estado === "ok"), [sits]);
+  // A linha só apaga quando o grupo inteiro está parado (sem batida ainda = vivo: o sistema está rodando).
+  const grupoVivo = useCallback((g: IdGrupo) => !ROBOS.filter((r) => r.grupo === g && r.sinal.tipo === "batida").every((r) => sits.get(r.id)?.estado === "parado") || !ROBOS.some((r) => r.grupo === g && r.sinal.tipo === "batida"), [sits]);
   const j = dados?.jornada;
 
   return (
@@ -72,7 +73,7 @@ export default function MapaVivo() {
         <div className="mv-top">
           <div className={`mv-check ${atencao + parados ? "w" : ""}`} aria-hidden>{atencao + parados ? "!" : "✓"}</div>
           <div>
-            <div className="mv-live"><i />Ao vivo</div>
+            <div className="mv-live"><i />Ao vivo · <Relogio /></div>
             <h1>{atencao + parados ? "Agente Pro em operação, com pontos de atenção" : "Agente Pro em operação"}</h1>
             <div className="mv-sub">{ROBOS.length} robôs trabalhando sozinhos, do primeiro "oi" no Instagram até a pesquisa depois da viagem.</div>
           </div>
@@ -111,6 +112,7 @@ export default function MapaVivo() {
               <div key={r.id} className="mv-card mv-rb">
                 <div className="t"><span>{r.nome}</span><span className={`mv-tag ${CLASSE[s?.estado ?? "aguardando"]}`}>{dados ? s?.rotulo : "…"}</span></div>
                 <div className="d">{r.o_que}</div>
+                <Ciclo r={r} s={s} agora={agora} />
                 <div className="f"><span>{r.frequencia}</span><span>{s?.ultima ? `última vez ${haQuanto(s.ultima, agora)}` : r.sinal.tipo === "fora" ? "" : "—"}</span></div>
               </div>
             );
@@ -125,6 +127,21 @@ export default function MapaVivo() {
   );
 }
 
+/** Barra do ciclo: quanto da rodada já passou desde a última batida (enche e recomeça). */
+function Ciclo({ r, s, agora }: { r: (typeof ROBOS)[number]; s?: Situacao; agora: number }) {
+  const cada = r.sinal.tipo === "batida" ? r.sinal.cadaMs : 0;
+  const t = s?.ultima ? Date.parse(s.ultima) : NaN;
+  const pct = cada && Number.isFinite(t) ? Math.min(100, ((agora - t) / cada) * 100) : 0;
+  const cls = s?.estado === "ok" ? "" : s?.estado === "atencao" ? "w" : s?.estado === "parado" ? "x" : "o";
+  return <div className={`mv-ciclo ${cls}`} aria-hidden><i style={{ width: `${s?.estado === "ok" && r.sinal.tipo !== "batida" ? 100 : pct}%` }} /></div>;
+}
+
+function Relogio() {
+  const [t, setT] = useState(() => new Date());
+  useEffect(() => { const i = window.setInterval(() => setT(new Date()), 1000); return () => window.clearInterval(i); }, []);
+  return <span style={{ fontVariantNumeric: "tabular-nums" }}>{t.toLocaleTimeString("pt-BR")}</span>;
+}
+
 function Passo({ k, n, s }: { k: string; n: number | null | undefined; s: string }) {
   return <div className="mv-step"><div className="k">{k}</div><b>{fmt(n)}</b><span>{s}</span></div>;
 }
@@ -133,12 +150,13 @@ function Batimento({ porMinuto, lidoEm, agora }: { porMinuto?: number[]; lidoEm?
   const max = Math.max(1, ...(porMinuto ?? [0]));
   return (
     <div className="mv-card mv-beat">
-      <div className="h"><span><b>Batimento</b> · movimento por minuto na última hora (mensagens e leads)</span>
+      <div className="h"><span><b>Batimento do relógio</b> · um traço por minuto da última hora (robôs, mensagens e leads)</span>
         <span>{lidoEm ? `última leitura ${haQuanto(new Date(lidoEm).toISOString(), agora)}` : "lendo…"}</span></div>
       <div className="mv-ticks" role="img" aria-label="Movimento por minuto na última hora">
         {(porMinuto ?? Array.from({ length: 60 }, () => 0)).map((v, i) => (
-          <i key={i} className={v ? "" : "z"} style={{ height: `${v ? 25 + (v / max) * 75 : 10}%` }} title={`${v} no minuto`} />
+          <i key={i} className={v ? "" : "z"} style={{ height: `${v ? 30 + (v / max) * 70 : 14}%` }} title={`${v} no minuto`} />
         ))}
+        <span className="mv-scan" aria-hidden />
       </div>
     </div>
   );
@@ -164,7 +182,7 @@ function Mapa({ dados, grupoVivo, sits, filtro, onFiltro }: {
       return `M${x1},${y1} C${cx},${y1} ${cx},${y2} ${x2},${y2}`;
     };
     const ls: { d: string; vivo: boolean }[] = [];
-    LIGACOES.forEach(([f, g]) => { const d = curva(pos(`f-${f}`), pos(`g-${g}`)); if (d) ls.push({ d, vivo: (dados?.fontes[f] ?? 0) > 0 && grupoVivo(g) }); });
+    LIGACOES.forEach(([f, g]) => { const d = curva(pos(`f-${f}`), pos(`g-${g}`)); if (d) ls.push({ d, vivo: grupoVivo(g) }); });
     SAIDAS.forEach(([g, s]) => { const d = curva(pos(`g-${g}`), pos(`s-${s}`)); if (d) ls.push({ d, vivo: grupoVivo(g) }); });
     setLinhas(ls);
     setTam({ w: el.scrollWidth, h: el.scrollHeight });
