@@ -33,6 +33,7 @@ import { rest, segredoConfere } from './_supabaseAdmin.js';
 import { comentarNoNegocio, bitrixConfigurado } from './_bitrixLead.js';
 import { getSupabaseUserId } from './_wa.js';
 import { comSentry } from './_sentry.js';
+import { comPulso } from './_rotinaPulso.js';
 
 const FUSO = 'America/Sao_Paulo';
 
@@ -279,4 +280,4 @@ async function handler(req, res) {
   }
 }
 
-export default comSentry(handler);
+export default comSentry(comPulso('wa-bitrix-digest', handler));

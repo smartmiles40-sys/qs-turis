@@ -57,6 +57,7 @@ import { rodadaFluxosRel, iniciarTesteRel, agendarDisparoFluxo, cancelarDisparoF
 import { simularFluxo } from './_mktAutoRegras.js';
 import { coordenaSetor } from './_coordena.js';
 import { comSentry } from './_sentry.js';
+import { comPulso } from './_rotinaPulso.js';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const SETORES = ['comercial', 'relacionamento', 'marketing'];
@@ -451,4 +452,4 @@ async function handler(req, res) {
   }
 }
 
-export default comSentry(handler);
+export default comSentry(comPulso((req) => (req.query?.mkt ? 'disparos-mkt' : req.query?.rel ? 'disparos-rel' : 'disparos'), handler));

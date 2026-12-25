@@ -28,6 +28,7 @@ import { quemChama, numeroDoRelacionamento, numeroConectado } from './_relWa.js'
 import { envioRealLigado, processarSemEnvio } from './_relAutomacoes.js';
 import { coordenaSetor } from './_coordena.js';
 import { comSentry } from './_sentry.js';
+import { comPulso } from './_rotinaPulso.js';
 
 const LOTE = 20;
 const PAUSA_MS = 250;
@@ -400,4 +401,4 @@ async function handler(req, res) {
   }
 }
 
-export default comSentry(handler);
+export default comSentry(comPulso('rel-disparos', handler));

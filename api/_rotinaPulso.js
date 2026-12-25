@@ -168,3 +168,44 @@ export async function checarRotinas(agoraMs) {
   const dados = Object.fromEntries(Object.keys(ROTINAS).map((id) => [id, pulsos[id] ? { em: pulsos[id].em, status: pulsos[id].status, ok_em: pulsos[id].ok_em } : 'sem rastro ainda']));
   return { dados, alertas: regraRotinas(pulsos, agoraMs) };
 }
+
+// ── BATIDA DOS ROBÔS (24/12/2026) — Mapa vivo da Gestão ─────────────────────
+// Toda rotina do vercel.json marca "rodei agora" em qs_settings, chave
+// `robo_batida:<id>`, valor { em, status: 'ok'|'erro', http }. Só quando quem
+// chama é o cron da Vercel (user-agent vercel-cron) — chamada manual não conta.
+// Separado de rotina_pulso:* de propósito: não mexe nos alarmes do qs-alertas
+// nem no pulso fino das 7 rotinas que já gravam o próprio desfecho.
+// Nunca derruba a rotina: grava depois que ela respondeu e engole qualquer erro.
+export const PREFIXO_BATIDA = 'robo_batida:';
+const ehCron = (req) => /vercel-cron/i.test(String(req?.headers?.['user-agent'] || ''));
+
+/** `id` fixo ou função (req) → id|null (rotinas com várias rodadas pelo mesmo arquivo). */
+export function comPulso(id, handler) {
+  return async function handlerComBatida(req, res) {
+    let falhou = false;
+    try {
+      return await handler(req, res);
+    } catch (e) {
+      falhou = true;
+      throw e;
+    } finally {
+      if (ehCron(req)) {
+        try {
+          const rid = typeof id === 'function' ? id(req) : id;
+          if (rid) {
+            const http = Number(res?.statusCode) || null;
+            const status = falhou || (http && http >= 500) ? 'erro' : 'ok';
+            await rest('qs_settings?on_conflict=key', {
+              method: 'POST',
+              body: { key: `${PREFIXO_BATIDA}${rid}`, value: { em: new Date().toISOString(), status, http }, updated_at: new Date().toISOString() },
+              prefer: 'resolution=merge-duplicates,return=minimal',
+              timeoutMs: 4_000,
+            });
+          }
+        } catch (e) {
+          console.warn('[robo-batida]', String(e?.message || e).slice(0, 200));
+        }
+      }
+    }
+  };
+}

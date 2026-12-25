@@ -18,6 +18,7 @@
 import { rest, segredoConfere } from './_supabaseAdmin.js';
 import { comSentry } from './_sentry.js';
 import { vigiarSaude } from './_metaSaude.js';
+import { comPulso } from './_rotinaPulso.js';
 
 async function handler(req, res) {
   res.setHeader('Cache-Control', 'no-store');
@@ -62,4 +63,4 @@ async function handler(req, res) {
   return res.status(saida.erroTempo ? 500 : 200).json(saida);
 }
 
-export default comSentry(handler);
+export default comSentry(comPulso('avisos', handler));

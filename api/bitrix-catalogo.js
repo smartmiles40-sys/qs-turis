@@ -18,6 +18,7 @@
 import { segredoConfere } from './_supabaseAdmin.js';
 import { sincronizarCatalogo } from './_bitrixSaida.js';
 import { comSentry } from './_sentry.js';
+import { comPulso } from './_rotinaPulso.js';
 
 async function handler(req, res) {
   res.setHeader('Cache-Control', 'no-store');
@@ -36,4 +37,4 @@ async function handler(req, res) {
   }
 }
 
-export default comSentry(handler);
+export default comSentry(comPulso('bitrix-catalogo', handler));

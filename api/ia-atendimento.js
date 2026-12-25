@@ -33,6 +33,7 @@ import { responderAoVivo } from './_iaAtendVivo.js';
 import { clienteEncerrando } from './_iaRitmo.js';
 import { rodarAberturas, lerConfigAbertura, ultimasAberturas, CHAVE as CHAVE_ABERTURA } from './_aberturaLead.js';
 import { modelosAprovados } from './_meta.js';
+import { comPulso } from './_rotinaPulso.js';
 
 const q = encodeURIComponent;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -334,4 +335,4 @@ async function handler(req, res) {
   }
 }
 
-export default comSentry(handler);
+export default comSentry(comPulso((req) => (req.query?.abertura ? 'ia-abertura' : req.query?.cron ? 'ia-treino' : null), handler));

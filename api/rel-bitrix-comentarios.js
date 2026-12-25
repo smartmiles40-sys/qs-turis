@@ -28,6 +28,7 @@ import { bx, bitrixConfigurado } from './_bitrixLead.js';
 import { getSupabaseUserId } from './_wa.js';
 import { enviarPessoa, rodadaPessoas } from './_relPessoaBitrix.js';
 import { comSentry } from './_sentry.js';
+import { comPulso } from './_rotinaPulso.js';
 
 const pessoasLigado = () => String(process.env.REL_PESSOA_BITRIX_LIGADO || '').trim() === '1';
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -184,4 +185,4 @@ async function handler(req, res) {
   }
 }
 
-export default comSentry(handler);
+export default comSentry(comPulso('rel-bitrix-comentarios', handler));

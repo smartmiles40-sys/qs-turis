@@ -17,7 +17,7 @@ import { getSupabaseUserId } from './_wa.js';
 import { coordenaSetor } from './_coordena.js';
 import { criarModelo, listarModelos } from './_meta.js';
 import { numeroDoRelacionamento, numeroConectado } from './_relWa.js';
-import { pulso } from './_rotinaPulso.js';
+import { pulso, comPulso } from './_rotinaPulso.js';
 import { comSentry } from './_sentry.js';
 import {
   CAMPOS_MODELO, CHAVE_CONFIG, EXEMPLOS, MODELOS, brl, contextoDaVenda, diaBrt, horaBrt, lerConfig, modeloServe,
@@ -229,4 +229,4 @@ async function handler(req, res) {
     throw e;
   }
 }
-export default comSentry(handler);
+export default comSentry(comPulso('pix-agendado', handler));

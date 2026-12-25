@@ -23,7 +23,7 @@
 // -----------------------------------------------------------------------------
 
 import { rest, segredoConfere } from './_supabaseAdmin.js';
-import { pulso } from './_rotinaPulso.js';
+import { pulso, comPulso } from './_rotinaPulso.js';
 import { googleConfigurado, motivoNaoConfigurado } from './_google.js';
 import { comentarNoNegocio, bitrixConfigurado } from './_bitrixLead.js';
 import {
@@ -258,4 +258,4 @@ async function handler(req, res) {
   }
 }
 
-export default comSentry(handler);
+export default comSentry(comPulso('meet-gravacoes', handler));

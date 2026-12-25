@@ -34,6 +34,7 @@ import { procurarNegocioPorTelefone, bitrixConfigurado } from './_bitrixLead.js'
 import { rodadaRetentativa } from './_leadCardBitrix.js';
 import { rodadaDonoNoBitrix } from './_leadDonoBitrix.js';
 import { comSentry } from './_sentry.js';
+import { comPulso } from './_rotinaPulso.js';
 
 /** Quanto tempo entre o card e a reunião ainda conta como "o mesmo evento". */
 const JANELA_MS = 48 * 60 * 60 * 1000;
@@ -228,4 +229,4 @@ async function handler(req, res) {
   });
 }
 
-export default comSentry(handler);
+export default comSentry(comPulso((req) => (req.query?.acao === 'retentar' ? 'leads-sem-card' : null), handler));

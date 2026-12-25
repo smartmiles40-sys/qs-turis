@@ -23,7 +23,7 @@
 // -----------------------------------------------------------------------------
 
 import { rest, segredoConfere } from './_supabaseAdmin.js';
-import { pulso } from './_rotinaPulso.js';
+import { pulso, comPulso } from './_rotinaPulso.js';
 import { getSupabaseUserId } from './_wa.js';
 import { lerConexao, conferirCandidata, travaMkt, evoMkt, ehAInstancia } from './_mktGruposEvo.js';
 import { rodada, envioLigadoNoAmbiente, lerGruposETags } from './_mktGruposMotor.js';
@@ -453,4 +453,4 @@ async function handler(req, res) {
   }
 }
 
-export default comSentry(handler);
+export default comSentry(comPulso((req) => (req.query?.webhook ? null : 'mkt-grupos'), handler));

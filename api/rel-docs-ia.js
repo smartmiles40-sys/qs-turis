@@ -22,7 +22,7 @@
 // -----------------------------------------------------------------------------
 
 import { rest } from './_supabaseAdmin.js';
-import { pulso } from './_rotinaPulso.js';
+import { pulso, comPulso } from './_rotinaPulso.js';
 import { quemChama } from './_relWa.js';
 import { comSentry } from './_sentry.js';
 
@@ -402,4 +402,4 @@ async function handler(req, res) {
   }
 }
 
-export default comSentry(handler);
+export default comSentry(comPulso('rel-docs-ia', handler));

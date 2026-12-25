@@ -71,6 +71,7 @@ import { sincronizarBitrixUma, sincronizarTodas } from './_expBitrixSync.js';
 import { gerarLinkAmigo, liberarTodosAmigo, linkDoPassageiro, statusAmigo, espelhoLigado } from './_expAcesso.js';
 import { comSentry } from './_sentry.js';
 import { carregarViagensAmigo } from './_portalCarga.js';
+import { comPulso } from './_rotinaPulso.js';
 
 const PORTAL_PADRAO = 'https://sistema-expedicoes.vercel.app';
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -590,4 +591,4 @@ async function handler(req, res) {
   }
 }
 
-export default comSentry(handler);
+export default comSentry(comPulso((req) => (req.query?.acao ? `exp-${req.query.acao}` : null), handler));

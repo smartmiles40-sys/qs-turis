@@ -41,6 +41,7 @@ import crypto from 'node:crypto';
 import { rest } from './_supabaseAdmin.js';
 import { quemChama } from './_relWa.js';
 import { comSentry } from './_sentry.js';
+import { comPulso } from './_rotinaPulso.js';
 
 const BUCKET = 'rel-documentos';
 // Comprovante de pagamento não tem voo nem hotel (2 mil arquivos do Bitrix) — fica fora.
@@ -793,4 +794,4 @@ async function handler(req, res) {
 // teste local das regras puras
 export const _regras = { nomeDoBilhete, mesmaPessoa, paisChave, categoriaConfirmada, comFuso, mesmoTrecho, cruzar, textoDoBitrix };
 
-export default comSentry(handler);
+export default comSentry(comPulso('rel-viagem-ia', handler));

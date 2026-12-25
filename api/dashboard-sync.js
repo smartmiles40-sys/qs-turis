@@ -17,7 +17,7 @@
 // -----------------------------------------------------------------------------
 
 import { rest, segredoConfere } from './_supabaseAdmin.js';
-import { pulso } from './_rotinaPulso.js';
+import { pulso, comPulso } from './_rotinaPulso.js';
 import { comSentry } from './_sentry.js';
 
 const JANELA_MIN = 30;
@@ -245,4 +245,4 @@ async function handler(req, res) {
   }
 }
 
-export default comSentry(handler);
+export default comSentry(comPulso('dashboard-sync', handler));
