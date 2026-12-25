@@ -1477,9 +1477,9 @@ A regra é subir a venda com a maior parte já emitida. Consolidar mesmo assim? 
                   <>
                     <p className="text-[12.5px]" style={{ color: "var(--ink3)" }}>
                       Pacote, aéreo, passeio e outros: o cliente paga pelo link do Mercado Pago (o mesmo do Card) e só depois a gente emite.
-                      Confira o líquido e as parcelas, clique em <b>Usar na venda</b> e coloque o dia em que o cliente pagou.
+                      Confira o valor, clique em <b>Lançar este pagamento</b> e coloque o dia em que o cliente pagou.
                     </p>
-                    <SimuladorMercadoPago valorDaLinha={valorEntrada > 0 ? valorEntrada : total} refSimulacao={pixRef ?? undefined}
+                    <SimuladorMercadoPago registrar valorDaLinha={valorEntrada > 0 ? valorEntrada : total} refSimulacao={pixRef ?? undefined}
                       onUsar={(sim) => {
                         const antes = taxaMpDaLinha(linhaEntrada?.obs);
                         const erroMp = aplicarMercadoPago(Math.round((sim.taxa - antes) * 100) / 100, sim, antes);
