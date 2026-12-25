@@ -24,7 +24,7 @@ import { DocumentoDeOutraFicha, cpfValido, salvarPessoa, soDigitos } from "@/cli
 import JuntarFichas from "@/clientes/cadastro/JuntarFichas";
 import EscolhaPagador, { PAGADOR_PF, pagadorDosLinks, problemaPj, type Pagador } from "./Pagador";
 import PagamentoDoLinkMp from "./PagamentoDoLinkMp";
-import { ehLinhaMp, semTextoMp, taxaMpDaLinha, textoDaLinha, type Simulacao } from "./simuladorMp";
+import { ehLinhaMp, semTextoMp, taxaMpDaLinha, textoPagamentoMp, type Simulacao } from "./simuladorMp";
 
 /** 15/12: links de cartão do Card/venda — o que já foi gerado aparece na linha; sem link, gera ali mesmo. */
 export interface LinksDaVenda { ref: string; setor: "closer" | "rel" | "ops"; cliente: string; /** 16/12: o que está comprando (vai no link). */ produto?: string; /** CPF de quem compra: obrigatório pra gerar (14/12). */ cpf: string; lista: LinkQs[]; onNovo: (l: LinkQs) => void;
@@ -323,7 +323,7 @@ export default function PagamentoLinhas({ linhas, total, onLinhas, pix, links, c
                       const erro = onMercadoPago(Math.round((s.taxa - antes) * 100) / 100, s, antes);
                       if (erro) return erro;
                       const resto = semTextoMp(l.obs);
-                      const txt = `${textoDaLinha(s)} · pagamento nº ${d.id}`;
+                      const txt = textoPagamentoMp(d.id);
                       mudar(l.chave, { valor: mostrarValor(s.cobrar), parcelas: String(s.parcelas), data: d.data, obs: resto ? `${resto} · ${txt}` : txt });
                       return null;
                     }} /></div>

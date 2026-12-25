@@ -42,6 +42,8 @@ export function textoDaLinha(s: Simulacao): string {
   const f = (v: number) => v.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
   return `Mercado Pago · ${s.parcelas}x de ${f(s.parcela)} sem juros · taxa ${f(s.taxa)} (${String(s.taxaPct).replace(".", ",")}%) · líquido ${f(s.liquido)}`;
 }
+/** 24/12 (Everton): na linha fica só o nº do pagamento (valor, parcelas e dia já estão nos campos; a taxa, no custo). */
+export const textoPagamentoMp = (id: number | string) => `Mercado Pago · pagamento nº ${id}`;
 export const ehLinhaMp = (obs: string | null | undefined) => /(^|·\s*)Mercado Pago ·/.test(obs ?? "");
 /** Taxa já lançada nesta linha (simulou antes): para não somar no custo duas vezes. */
 export function taxaMpDaLinha(obs: string | null | undefined): number {

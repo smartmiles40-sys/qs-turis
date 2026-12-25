@@ -102,7 +102,7 @@ import CustoDoItem, { ResumoCusto, pedeCusto } from "./CustoDoItem";
 import { linksDoRef, type LinkQs } from "./GerarLinkVenda";
 import { juntarLinksNasLinhas } from "./juntarLinks";
 import type { LinksDaVenda } from "./PagamentoLinhas";
-import { taxaMpDaLinha, textoDaLinha, type Simulacao } from "./simuladorMp";
+import { taxaMpDaLinha, textoPagamentoMp, type Simulacao } from "./simuladorMp";
 import PagamentoDoLinkMp from "./PagamentoDoLinkMp";
 import BlocosDaVenda from "./BlocosDaVenda";
 import { STATUS_ANALISE, abrirPedidoSem0230, analisarRascunho, analisarVendaGravada, type Analise } from "./analise";
@@ -683,7 +683,8 @@ export default function SubirVenda({ origem, aberto, onFechar, onSalvo, negocio,
   const mudarDado = (k: string, chave: string, v: string) => setItens((l) => l.map((i) => (i.k === k ? { ...i, dados: { ...i.dados, [chave]: v } } : i)));
   // 24/12 (Everton): Mercado Pago em pacote/outros — "o valor da venda tem que ser o total que o cliente pagou" e
   // "a taxa do mercado pago entra como custo". Sobe o item de maior valor pelo acréscimo e soma a taxa no custo dele.
-  const aplicarMercadoPago = (acrescimo: number, sim: Simulacao, taxaAnterior: number): string | null => {
+  // A taxa já somada fica só no custo ("Inclui taxa Mercado Pago R$ X"): é de lá que sai a anterior, para não somar duas vezes.
+  const aplicarMercadoPago = (_acrescimo: number, sim: Simulacao, _taxaAnterior: number): string | null => {
     const alvos = itens.filter((i) => i.tipo !== "expedicao");
     if (!alvos.length) return "Esta venda só tem expedição: o Mercado Pago é para pacote e outros produtos.";
     const vl = (i: ItemVenda) => lerValor(valores[i.k] ?? "") ?? 0;
@@ -691,6 +692,9 @@ export default function SubirVenda({ origem, aberto, onFechar, onSalvo, negocio,
     const nome = alvo.nome.trim() || nomeSugerido(alvo);
     if (alvo.custo == null) return `Coloque antes o custo de "${nome}" (no item, lá em cima): a taxa do Mercado Pago entra somada nele.`;
     const r2 = (n: number) => Math.round(n * 100) / 100;
+    const mAnt = /Inclui taxa Mercado Pago R\$\s*([\d.]+,\d{2})/.exec(alvo.dados.custo_obs ?? "");
+    const taxaAnterior = mAnt ? Number(mAnt[1].replace(/\./g, "").replace(",", ".")) : 0;
+    const acrescimo = r2(sim.taxa - taxaAnterior);
     const novoValor = r2(vl(alvo) + acrescimo);
     if (novoValor <= 0) return `O valor de "${nome}" ficaria zerado. Confira o valor da linha e o líquido.`;
     setValores((v) => ({ ...v, [alvo.k]: mostrarValor(novoValor) }));
@@ -1492,7 +1496,7 @@ A regra é subir a venda com a maior parte já emitida. Consolidar mesmo assim? 
                         const antes = taxaMpDaLinha(linhaEntrada?.obs);
                         const erroMp = aplicarMercadoPago(Math.round((sim.taxa - antes) * 100) / 100, sim, antes);
                         if (erroMp) return erroMp;
-                        mudarEntrada({ valor: mostrarValor(sim.cobrar), parcelas: String(sim.parcelas), obs: `${textoDaLinha(sim)} · pagamento nº ${d.id}`, data: d.data });
+                        mudarEntrada({ valor: mostrarValor(sim.cobrar), parcelas: String(sim.parcelas), obs: textoPagamentoMp(d.id), data: d.data });
                         return null;
                       }}
                       onSalvarLink={negocio?.id ? async (url) => { await pagamentoLink(negocio.id, url, "Link Mercado Pago colado no lançamento"); setLinkMpCard(url); } : undefined} />
