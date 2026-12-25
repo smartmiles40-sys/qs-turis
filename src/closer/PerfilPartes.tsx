@@ -130,12 +130,14 @@ function Bolinha({ n, feito, atual }: { n: ReactNode; feito: boolean; atual?: bo
   );
 }
 
-export function PassoAPasso({ passos, pagamentos, cartao }: {
+export function PassoAPasso({ passos, pagamentos, cartao, cartaoPrimeiro }: {
   passos: Passo[];
   /** 13/12: o bloco Pagamentos (gera Pix, marca sozinho quando cai) no passo 1. */
   pagamentos?: { contexto: ContextoPix; total: number; pix: PixDoRef };
   /** 14/12: link de cartão (Pagar.me / Asaas) logo abaixo do Pix. */
   cartao?: ReactNode;
+  /** 24/12: fora da expedição o link do Mercado Pago vem antes do Pix. */
+  cartaoPrimeiro?: boolean;
 }) {
   const feitos = passos.filter((p) => p.feito).length;
   const atual = passos.findIndex((p) => !p.feito);
@@ -166,8 +168,9 @@ export function PassoAPasso({ passos, pagamentos, cartao }: {
               : p.tom === "aviso" ? { background: "var(--warn-bg)", color: "var(--warn-ink)" }
               : { background: "var(--card2)", color: "var(--ink2)" }}>{p.estado}</span>
           {p.botao && <Botao variante={p.botao.primario && i === atual ? "primario" : "secundario"} onClick={p.botao.onClick}>{p.botao.rotulo}</Botao>}
+          {i === 0 && cartaoPrimeiro && cartao && <div className="w-full sm:pl-9">{cartao}</div>}
           {i === 0 && pagamentos && <PagamentosDoCard {...pagamentos} />}
-          {i === 0 && cartao && <div className="w-full sm:pl-9">{cartao}</div>}
+          {i === 0 && !cartaoPrimeiro && cartao && <div className="w-full sm:pl-9">{cartao}</div>}
         </div>
       ))}
     </section>

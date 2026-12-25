@@ -60,7 +60,7 @@ export function passosDaVenda(s: SituacaoDaVenda, a: AcoesDosPassos): Passo[] {
       titulo: "Receber o 1º pagamento",
       texto: pagoQs > 0 && !entrou
         ? "O pagamento já caiu. Falta registrar na venda o que ele comprou (na expedição, a turma) — valor e data já vêm preenchidos. Na expedição, isso reserva a vaga."
-        : "Clique em GERAR PIX aqui embaixo e mande pro cliente: quando cai, marca sozinho. Na expedição, o 1º pagamento reserva a vaga no Operacional.",
+        : "Gere aqui embaixo e mande pro cliente: na expedição, o Pix (quando cai, marca sozinho e reserva a vaga no Operacional); pacote, aéreo, passeio e outros, o link do Mercado Pago. Registre a venda depois que o cliente pagar.",
       estado: subiu ? "Feito" : entrou ? (s.vendaEstado === "reservada" ? "Vaga reservada" : "Pagamento registrado") : pagoQs > 0 ? "Pagamento caiu" : "Pendente",
       feito: entrou, tom: entrou ? "ok" : pagoQs > 0 ? "aviso" : undefined,
       botao: subiu ? undefined

@@ -1519,7 +1519,7 @@ A regra é subir a venda com a maior parte já emitida. Consolidar mesmo assim? 
                   <b>No contrato está:</b> {doContrato.forma_pagamento}
                 </p>
               )}
-              <PagamentoLinhas linhas={linhas} total={total} onLinhas={setLinhas} pessoas={pessoasDoPagamento()} pix={contextoPix} links={linksDaVenda} comprovantes={comprovantesDaVenda} onMercadoPago={aplicarMercadoPago} />
+              <PagamentoLinhas linhas={linhas} total={total} onLinhas={setLinhas} pessoas={pessoasDoPagamento()} pix={contextoPix} links={linksDaVenda} comprovantes={comprovantesDaVenda} onMercadoPago={aplicarMercadoPago} temExpedicao={temExpedicaoNaVenda} refSimulacao={pixRef ?? undefined} />
             </section>
             <section className="rel-card p-4 space-y-3">
               <TituloGuia n="C">Antes de consolidar</TituloGuia>
@@ -1715,7 +1715,7 @@ A regra é subir a venda com a maior parte já emitida. Consolidar mesmo assim? 
                   <b>No contrato está:</b> {doContrato.forma_pagamento}
                 </p>
               )}
-              <PagamentoLinhas linhas={linhas} total={total} onLinhas={setLinhas} pessoas={pessoasDoPagamento()} pix={contextoPix} links={linksDaVenda} comprovantes={comprovantesDaVenda} onMercadoPago={aplicarMercadoPago} />
+              <PagamentoLinhas linhas={linhas} total={total} onLinhas={setLinhas} pessoas={pessoasDoPagamento()} pix={contextoPix} links={linksDaVenda} comprovantes={comprovantesDaVenda} onMercadoPago={aplicarMercadoPago} temExpedicao={temExpedicaoNaVenda} refSimulacao={pixRef ?? undefined} />
               <Campo rotulo="Observação para o Financeiro" dica="Ex.: boleto todo dia 10, parte no cartão da mãe, Pix do sinal já caiu.">
                 <textarea className="rel-input" rows={2} value={obsFin} onChange={(e) => setObsFin(e.target.value)} />
               </Campo>

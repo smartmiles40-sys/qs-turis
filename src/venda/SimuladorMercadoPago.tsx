@@ -7,18 +7,21 @@ import { Aviso, Botao, Campo, Entrada } from "@/rel/ui";
 import { brl } from "./vendaFinal";
 import { lerValor, mostrarValor } from "./vendaRegras";
 import { simular, textoDaLinha, type Simulacao, type TaxaMp } from "./simuladorMp";
-import { lerTaxasMp } from "./taxasMp";
+import { lerSimulacaoMp, lerTaxasMp } from "./taxasMp";
 
-export default function SimuladorMercadoPago({ valorDaLinha, onUsar }: {
+export default function SimuladorMercadoPago({ valorDaLinha, onUsar, refSimulacao }: {
   /** Valor atual da linha: é o líquido sugerido (o que falta receber). */
   valorDaLinha: number;
   /** Aplica na venda. Devolve um erro (texto) quando não deu. */
   onUsar: (s: Simulacao, acrescimo: number) => string | null;
+  /** 24/12: Card onde o vendedor já simulou no 1º passo: começa com aquele líquido e aquelas parcelas. */
+  refSimulacao?: string;
 }) {
+  const doCard = lerSimulacaoMp(refSimulacao);
   const [taxas, setTaxas] = useState<TaxaMp[] | null>(null);
   const [erro, setErro] = useState<string | null>(null);
-  const [liquido, setLiquido] = useState(() => mostrarValor(valorDaLinha > 0 ? valorDaLinha : null));
-  const [parcelas, setParcelas] = useState(6);
+  const [liquido, setLiquido] = useState(() => mostrarValor(doCard?.liquido ?? (valorDaLinha > 0 ? valorDaLinha : null)));
+  const [parcelas, setParcelas] = useState(doCard?.parcelas ?? 6);
   const [feito, setFeito] = useState<string | null>(null);
   const [copiado, setCopiado] = useState(false);
 

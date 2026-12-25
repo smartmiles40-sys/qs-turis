@@ -20,3 +20,17 @@ export async function lerTaxasMp(): Promise<{ taxas?: TaxaMp[]; erro?: string }>
     return { erro: (e as Error).message };
   }
 }
+
+/** Simulação feita no Card (1º passo): guardada neste navegador para já vir pronta no "Lançar venda". */
+export interface SimulacaoGuardada { liquido: number; parcelas: number }
+const chave = (ref: string) => `qs:mp-sim:${ref}`;
+export function guardarSimulacaoMp(ref: string, s: SimulacaoGuardada) {
+  try { localStorage.setItem(chave(ref), JSON.stringify(s)); } catch { /* navegador sem armazenamento: segue sem guardar */ }
+}
+export function lerSimulacaoMp(ref: string | null | undefined): SimulacaoGuardada | null {
+  if (!ref) return null;
+  try {
+    const j = JSON.parse(localStorage.getItem(chave(ref)) ?? "null") as SimulacaoGuardada | null;
+    return j && j.liquido > 0 && j.parcelas >= 1 ? j : null;
+  } catch { return null; }
+}

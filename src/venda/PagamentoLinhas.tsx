@@ -143,7 +143,7 @@ function LinkDaLinha({ linha, links, pagador, pessoas, onMarcar }: { linha: Linh
   );
 }
 
-export default function PagamentoLinhas({ linhas, total, onLinhas, pix, links, comprovantes, pessoas = [], onMercadoPago }: {
+export default function PagamentoLinhas({ linhas, total, onLinhas, pix, links, comprovantes, pessoas = [], onMercadoPago, temExpedicao = true, refSimulacao }: {
   linhas: LinhaPagamento[];
   /** 22/12 (Everton): quem está na venda. Com 2+ pessoas, cada linha diz de quem é (o contrato de cada um sai só com o dele). */
   pessoas?: PessoaDoPagamento[];
@@ -158,6 +158,11 @@ export default function PagamentoLinhas({ linhas, total, onLinhas, pix, links, c
   /** 24/12: com isto, a linha "Link de pagamento" ganha o simulador do Mercado Pago (pacote/outros).
    *  Recebe quanto o valor da venda sobe e a taxa (custo). Devolve erro em texto, ou null quando aplicou. */
   onMercadoPago?: (acrescimo: number, s: Simulacao, taxaAnterior: number) => string | null;
+  /** 24/12 (Everton): "pix de entrada só é válido para expedição". Sem expedição: some o Pix de entrada e o
+   *  cartão vai pelo Mercado Pago (Pagar.me só se o Financeiro já aprovou e gerou o link). */
+  temExpedicao?: boolean;
+  /** 24/12: Card/venda onde a simulação do 1º passo ficou guardada (já vem pronta aqui). */
+  refSimulacao?: string;
 }) {
   const lista = linhas.length ? linhas : [linhaVazia()];
   const c = conferirPagamento(lista, total);
@@ -220,7 +225,7 @@ export default function PagamentoLinhas({ linhas, total, onLinhas, pix, links, c
               </div>
             )}
             <div role="radiogroup" aria-label={`Forma do pagamento ${n + 1}`} className="grid grid-cols-2 sm:grid-cols-3 gap-1.5 mb-2">
-              {(Object.keys(FORMAS_LINHA) as FormaNova[]).map((f) => {
+              {(Object.keys(FORMAS_LINHA) as FormaNova[]).filter((f) => f !== "pix_entrada" || temExpedicao || l.forma === "pix_entrada").map((f) => {
                 const on = l.forma === f;
                 return (
                   <button key={f} type="button" role="radio" aria-checked={on} onClick={() => escolher(l.chave, f)}
@@ -292,10 +297,13 @@ export default function PagamentoLinhas({ linhas, total, onLinhas, pix, links, c
             )}
             {(() => {
               const cartao = l.forma === "credito";
-              const mp = cartao && !!onMercadoPago && (modoCartao[l.chave] ?? (ehLinhaMp(l.obs) ? "mp" : "pagarme")) === "mp";
+              // Fora da expedição o Pagar.me só aparece se já existe link dele (o Financeiro aprovou e gerou).
+              const temPagarme = !!links?.lista.some((x) => x.gateway === "pagarme" && x.status !== "cancelado");
+              const escolhe = temExpedicao || temPagarme;
+              const mp = cartao && !!onMercadoPago && (escolhe ? (modoCartao[l.chave] ?? (ehLinhaMp(l.obs) || !temExpedicao ? "mp" : "pagarme")) === "mp" : true);
               return (
                 <>
-                  {cartao && onMercadoPago && (
+                  {cartao && onMercadoPago && escolhe && (
                     <div role="radiogroup" aria-label={`Onde sai o link do pagamento ${n + 1}`} className="flex flex-wrap gap-1.5 mt-2">
                       {([["pagarme", "Pagar.me (gerar aqui)"], ["mp", "Mercado Pago (pacote/outros)"]] as const).map(([m, rotulo]) => {
                         const on = (mp ? "mp" : "pagarme") === m;
@@ -310,7 +318,7 @@ export default function PagamentoLinhas({ linhas, total, onLinhas, pix, links, c
                     </div>
                   )}
                   {mp && onMercadoPago && (
-                    <SimuladorMercadoPago valorDaLinha={lerValor(l.valor) ?? 0} onUsar={(s, acrescimo) => {
+                    <SimuladorMercadoPago valorDaLinha={lerValor(l.valor) ?? 0} refSimulacao={refSimulacao} onUsar={(s, acrescimo) => {
                       const erro = onMercadoPago(acrescimo, s, taxaMpDaLinha(l.obs));
                       if (erro) return erro;
                       const resto = semTextoMp(l.obs);
