@@ -154,7 +154,7 @@ function Batimento({ porMinuto, lidoEm, agora }: { porMinuto?: number[]; lidoEm?
         <span>{lidoEm ? `última leitura ${haQuanto(new Date(lidoEm).toISOString(), agora)}` : "lendo…"}</span></div>
       <div className="mv-ticks" role="img" aria-label="Movimento por minuto na última hora">
         {(porMinuto ?? Array.from({ length: 60 }, () => 0)).map((v, i) => (
-          <i key={i} className={v ? "" : "z"} style={{ height: `${v ? 30 + (v / max) * 70 : 14}%` }} title={`${v} no minuto`} />
+          <i key={i} className={v ? "" : "z"} style={{ height: `${v ? 40 + (v / max) * 60 : 30}%` }} title={`${v} no minuto`} />
         ))}
         <span className="mv-scan" aria-hidden />
       </div>
@@ -174,11 +174,13 @@ function Mapa({ dados, grupoVivo, sits, filtro, onFiltro }: {
     const el = caixa.current;
     if (!el) return;
     const m = el.getBoundingClientRect();
-    const pos = (k: string) => el.querySelector(`[data-k="${k}"]`)?.getBoundingClientRect();
+    // O Agente Pro aplica zoom na página (--qs-zoom): o retângulo da tela vem com zoom e o SVG desenha sem.
+    const k = m.width ? el.offsetWidth / m.width : 1;
+    const pos = (id: string) => el.querySelector(`[data-k="${id}"]`)?.getBoundingClientRect();
     const curva = (a?: DOMRect, b?: DOMRect) => {
       if (!a || !b) return null;
-      const x1 = a.right - m.left + el.scrollLeft, y1 = a.top + a.height / 2 - m.top;
-      const x2 = b.left - m.left + el.scrollLeft, y2 = b.top + b.height / 2 - m.top, cx = (x1 + x2) / 2;
+      const x1 = (a.right - m.left) * k + el.scrollLeft, y1 = (a.top + a.height / 2 - m.top) * k;
+      const x2 = (b.left - m.left) * k + el.scrollLeft, y2 = (b.top + b.height / 2 - m.top) * k, cx = (x1 + x2) / 2;
       return `M${x1},${y1} C${cx},${y1} ${cx},${y2} ${x2},${y2}`;
     };
     const ls: { d: string; vivo: boolean }[] = [];
@@ -208,7 +210,7 @@ function Mapa({ dados, grupoVivo, sits, filtro, onFiltro }: {
       </svg>
       <div className="mv-cols">
         <div>
-          <div className="mv-colh">De onde vem · hoje</div>
+          <div className="mv-colh">De onde vem · últimas 24 h</div>
           {FONTES.map((f) => (
             <div key={f.id} className="mv-node" data-k={`f-${f.id}`}>
               <div className="t"><span className="mv-ico" style={{ background: f.cor }}>{f.ico}</span>{f.nome}</div>

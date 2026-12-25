@@ -46,7 +46,7 @@ export async function carregarMapa(): Promise<DadosMapa> {
 
   const [settings, leads, msgsHora, entradasHora, ig, zap, entradaUlt, ...n] = await Promise.all([
     supabase.from("qs_settings").select("key,value,updated_at").or("key.like.robo_batida:*,key.like.rotina_pulso:*,key.eq.wa_meta_pulso").then((r) => r, () => null),
-    supabase.from("qs_leads").select("segment,utm_source,utm_medium,indicado_por_lead_id").gte("created_at", dia).limit(5000).then((r) => r, () => null),
+    supabase.from("qs_leads").select("segment,utm_source,utm_medium,indicado_por_lead_id").gte("created_at", new Date(Date.now() - 86_400_000).toISOString()).limit(5000).then((r) => r, () => null),
     supabase.from("qs_wa_messages").select("created_at").gte("created_at", hora).limit(5000).then((r) => r, () => null),
     supabase.from("qs_lead_entradas").select("chegou_em").gte("chegou_em", hora).limit(2000).then((r) => r, () => null),
     ultimo("mkt_ig_conversas", "ultima_entrada_em"),
@@ -84,7 +84,7 @@ export async function carregarMapa(): Promise<DadosMapa> {
   const agora = Date.now();
   fontes.relogio = Object.values(batidas).filter((x) => x.em && agora - Date.parse(x.em) < 60 * 60_000).length;
   const top = Object.entries(fontes).filter(([k]) => k !== "relogio").sort((a, b2) => (b2[1] ?? 0) - (a[1] ?? 0))[0];
-  const canalTop = top && lista.length ? `${Math.round(((top[1] ?? 0) / lista.length) * 100)}% ${NOME_CANAL[top[0]] ?? top[0]}` : null;
+  const canalTop = top && lista.length ? `24 h: ${Math.round(((top[1] ?? 0) / lista.length) * 100)}% ${NOME_CANAL[top[0]] ?? top[0]}` : null;
 
   // Batimento: movimento por minuto na última hora (mensagens + leads)
   const porMinuto = Array.from({ length: 60 }, () => 0);
