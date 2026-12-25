@@ -57,7 +57,7 @@ export function ColarLinkMp({ onColar, ocupado, rotulo = "Link do Mercado Pago q
             <Entrada value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://mpago.la/…" />
           </Campo>
         </div>
-        <Botao variante="primario" disabled={ocupado || !ehLinkMp(u)} onClick={() => void onColar(u)}>{ocupado ? "Conferindo…" : "Salvar e conferir"}</Botao>
+        <Botao variante="primario" disabled={ocupado || !ehLinkMp(u)} onClick={() => void onColar(u)}>{ocupado ? "Salvando…" : "Salvar link"}</Botao>
         <Botao onClick={() => window.open(PAINEL_MP, "_blank", "noopener")}>Abrir Mercado Pago ↗</Botao>
       </div>
       {u && !ehLinkMp(u) && <p className="text-[12px]" style={{ color: "var(--warn-ink)" }}>Esse link não é do Mercado Pago (mpago.la ou mercadopago.com.br).</p>}
@@ -106,11 +106,20 @@ export default function PagamentoDoLinkMp({ link: inicial, lancado, onLancar, on
   const [ok, setOk] = useState(false);
   const p = mp.sit?.pagamento?.pago ? mp.sit.pagamento : null;
 
+  // 24/12 (Everton): "tem que ser automático" → pagou, lança sozinho (valor, parcelas, dia, taxa no custo, nº).
+  const [tentado, setTentado] = useState<number | null>(null);
+  useEffect(() => {
+    if (!p || lancado || trocando || tentado === p.id) return;
+    setTentado(p.id);
+    const e = onLancar(simulacaoDoPagamento(p), { id: p.id, data: p.data });
+    mp.setErro(e); setOk(!e);
+  }, [p, lancado, trocando, tentado, onLancar, mp]);
+
+  // Grava no Card primeiro (o link fica registrado mesmo se o Mercado Pago demorar), confere depois.
   async function colar(url: string) {
-    const r = await mp.buscar(url);
-    if (!r) return;
-    setTrocando(false);
-    if (onSalvarLink) { try { await onSalvarLink(url); } catch (e) { mp.setErro((e as Error).message); } }
+    if (onSalvarLink) { try { await onSalvarLink(url); } catch (e) { mp.setErro((e as Error).message); return; } }
+    mp.setLink(url); setTrocando(false);
+    await mp.buscar(url);
   }
 
   return (
@@ -119,13 +128,8 @@ export default function PagamentoDoLinkMp({ link: inicial, lancado, onLancar, on
         <SituacaoMp link={mp.link} sit={mp.sit} buscando={mp.buscando} onBuscar={() => void mp.buscar(mp.link!)} onTrocar={() => setTrocando(true)} />
       )}
       {mp.erro && <Aviso tom="erro">{mp.erro}</Aviso>}
-      {p && !trocando && (
-        <Botao variante="primario" disabled={lancado} onClick={() => {
-          const e = onLancar(simulacaoDoPagamento(p), { id: p.id, data: p.data });
-          mp.setErro(e); setOk(!e);
-        }}>{lancado ? "Pagamento lançado ✓" : "Lançar este pagamento"}</Botao>
-      )}
-      {ok && <Aviso tom="ok">Pagamento lançado com o nº do Mercado Pago. A taxa entrou no custo da venda.</Aviso>}
+      {p && mp.erro && !lancado && <Botao onClick={() => setTentado(null)}>Lançar de novo</Botao>}
+      {(ok || lancado) && p && !trocando && <Aviso tom="ok">Pagamento lançado sozinho com o nº do Mercado Pago. A taxa entrou no custo da venda.</Aviso>}
       {mp.sit && !p && !trocando && <Aviso tom="aviso">O cliente ainda não pagou este link. Lance depois que ele pagar.</Aviso>}
     </div>
   );

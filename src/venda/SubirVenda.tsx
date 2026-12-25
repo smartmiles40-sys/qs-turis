@@ -565,6 +565,13 @@ export default function SubirVenda({ origem, aberto, onFechar, onSalvo, negocio,
   // ── 04/12: tela guiada — Pix de entrada / Consolidar ──
   /** A linha do Pix de entrada (a 1ª com essa forma), se já existe. */
   // 24/12 (Everton): Pix de entrada só na expedição; pacote, aéreo, passeio e outros pagam o 1º pelo link do Mercado Pago.
+  // 24/12: link do Mercado Pago do Card, lido de novo do banco ao abrir (o "negocio" recebido pode estar velho).
+  const [linkMpCard, setLinkMpCard] = useState<string | null>(negocio?.pagamento_link ?? null);
+  useEffect(() => {
+    if (!aberto || !negocio?.id) return;
+    void supabase.from("qs_closer_negocios").select("pagamento_link").eq("id", negocio.id).maybeSingle()
+      .then(({ data }) => setLinkMpCard((data as { pagamento_link: string | null } | null)?.pagamento_link ?? negocio.pagamento_link ?? null));
+  }, [aberto, negocio?.id, negocio?.pagamento_link]);
   const formaEntrada: "pix_entrada" | "credito" = temExpedicaoNaVenda || !itens.length ? "pix_entrada" : "credito";
   const linhaEntrada = linhas.find((l) => l.forma === formaEntrada) ?? null;
   const valorEntrada = linhaEntrada ? lerValor(linhaEntrada.valor) ?? 0 : 0;
@@ -604,7 +611,7 @@ export default function SubirVenda({ origem, aberto, onFechar, onSalvo, negocio,
   function confirmarEntrada() {
     if (!itens.length) { setErro("Toque no que o cliente comprou: Expedição, Pacote ou Outros."); return; }
     const oQue = formaEntrada === "pix_entrada" ? "o Pix de entrada" : "o pagamento do link do Mercado Pago";
-    if (!linhaEntrada || valorEntrada <= 0) { setErro(formaEntrada === "pix_entrada" ? "Coloque o valor do Pix de entrada." : "Cole o link do Mercado Pago e, depois que o cliente pagar, clique em \"Lançar este pagamento\"."); return; }
+    if (!linhaEntrada || valorEntrada <= 0) { setErro(formaEntrada === "pix_entrada" ? "Coloque o valor do Pix de entrada." : "Cole o link do Mercado Pago. Quando o cliente pagar, o pagamento entra sozinho."); return; }
     if (formaEntrada === "credito" && !/pagamento nº \d+/.test(linhaEntrada.obs ?? "")) { setErro("O Mercado Pago ainda não confirmou o pagamento deste link. Lance depois que o cliente pagar."); return; }
     if (!linhaEntrada.data) { setErro(`Coloque o dia em que ${oQue} caiu.`); return; }
     if (total > 0 && valorEntrada > total + 0.009) { setErro(`O valor de ${oQue} (${brl(valorEntrada)}) é maior que o total da venda (${brl(total)}).`); return; }
@@ -1478,9 +1485,9 @@ A regra é subir a venda com a maior parte já emitida. Consolidar mesmo assim? 
                   <>
                     <p className="text-[12.5px]" style={{ color: "var(--ink3)" }}>
                       Pacote, aéreo, passeio e outros: o cliente paga pelo link do Mercado Pago (o mesmo do Card) e só depois a gente emite.
-                      O sistema busca o pagamento no Mercado Pago: confira e clique em <b>Lançar este pagamento</b>.
+                      Cole o link: quando o cliente pagar, valor, parcelas, dia e taxa entram sozinhos.
                     </p>
-                    <PagamentoDoLinkMp link={negocio?.pagamento_link} lancado={/pagamento nº \d+/.test(linhaEntrada?.obs ?? "")}
+                    <PagamentoDoLinkMp link={linkMpCard} lancado={/pagamento nº \d+/.test(linhaEntrada?.obs ?? "")}
                       onLancar={(sim, d) => {
                         const antes = taxaMpDaLinha(linhaEntrada?.obs);
                         const erroMp = aplicarMercadoPago(Math.round((sim.taxa - antes) * 100) / 100, sim, antes);
@@ -1488,7 +1495,7 @@ A regra é subir a venda com a maior parte já emitida. Consolidar mesmo assim? 
                         mudarEntrada({ valor: mostrarValor(sim.cobrar), parcelas: String(sim.parcelas), obs: `${textoDaLinha(sim)} · pagamento nº ${d.id}`, data: d.data });
                         return null;
                       }}
-                      onSalvarLink={negocio?.id ? (url) => pagamentoLink(negocio.id, url, "Link Mercado Pago colado no lançamento") : undefined} />
+                      onSalvarLink={negocio?.id ? async (url) => { await pagamentoLink(negocio.id, url, "Link Mercado Pago colado no lançamento"); setLinkMpCard(url); } : undefined} />
                   </>
                 )}
                 {formaEntrada === "pix_entrada" && <>
@@ -1544,7 +1551,7 @@ A regra é subir a venda com a maior parte já emitida. Consolidar mesmo assim? 
                   <b>No contrato está:</b> {doContrato.forma_pagamento}
                 </p>
               )}
-              <PagamentoLinhas linhas={linhas} total={total} onLinhas={setLinhas} pessoas={pessoasDoPagamento()} pix={contextoPix} links={linksDaVenda} comprovantes={comprovantesDaVenda} onMercadoPago={aplicarMercadoPago} temExpedicao={temExpedicaoNaVenda} linkMp={negocio?.pagamento_link} />
+              <PagamentoLinhas linhas={linhas} total={total} onLinhas={setLinhas} pessoas={pessoasDoPagamento()} pix={contextoPix} links={linksDaVenda} comprovantes={comprovantesDaVenda} onMercadoPago={aplicarMercadoPago} temExpedicao={temExpedicaoNaVenda} linkMp={linkMpCard} />
             </section>
             <section className="rel-card p-4 space-y-3">
               <TituloGuia n="C">Antes de consolidar</TituloGuia>
@@ -1740,7 +1747,7 @@ A regra é subir a venda com a maior parte já emitida. Consolidar mesmo assim? 
                   <b>No contrato está:</b> {doContrato.forma_pagamento}
                 </p>
               )}
-              <PagamentoLinhas linhas={linhas} total={total} onLinhas={setLinhas} pessoas={pessoasDoPagamento()} pix={contextoPix} links={linksDaVenda} comprovantes={comprovantesDaVenda} onMercadoPago={aplicarMercadoPago} temExpedicao={temExpedicaoNaVenda} linkMp={negocio?.pagamento_link} />
+              <PagamentoLinhas linhas={linhas} total={total} onLinhas={setLinhas} pessoas={pessoasDoPagamento()} pix={contextoPix} links={linksDaVenda} comprovantes={comprovantesDaVenda} onMercadoPago={aplicarMercadoPago} temExpedicao={temExpedicaoNaVenda} linkMp={linkMpCard} />
               <Campo rotulo="Observação para o Financeiro" dica="Ex.: boleto todo dia 10, parte no cartão da mãe, Pix do sinal já caiu.">
                 <textarea className="rel-input" rows={2} value={obsFin} onChange={(e) => setObsFin(e.target.value)} />
               </Campo>

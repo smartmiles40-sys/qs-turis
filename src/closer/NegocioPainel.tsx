@@ -685,7 +685,7 @@ export default function NegocioPainel({ id, onVoltar, links, abrirRegistrar = fa
       )}
 
       {registrarAberto && (
-        <SubirVenda origem="closer" negocio={n} aberto={registrarAberto} etapa={etapaVenda} onFechar={() => setRegistrarAberto(false)}
+        <SubirVenda origem="closer" negocio={n} aberto={registrarAberto} etapa={etapaVenda} onFechar={() => { setRegistrarAberto(false); void carregar(); }}
           onSalvo={(r) => { setRegistrarAberto(false); setAviso({ tom: r.tom, t: r.mensagem }); setVersaoAnexos((v) => v + 1); void carregar(); }} />
       )}
 

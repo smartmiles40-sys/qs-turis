@@ -34,11 +34,12 @@ export default function LinkMercadoPagoCard({ linkAtual, pago, onSalvarLink, onP
     void onPago({ data: pg.data, valor: pg.valor, obs: obsPagoMp(pg) }).catch((e: Error) => { mp.setErro(e.message); setMarcado(false); });
   }, [pg, pago, marcado, onPago, mp]);
 
+  // 24/12 (Everton): "assim que o vendedor salva, tem que ficar registrado o link" → grava primeiro, confere depois.
   async function colar(url: string) {
-    const r = await mp.buscar(url);
-    if (!r) return;
-    try { await onSalvarLink(url, `Link Mercado Pago de ${brl(r.link.valor)}${r.link.parcelas_max ? ` até ${r.link.parcelas_max}x` : ""}`); setTrocando(false); }
-    catch (e) { mp.setErro((e as Error).message); }
+    try { await onSalvarLink(url, "Link Mercado Pago colado no Card"); }
+    catch (e) { mp.setErro((e as Error).message); return; }
+    mp.setLink(url); setTrocando(false);
+    await mp.buscar(url);
   }
 
   return (
