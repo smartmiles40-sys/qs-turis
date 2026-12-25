@@ -463,7 +463,7 @@ export default function NegocioPainel({ id, onVoltar, links, abrirRegistrar = fa
               // 24/12 (Everton): pacote, aéreo, passeio e outros → link do Mercado Pago primeiro (o cliente paga, depois emite).
               // Pagar.me fora da expedição só com aprovação do Financeiro.
               <div className="space-y-2">
-                <LinkMercadoPagoCard refCard={n.id} valorSugerido={totalDoCard || undefined} linkAtual={n.pagamento_link} pago={n.status_pagamento === "pago"}
+                <LinkMercadoPagoCard linkAtual={n.pagamento_link} pago={n.status_pagamento === "pago"}
                   onSalvarLink={async (url, obs) => { await pagamentoLink(n.id, url, obs); await carregar(); }}
                   onPago={async (d) => { await pagamentoPago(n.id, d); await carregar(); }} />
                 {linksCard.lista.length > 0 && (

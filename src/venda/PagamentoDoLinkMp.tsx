@@ -1,20 +1,20 @@
 // src/venda/PagamentoDoLinkMp.tsx
 // -----------------------------------------------------------------------------
-// 24/12/2026 (Everton): "toda entrada de pagamento precisa ter alguma venda ligada".
-// No "Registrar o pagamento", o 1º pagamento de pacote/aéreo/passeio/outros vem do link do Mercado Pago
-// que está no Card: busca o pagamento real (valor, parcelas, taxa, líquido, dia) e lança com o nº do
-// pagamento no texto da linha — é esse nº que o Financeiro usa para ligar o dinheiro do Mercado Pago à venda.
-// Sem link no Card ou sem pagamento ainda, mostra o aviso e o simulador (children) como reserva.
+// 24/12/2026 (Everton): "toda entrada de pagamento precisa ter alguma venda ligada" e "o que precisa apenas
+// é que o link seja colado ali para, assim que o cliente pagar, a API retornar que foi pago".
+// Sem cálculo: o vendedor cria o link no Mercado Pago, cola aqui; o sistema lê o pagamento real
+// (valor, parcelas, taxa, líquido, dia) e lança com o nº do pagamento — é ele que liga o dinheiro à venda.
 // -----------------------------------------------------------------------------
-import { useEffect, useState, type ReactNode } from "react";
-import { Aviso, Botao } from "@/rel/ui";
+import { useEffect, useState } from "react";
+import { Aviso, Botao, Campo, Entrada } from "@/rel/ui";
 import { brl } from "./vendaFinal";
 import type { Simulacao } from "./simuladorMp";
 import { ehLinkMp, verLinkMp, type SituacaoLinkMp } from "./taxasMp";
 
-const dataBr = (d: string) => d.split("-").reverse().join("/");
+export const PAINEL_MP = "https://www.mercadopago.com.br/";
+export const dataBr = (d: string) => d.split("-").reverse().join("/");
 
-/** O pagamento real do Mercado Pago no formato da simulação (o resto da venda já sabe usar). */
+/** O pagamento real do Mercado Pago no formato que o resto da venda já usa. */
 export function simulacaoDoPagamento(p: NonNullable<SituacaoLinkMp["pagamento"]>): Simulacao {
   const parcelas = Math.max(1, p.parcelas || 1);
   return {
@@ -27,71 +27,106 @@ export function simulacaoDoPagamento(p: NonNullable<SituacaoLinkMp["pagamento"]>
   };
 }
 
-export default function PagamentoDoLinkMp({ link, lancado, onLancar, children }: {
-  link: string | null | undefined;
-  /** A linha do 1º pagamento já tem este pagamento (nº no texto). */
-  lancado?: boolean;
-  onLancar: (sim: Simulacao, d: { id: number; data: string }) => string | null;
-  /** Reserva: simulador manual, quando não há link no Card ou o cliente ainda não pagou. */
-  children?: ReactNode;
-}) {
+/** Campo do link + abrir Mercado Pago + situação do pagamento. Usado no Card e na venda. */
+export function useLinkMp(inicial: string | null | undefined) {
+  const [link, setLink] = useState<string | null>(inicial && ehLinkMp(inicial) ? inicial : null);
   const [sit, setSit] = useState<SituacaoLinkMp | null>(null);
   const [erro, setErro] = useState<string | null>(null);
   const [buscando, setBuscando] = useState(false);
-  const [ok, setOk] = useState(false);
-  const [manual, setManual] = useState(false);
-  const temLink = !!link && ehLinkMp(link);
-
-  async function buscar() {
-    if (!link) return;
+  async function buscar(url: string): Promise<SituacaoLinkMp | null> {
     setBuscando(true); setErro(null);
-    const r = await verLinkMp(link);
+    const r = await verLinkMp(url);
     setBuscando(false);
-    if ("link" in r && r.link) setSit(r); else setErro(r.erro ?? "Não consegui ler o link no Mercado Pago.");
+    if ("link" in r && r.link) { setSit(r); setLink(url); return r; }
+    setErro(r.erro ?? "Não consegui ler o link no Mercado Pago.");
+    return null;
   }
-  useEffect(() => { if (temLink) void buscar(); // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [link]);
+  useEffect(() => { if (inicial && ehLinkMp(inicial)) { setLink(inicial); void buscar(inicial); } // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [inicial]);
+  return { link, setLink, sit, setSit, erro, setErro, buscando, buscar };
+}
 
-  const p = sit?.pagamento?.pago ? sit.pagamento : null;
-
-  if (!temLink) {
-    return (
-      <div className="space-y-2">
-        <Aviso tom="aviso">Este Card não tem link do Mercado Pago. O certo é gerar o link no 1º passo do Card, mandar ao cliente e lançar quando ele pagar — assim o pagamento fica ligado à venda.</Aviso>
-        {children}
+export function ColarLinkMp({ onColar, ocupado, rotulo = "Link do Mercado Pago que você mandou ao cliente" }: { onColar: (url: string) => void | Promise<void>; ocupado?: boolean; rotulo?: string }) {
+  const [url, setUrl] = useState("");
+  const u = url.trim();
+  return (
+    <div className="space-y-2">
+      <div className="flex flex-wrap items-end gap-2">
+        <div className="flex-1 min-w-[220px]">
+          <Campo rotulo={rotulo}>
+            <Entrada value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://mpago.la/…" />
+          </Campo>
+        </div>
+        <Botao variante="primario" disabled={ocupado || !ehLinkMp(u)} onClick={() => void onColar(u)}>{ocupado ? "Conferindo…" : "Salvar e conferir"}</Botao>
+        <Botao onClick={() => window.open(PAINEL_MP, "_blank", "noopener")}>Abrir Mercado Pago ↗</Botao>
       </div>
-    );
+      {u && !ehLinkMp(u) && <p className="text-[12px]" style={{ color: "var(--warn-ink)" }}>Esse link não é do Mercado Pago (mpago.la ou mercadopago.com.br).</p>}
+    </div>
+  );
+}
+
+export function SituacaoMp({ link, sit, buscando, onBuscar, onTrocar }: { link: string; sit: SituacaoLinkMp | null; buscando: boolean; onBuscar: () => void; onTrocar?: () => void }) {
+  const p = sit?.pagamento?.pago ? sit.pagamento : null;
+  return (
+    <div className="space-y-2">
+      <p className="text-[12.5px] break-all" style={{ color: "var(--ink2)" }}>
+        Link: <a href={link} target="_blank" rel="noreferrer" className="underline" style={{ color: "var(--rel-ink)" }}>{link}</a>
+        {onTrocar && <> · <button type="button" className="underline" style={{ color: "var(--ink3)" }} onClick={onTrocar}>trocar</button></>}
+      </p>
+      {buscando && <p className="text-[12.5px]" style={{ color: "var(--ink3)" }}>Buscando no Mercado Pago…</p>}
+      {p ? (
+        <div className="rounded-lg px-3 py-2 text-[13px] space-y-0.5" style={{ background: "var(--ok-bg)", color: "var(--ink)" }} role="status">
+          <p><b>Pago em {dataBr(p.data)}</b>: <b className="text-[15px]">{brl(p.valor)}</b>{p.parcelas > 1 ? ` em ${p.parcelas}x` : " à vista"}</p>
+          <p style={{ color: "var(--ink2)" }}>Taxa Mercado Pago {brl(p.taxa)} (vira custo) · líquido {brl(p.liquido)} · pagamento nº {p.id}</p>
+        </div>
+      ) : sit ? (
+        <div className="flex flex-wrap items-center gap-2">
+          <p className="text-[13px]" style={{ color: "var(--ink2)" }} role="status">
+            Link de {brl(sit.link.valor)}{sit.link.parcelas_max ? ` até ${sit.link.parcelas_max}x` : ""} · <b>aguardando o cliente pagar</b>
+            {sit.pagamento && sit.pagamento.status !== "approved" ? ` (última tentativa: ${sit.pagamento.status})` : ""}
+          </p>
+          <Botao disabled={buscando} onClick={onBuscar}>{buscando ? "Conferindo…" : "Ver se o cliente pagou"}</Botao>
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+/** No lançamento da venda: lê o pagamento do link e lança com o nº do Mercado Pago. */
+export default function PagamentoDoLinkMp({ link: inicial, lancado, onLancar, onSalvarLink }: {
+  link: string | null | undefined;
+  /** A linha já tem este pagamento (nº no texto). */
+  lancado?: boolean;
+  onLancar: (sim: Simulacao, d: { id: number; data: string }) => string | null;
+  /** Grava no Card o link colado aqui (quando a venda tem Card). */
+  onSalvarLink?: (url: string) => Promise<void>;
+}) {
+  const mp = useLinkMp(inicial);
+  const [trocando, setTrocando] = useState(false);
+  const [ok, setOk] = useState(false);
+  const p = mp.sit?.pagamento?.pago ? mp.sit.pagamento : null;
+
+  async function colar(url: string) {
+    const r = await mp.buscar(url);
+    if (!r) return;
+    setTrocando(false);
+    if (onSalvarLink) { try { await onSalvarLink(url); } catch (e) { mp.setErro((e as Error).message); } }
   }
 
   return (
     <div className="space-y-2">
-      <p className="text-[12.5px] break-all" style={{ color: "var(--ink2)" }}>
-        Link do Card: <a href={link!} target="_blank" rel="noreferrer" className="underline" style={{ color: "var(--rel-ink)" }}>{link}</a>
-      </p>
-      {buscando && <p className="text-[12.5px]" style={{ color: "var(--ink3)" }}>Buscando o pagamento no Mercado Pago…</p>}
-      {erro && <Aviso tom="erro">{erro}</Aviso>}
-      {p && (
-        <div className="rounded-lg px-3 py-2 text-[13px] space-y-0.5" style={{ background: "var(--ok-bg)", color: "var(--ink)" }} role="status">
-          <p><b>Cliente pagou em {dataBr(p.data)}</b>: <b className="text-[15px]">{brl(p.valor)}</b>{p.parcelas > 1 ? ` em ${p.parcelas}x` : " à vista"}</p>
-          <p style={{ color: "var(--ink2)" }}>Taxa Mercado Pago {brl(p.taxa)} (vira custo) · líquido {brl(p.liquido)} · pagamento nº {p.id}</p>
-        </div>
+      {!mp.link || trocando ? <ColarLinkMp onColar={colar} ocupado={mp.buscando} /> : (
+        <SituacaoMp link={mp.link} sit={mp.sit} buscando={mp.buscando} onBuscar={() => void mp.buscar(mp.link!)} onTrocar={() => setTrocando(true)} />
       )}
-      {p && (
+      {mp.erro && <Aviso tom="erro">{mp.erro}</Aviso>}
+      {p && !trocando && (
         <Botao variante="primario" disabled={lancado} onClick={() => {
           const e = onLancar(simulacaoDoPagamento(p), { id: p.id, data: p.data });
-          setErro(e); setOk(!e);
+          mp.setErro(e); setOk(!e);
         }}>{lancado ? "Pagamento lançado ✓" : "Lançar este pagamento"}</Botao>
       )}
-      {ok && <Aviso tom="ok">Pagamento lançado com o nº do Mercado Pago. O custo da venda já inclui a taxa.</Aviso>}
-      {sit && !p && (
-        <>
-          <Aviso tom="aviso">O link ({brl(sit.link.valor)}) ainda não foi pago. Só lance a venda depois que o cliente pagar.</Aviso>
-          <Botao disabled={buscando} onClick={() => void buscar()}>{buscando ? "Buscando…" : "Buscar de novo"}</Botao>
-        </>
-      )}
-      {(erro || (sit && !p)) && children && (
-        manual ? children : <button type="button" className="text-[12px] underline" style={{ color: "var(--ink3)" }} onClick={() => setManual(true)}>Lançar à mão (sem o Mercado Pago confirmar)</button>
-      )}
+      {ok && <Aviso tom="ok">Pagamento lançado com o nº do Mercado Pago. A taxa entrou no custo da venda.</Aviso>}
+      {mp.sit && !p && !trocando && <Aviso tom="aviso">O cliente ainda não pagou este link. Lance depois que ele pagar.</Aviso>}
     </div>
   );
 }

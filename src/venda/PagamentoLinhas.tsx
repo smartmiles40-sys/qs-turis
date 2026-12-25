@@ -23,7 +23,7 @@ import { marcaDoLink } from "./juntarLinks";
 import { DocumentoDeOutraFicha, cpfValido, salvarPessoa, soDigitos } from "@/clientes/cadastro/api";
 import JuntarFichas from "@/clientes/cadastro/JuntarFichas";
 import EscolhaPagador, { PAGADOR_PF, pagadorDosLinks, problemaPj, type Pagador } from "./Pagador";
-import SimuladorMercadoPago from "./SimuladorMercadoPago";
+import PagamentoDoLinkMp from "./PagamentoDoLinkMp";
 import { ehLinhaMp, semTextoMp, taxaMpDaLinha, textoDaLinha, type Simulacao } from "./simuladorMp";
 
 /** 15/12: links de cartão do Card/venda — o que já foi gerado aparece na linha; sem link, gera ali mesmo. */
@@ -143,7 +143,7 @@ function LinkDaLinha({ linha, links, pagador, pessoas, onMarcar }: { linha: Linh
   );
 }
 
-export default function PagamentoLinhas({ linhas, total, onLinhas, pix, links, comprovantes, pessoas = [], onMercadoPago, temExpedicao = true, refSimulacao }: {
+export default function PagamentoLinhas({ linhas, total, onLinhas, pix, links, comprovantes, pessoas = [], onMercadoPago, temExpedicao = true, linkMp }: {
   linhas: LinhaPagamento[];
   /** 22/12 (Everton): quem está na venda. Com 2+ pessoas, cada linha diz de quem é (o contrato de cada um sai só com o dele). */
   pessoas?: PessoaDoPagamento[];
@@ -161,8 +161,8 @@ export default function PagamentoLinhas({ linhas, total, onLinhas, pix, links, c
   /** 24/12 (Everton): "pix de entrada só é válido para expedição". Sem expedição: some o Pix de entrada e o
    *  cartão vai pelo Mercado Pago (Pagar.me só se o Financeiro já aprovou e gerou o link). */
   temExpedicao?: boolean;
-  /** 24/12: Card/venda onde a simulação do 1º passo ficou guardada (já vem pronta aqui). */
-  refSimulacao?: string;
+  /** 24/12: link do Mercado Pago que está no Card (o pagamento dele vem pronto na linha). */
+  linkMp?: string | null;
 }) {
   const lista = linhas.length ? linhas : [linhaVazia()];
   const c = conferirPagamento(lista, total);
@@ -318,14 +318,15 @@ export default function PagamentoLinhas({ linhas, total, onLinhas, pix, links, c
                     </div>
                   )}
                   {mp && onMercadoPago && (
-                    <SimuladorMercadoPago valorDaLinha={lerValor(l.valor) ?? 0} refSimulacao={refSimulacao} onUsar={(s) => {
+                    <div className="mt-2"><PagamentoDoLinkMp link={linkMp} lancado={/pagamento nº \d+/.test(l.obs ?? "")} onLancar={(s, d) => {
                       const antes = taxaMpDaLinha(l.obs);
                       const erro = onMercadoPago(Math.round((s.taxa - antes) * 100) / 100, s, antes);
                       if (erro) return erro;
                       const resto = semTextoMp(l.obs);
-                      mudar(l.chave, { valor: mostrarValor(s.cobrar), parcelas: String(s.parcelas), obs: resto ? `${resto} · ${textoDaLinha(s)}` : textoDaLinha(s) });
+                      const txt = `${textoDaLinha(s)} · pagamento nº ${d.id}`;
+                      mudar(l.chave, { valor: mostrarValor(s.cobrar), parcelas: String(s.parcelas), data: d.data, obs: resto ? `${resto} · ${txt}` : txt });
                       return null;
-                    }} />
+                    }} /></div>
                   )}
                   {!mp && links && (l.forma === "credito" || l.forma === "credito_recorrente") && (
                     <LinkDaLinha linha={l} links={links} pagador={pagador} pessoas={pessoas} onMarcar={(obs) => mudar(l.chave, { obs })} />

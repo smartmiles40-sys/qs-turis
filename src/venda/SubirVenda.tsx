@@ -50,7 +50,7 @@
 // mostra os 5 passos de antes (correções, voucher, aéreo com IATA…). Mesmas regras do banco.
 // -----------------------------------------------------------------------------
 import { statusDosContratos } from "./passosDaVenda";
-import { enviosDoCartao } from "@/closer/contrato";
+import { enviosDoCartao, pagamentoLink } from "@/closer/contrato";
 import { datasDaVenda, espelharVendaLigadaNoBitrix, gravarDataDaVenda, podeRevisarVenda } from "@/venda/apiExtra";
 import { CampoDataVenda } from "@/closer/DataDaVenda";
 import { dataVendaSugerida, problemaDataVenda } from "@/closer/dataVenda";
@@ -103,7 +103,6 @@ import { linksDoRef, type LinkQs } from "./GerarLinkVenda";
 import { juntarLinksNasLinhas } from "./juntarLinks";
 import type { LinksDaVenda } from "./PagamentoLinhas";
 import { taxaMpDaLinha, textoDaLinha, type Simulacao } from "./simuladorMp";
-import SimuladorMercadoPago from "./SimuladorMercadoPago";
 import PagamentoDoLinkMp from "./PagamentoDoLinkMp";
 import BlocosDaVenda from "./BlocosDaVenda";
 import { STATUS_ANALISE, abrirPedidoSem0230, analisarRascunho, analisarVendaGravada, type Analise } from "./analise";
@@ -1487,16 +1486,8 @@ A regra é subir a venda com a maior parte já emitida. Consolidar mesmo assim? 
                         if (erroMp) return erroMp;
                         mudarEntrada({ valor: mostrarValor(sim.cobrar), parcelas: String(sim.parcelas), obs: `${textoDaLinha(sim)} · pagamento nº ${d.id}`, data: d.data });
                         return null;
-                      }}>
-                      <SimuladorMercadoPago registrar valorDaLinha={valorEntrada > 0 ? valorEntrada : total} refSimulacao={pixRef ?? undefined}
-                        onUsar={(sim) => {
-                          const antes = taxaMpDaLinha(linhaEntrada?.obs);
-                          const erroMp = aplicarMercadoPago(Math.round((sim.taxa - antes) * 100) / 100, sim, antes);
-                          if (erroMp) return erroMp;
-                          mudarEntrada({ valor: mostrarValor(sim.cobrar), parcelas: String(sim.parcelas), obs: textoDaLinha(sim), data: linhaEntrada?.data ?? "" });
-                          return null;
-                        }} />
-                    </PagamentoDoLinkMp>
+                      }}
+                      onSalvarLink={negocio?.id ? (url) => pagamentoLink(negocio.id, url, "Link Mercado Pago colado no lançamento") : undefined} />
                     <Campo rotulo="Dia que o cliente pagou *">
                       <Entrada type="date" value={linhaEntrada?.data ?? ""} onChange={(e) => mudarEntrada({ data: e.target.value })} />
                     </Campo>
@@ -1555,7 +1546,7 @@ A regra é subir a venda com a maior parte já emitida. Consolidar mesmo assim? 
                   <b>No contrato está:</b> {doContrato.forma_pagamento}
                 </p>
               )}
-              <PagamentoLinhas linhas={linhas} total={total} onLinhas={setLinhas} pessoas={pessoasDoPagamento()} pix={contextoPix} links={linksDaVenda} comprovantes={comprovantesDaVenda} onMercadoPago={aplicarMercadoPago} temExpedicao={temExpedicaoNaVenda} refSimulacao={pixRef ?? undefined} />
+              <PagamentoLinhas linhas={linhas} total={total} onLinhas={setLinhas} pessoas={pessoasDoPagamento()} pix={contextoPix} links={linksDaVenda} comprovantes={comprovantesDaVenda} onMercadoPago={aplicarMercadoPago} temExpedicao={temExpedicaoNaVenda} linkMp={negocio?.pagamento_link} />
             </section>
             <section className="rel-card p-4 space-y-3">
               <TituloGuia n="C">Antes de consolidar</TituloGuia>
@@ -1751,7 +1742,7 @@ A regra é subir a venda com a maior parte já emitida. Consolidar mesmo assim? 
                   <b>No contrato está:</b> {doContrato.forma_pagamento}
                 </p>
               )}
-              <PagamentoLinhas linhas={linhas} total={total} onLinhas={setLinhas} pessoas={pessoasDoPagamento()} pix={contextoPix} links={linksDaVenda} comprovantes={comprovantesDaVenda} onMercadoPago={aplicarMercadoPago} temExpedicao={temExpedicaoNaVenda} refSimulacao={pixRef ?? undefined} />
+              <PagamentoLinhas linhas={linhas} total={total} onLinhas={setLinhas} pessoas={pessoasDoPagamento()} pix={contextoPix} links={linksDaVenda} comprovantes={comprovantesDaVenda} onMercadoPago={aplicarMercadoPago} temExpedicao={temExpedicaoNaVenda} linkMp={negocio?.pagamento_link} />
               <Campo rotulo="Observação para o Financeiro" dica="Ex.: boleto todo dia 10, parte no cartão da mãe, Pix do sinal já caiu.">
                 <textarea className="rel-input" rows={2} value={obsFin} onChange={(e) => setObsFin(e.target.value)} />
               </Campo>
