@@ -53,6 +53,7 @@ import InfoDaVenda from "./InfoDaVenda";
 import SubirVenda from "@/venda/SubirVenda";
 import { usePixDoRef } from "@/venda/GerarPixVenda";
 import PixNoVencimento from "@/venda/PixNoVencimento";
+import CartaoVirtualVenda from "@/cartao/CartaoVirtualVenda";
 import GerarLinkVenda, { useLinksDoRef } from "@/venda/GerarLinkVenda";
 import { useComprovantesDoRef } from "@/venda/GerarComprovanteVenda";
 import { pagamentoLimpar, pagamentoLink, pagamentoPago } from "./contrato";
@@ -479,6 +480,10 @@ export default function NegocioPainel({ id, onVoltar, links, abrirRegistrar = fa
 
           {/* 15/12 (0528): as parcelas em Pix que o QS cobra sozinho no dia. Aparece depois de lançar a venda. */}
           {vendaRegistrada && <PixNoVencimento negocioId={n.id} setor="closer" versao={`${n.etapa}:${n.consolidada_em ?? ""}`} />}
+
+          {/* 29/12: pagar fornecedor com cartão virtual pedido ao Financeiro (pacote/outros; expedição não). Ref = o Card, como os links e o Pix. */}
+          <CartaoVirtualVenda vendaId={n.id} nomeVenda={`Cód. ${codigoDaVenda(n.id)} · ${nome}`} setor="closer"
+            podePedir={!encerrado && (!itensVenda.length || itensVenda.some((i) => i.tipo !== "expedicao"))} />
 
           {/* 30/11: o pagamento (Solicitar pagamento / link) também em negociação, quando já há itens na venda. */}
           {mostraPagamento && (

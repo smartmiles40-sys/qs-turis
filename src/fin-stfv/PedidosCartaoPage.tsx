@@ -19,7 +19,7 @@ const STATUS: Record<PedidoCartao["status"], { t: string; cor: string }> = {
   aguardando: { t: "Aguardando", cor: "#B45309" }, liberado: { t: "Liberado", cor: "#15803D" },
   usado: { t: "Usado", cor: "#64748B" }, cancelado: { t: "Cancelado", cor: "#DC2626" },
 };
-const SETOR: Record<string, string> = { ops: "Operacional", rel: "Relacionamento", operacional: "Operacional", relacionamento: "Relacionamento", comercial: "Comercial" };
+const SETOR: Record<string, string> = { closer: "Comercial", ops: "Operacional", rel: "Relacionamento", operacional: "Operacional", relacionamento: "Relacionamento", comercial: "Comercial" };
 const ACAO: Record<string, string> = {
   pedido: "pediu", liberado: "liberou", usado: "marcou como usado", cancelado: "cancelou", apagado: "dados apagados",
   copiou_numero: "copiou o número", copiou_nome: "copiou o nome", copiou_validade: "copiou a validade", copiou_cvv: "copiou o CVV",
@@ -96,7 +96,8 @@ export default function PedidosCartaoPage({ onMudou }: { onMudou?: () => void })
     } catch (e) { avisar(msgErro(e), true); }
   }
   async function abrirVenda(ref: string) {
-    const { data } = await supabase.from("qs_vendas").select("id,origem").eq("id", ref).maybeSingle();
+    // Pedido do Comercial guarda o Card (negócio); das outras áreas, a venda.
+    const { data } = await supabase.from("qs_vendas").select("id,origem").or(`id.eq.${ref},negocio_id.eq.${ref}`).limit(1).maybeSingle();
     if (data) setVenda(data as { id: string; origem: string }); else avisar("Venda não encontrada.", true);
   }
 
