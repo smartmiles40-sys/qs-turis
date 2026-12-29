@@ -11,6 +11,8 @@
 //   {acao:"usei", id} · {acao:"cancelar", id}       -> só quem pediu (cancelar só enquanto aguarda)
 // Financeiro (login do Financeiro, stfv_membro):
 //   {acao:"liberar", id, numero, nome, validade, cvv} · {acao:"recusar", id, motivo}
+// Servidor do Agente Pro (x-qs-servidor = QS_SERVIDOR_SECRET), a cada 5 min, para o aviso no sino:
+//   {acao:"avisos"} -> pedidos liberados ou recusados pelo Financeiro nas últimas 24 h (sem dados do cartão)
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 
@@ -46,6 +48,13 @@ async function decifrar(s: string) {
   const pt = await crypto.subtle.decrypt({ name: "AES-GCM", iv: tudo.slice(0, 12) }, await chaveCartao(), tudo.slice(12));
   return JSON.parse(new TextDecoder().decode(pt)) as { numero: string; nome: string; validade: string; cvv: string };
 }
+async function mesmaSenha(a: string, b: string): Promise<boolean> {
+  const h = async (x: string) => new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(x)));
+  const [x, y] = await Promise.all([h(a), h(b)]);
+  let d = 0;
+  for (let i = 0; i < x.length; i++) d |= x[i] ^ y[i];
+  return d === 0;
+}
 function luhn(n: string) {
   let s = 0;
   for (let i = 0; i < n.length; i++) {
@@ -63,6 +72,25 @@ Deno.serve(async (req) => {
   const corpo = await req.json().catch(() => ({}));
   const log = (pedido_id: string, acao: string, quem: string) => sb.from("stfv_pedidos_cartao_log").insert({ pedido_id, acao, quem });
   const tokenQs = req.headers.get("x-qs-token") ?? "";
+
+  // ───────────────────────── Servidor do Agente Pro (sino) ─────────────────────────
+  const servidor = (req.headers.get("x-qs-servidor") ?? "").trim();
+  if (servidor) {
+    const segredo = (Deno.env.get("QS_SERVIDOR_SECRET") ?? "").trim();
+    if (segredo.length < 32 || !(await mesmaSenha(servidor, segredo))) return json({ erro: "não autorizado" }, 401);
+    if (corpo.acao !== "avisos") return json({ erro: "Ação desconhecida." }, 400);
+    const desde = new Date(Date.now() - 24 * 3600_000).toISOString();
+    const [lib, rec] = await Promise.all([
+      sb.from("stfv_pedidos_cartao").select("id, qs_usuario, qs_setor, qs_ref, qs_ref_nome, valor, fornecedor, final, liberado_em").in("status", ["liberado", "usado"]).gte("liberado_em", desde).limit(200),
+      sb.from("stfv_pedidos_cartao").select("id, qs_usuario, qs_setor, qs_ref, qs_ref_nome, valor, fornecedor, motivo, cancelado_por, cancelado_em").eq("status", "cancelado").gte("cancelado_em", desde).limit(200),
+    ]);
+    if (lib.error || rec.error) return json({ erro: (lib.error ?? rec.error)!.message }, 500);
+    return json({
+      liberados: lib.data ?? [],
+      // Recusa do Financeiro (quem cancelou não foi quem pediu).
+      recusados: (rec.data ?? []).filter((x) => x.cancelado_por !== x.qs_usuario).map(({ cancelado_por: _, ...x }) => x),
+    });
+  }
 
   // ───────────────────────── Financeiro ─────────────────────────
   if (!tokenQs) {

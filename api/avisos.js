@@ -10,6 +10,7 @@
 //   1b. qs_avisos_vagas() → expedição acima do limite de vagas (0490), pro Ops.
 //   1c. vigiarSaude()     → saúde dos números na Meta (0519, a cada ~20 min).
 //   1d. vigiarIntegracoes() → integração parada vira vermelho no Mapa vivo + sino (29/12).
+//   1e. avisarCartoesLiberados() → cartão virtual liberado/recusado pelo Financeiro → sino de quem pediu (29/12).
 //   2. qs_avisos_limpar() → apaga avisos lidos há mais de 30 dias.
 //
 // Os avisos "de ação" (pedido novo, passou pra você, concluída, comentário…)
@@ -21,6 +22,7 @@ import { comSentry } from './_sentry.js';
 import { vigiarSaude } from './_metaSaude.js';
 import { comPulso } from './_rotinaPulso.js';
 import { vigiarIntegracoes } from './_integracoesSaude.js';
+import { avisarCartoesLiberados } from './_cartaoAvisos.js';
 
 async function handler(req, res) {
   res.setHeader('Cache-Control', 'no-store');
@@ -60,6 +62,12 @@ async function handler(req, res) {
     saida.integracoes = await vigiarIntegracoes();
   } catch (e) {
     console.warn('[avisos] integrações falhou:', String(e?.message || '').slice(0, 200));
+  }
+  // 29/12: cartão virtual liberado (ou recusado) pelo Financeiro → sino de quem pediu.
+  try {
+    saida.cartao = await avisarCartoesLiberados();
+  } catch (e) {
+    console.warn('[avisos] cartão virtual falhou:', String(e?.message || '').slice(0, 200));
   }
   try {
     saida.apagados = await rest('rpc/qs_avisos_limpar', { method: 'POST', body: {} });
