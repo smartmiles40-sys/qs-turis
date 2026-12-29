@@ -18,7 +18,7 @@
 // deno-lint-ignore-file no-explicit-any
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
-import { extratoContaSimples, sinalContaSimples, subtipo } from "./casamento.ts";
+import { casar, extratoContaSimples, sinalContaSimples, subtipo } from "./casamento.ts";
 
 const cors = { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type, x-cron" };
 const json = (b: unknown, s = 200) => new Response(JSON.stringify(b), { status: s, headers: { ...cors, "Content-Type": "application/json" } });
@@ -26,7 +26,7 @@ const r2 = (n: number) => Math.round(n * 100) / 100;
 const somaDias = (ymd: string, d: number) => new Date(Date.parse(ymd + "T12:00:00Z") + d * 86400_000).toISOString().slice(0, 10);
 const dias = (a: string, b: string) => Math.abs(Date.parse(a + "T12:00:00Z") - Date.parse(b + "T12:00:00Z")) / 86400_000;
 const diaBr = (iso: string) => new Date(Date.parse(iso) - 3 * 3600_000).toISOString().slice(0, 10);
-const norm = (s: string) => (s ?? "").normalize("NFD").replace(/[̀-ͯ]/g, "").toUpperCase().replace(/[^A-Z ]/g, " ");
+const norm = (s: string) => (s ?? "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toUpperCase().replace(/[^A-Z ]/g, " ");
 const PART = new Set(["DA", "DE", "DO", "DAS", "DOS", "E", "LTDA", "ME", "EIRELI", "SA"]);
 const tokens = (s: string) => new Set(norm(s).split(/\s+/).filter((t) => t.length >= 3 && !PART.has(t)));
 const comum = (a: string, b: string) => { const ta = tokens(a); let k = 0; for (const t of tokens(b)) if (ta.has(t)) k++; return k; };
@@ -45,7 +45,11 @@ Deno.serve(async (req) => {
     if (membro !== true) return json({ erro: "sem acesso" }, 403);
   }
   const corpo = req.method === "POST" ? await req.json().catch(() => ({})) : {};
-  try { return json(await sincronizar(sb, corpo.desde ?? null, !!corpo.simular)); }
+  // 29/12 (Everton): reconhece os Pix do Agente Pro JUNTO com a leitura do extrato (antes só quando alguém abria a venda).
+  // Roda ANTES da conciliação: o Pix reconhecido liga o extrato à venda (regra 3a). Falhar aqui não impede a leitura.
+  let pix: unknown = null;
+  if (!corpo.simular) { try { const r = await casar(sb); pix = { verificados: r.verificados, reconhecidos: r.recebidos.length, conferir: r.conferir }; } catch (e) { pix = { erro: e instanceof Error ? e.message : String(e) }; } }
+  try { return json({ ...(await sincronizar(sb, corpo.desde ?? null, !!corpo.simular)), pix }); }
   catch (e) { return json({ erro: e instanceof Error ? e.message : String(e) }, 502); }
 });
 
