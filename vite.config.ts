@@ -10,7 +10,7 @@ import { pathToFileURL } from "url";
 // Na Vercel, os arquivos em /api/*.js viram funções serverless. Em desenvolvimento
 // o Vite não executa isso, então /api/chatapp-send daria 404. Este plugin importa
 // o handler correspondente e o executa como middleware, com um shim de req/res no
-// estilo Vercel (req.body já parseado, res.status().json()).
+// estilo Vercel (req.query e req.body já parseados, res.status().json()).
 // -----------------------------------------------------------------------------
 function devApiBridge(): Plugin {
   return {
@@ -23,6 +23,13 @@ function devApiBridge(): Plugin {
         const route = req.url.split("?")[0].replace(/^\/api\//, "").replace(/\/+$/, "");
         const file = path.resolve(__dirname, "api", `${route}.js`);
         if (!fs.existsSync(file)) return next();
+
+        // Query string. A Vercel entrega isso pronto em req.query; sem esta linha
+        // todo handler que lê req.query.acao recebe undefined e responde
+        // "Ação desconhecida" só no local.
+        (req as any).query = Object.fromEntries(
+          new URL(req.url, "http://localhost").searchParams,
+        );
 
         // Lê o corpo (JSON).
         const chunks: Buffer[] = [];
