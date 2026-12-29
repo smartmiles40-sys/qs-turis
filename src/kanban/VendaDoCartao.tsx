@@ -20,6 +20,7 @@ import { ROTULO_FORMA } from "@/venda/vendaFinal";
 import { linksDoRef, textoVencimento, type LinkQs } from "@/venda/GerarLinkVenda";
 import { pixDoRef, type PixQs } from "@/venda/GerarPixVenda";
 import { codigoDaVenda } from "@/venda/codigoVenda";
+import { comprovantesDosRefs, urlComprovante, type ComprovanteVenda } from "@/venda/GerarComprovanteVenda";
 
 const brl = (v: number | null | undefined) => (Number(v) || 0).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
 const dia = (d: string | null | undefined) => (d ? d.slice(0, 10).split("-").reverse().join("/") : "—");
@@ -40,6 +41,7 @@ export default function VendaDoCartao({ contatoBitrixId, valor }: { contatoBitri
   const [pags, setPags] = useState<Pagamento[]>([]);
   const [links, setLinks] = useState<LinkQs[]>([]);
   const [pix, setPix] = useState<PixQs[]>([]);
+  const [comps, setComps] = useState<ComprovanteVenda[]>([]);
   const [erro, setErro] = useState<string | null>(null);
 
   useEffect(() => {
@@ -58,7 +60,7 @@ export default function VendaDoCartao({ contatoBitrixId, valor }: { contatoBitri
 
   useEffect(() => {
     let vivo = true;
-    setV(null); setPags([]); setLinks([]); setPix([]);
+    setV(null); setPags([]); setLinks([]); setPix([]); setComps([]);
     if (!escolhida) return;
     void (async () => {
       try {
@@ -68,12 +70,15 @@ export default function VendaDoCartao({ contatoBitrixId, valor }: { contatoBitri
         const { data } = await supabase.from("qs_venda_pagamentos").select("ordem, forma, valor, data, parcelas, obs").eq("venda_id", escolhida).order("ordem");
         if (vivo) setPags((data ?? []) as Pagamento[]);
         // Links/Pix ficam pelo Card do closer, pela venda ou pela ficha do comprador (Lançar venda do Ops/Rel).
-        const refs = [...new Set([escolhida, x?.negocio_id, x?.cliente_id].filter(Boolean) as string[])];
-        const [lk, px] = await Promise.all([
+        // 29/12: + viagem (venda lançada pelo Rel a partir da viagem) e os comprovantes anexados pelo vendedor.
+        const refs = [...new Set([escolhida, x?.negocio_id, x?.cliente_id, x?.viagem_id].filter(Boolean) as string[])];
+        const [lk, px, cp] = await Promise.all([
           Promise.all(refs.map((r) => linksDoRef(r).catch(() => [] as LinkQs[]))),
           Promise.all(refs.map((r) => pixDoRef(r).catch(() => [] as PixQs[]))),
+          comprovantesDosRefs(refs, escolhida).catch(() => [] as ComprovanteVenda[]),
         ]);
         if (!vivo) return;
+        setComps(cp.sort((a, b) => a.ordem - b.ordem));
         setLinks(lk.flat().filter((l, i, a) => a.findIndex((y) => y.id === l.id) === i));
         setPix(px.flat().filter((p, i, a) => a.findIndex((y) => y.id === p.id) === i));
       } catch (e) { if (vivo) setErro((e as Error).message); }
@@ -150,6 +155,18 @@ export default function VendaDoCartao({ contatoBitrixId, valor }: { contatoBitri
                     <span>Pix · {brl(p.valor)} · gerado {dia(p.criado_em)}{p.pagador_nome ? ` · pagou ${p.pagador_nome}` : ""}</span>
                     <span style={{ whiteSpace: "nowrap", fontWeight: 600, color: p.status === "recebido" ? "var(--green, #15803D)" : "var(--ink2)" }}>
                       {p.status === "recebido" ? `recebido ${dia(p.recebido_em)}` : p.status === "pendente" ? "aguardando" : p.status}
+                    </span>
+                  </div>
+                ))}
+
+                <div style={lbl}>Comprovantes anexados</div>
+                {!comps.length && <p style={{ fontSize: 13, color: "var(--ink3)" }}>Nenhum comprovante anexado.</p>}
+                {comps.map((c) => (
+                  <div key={c.id} style={linha}>
+                    <span>Pagamento {c.ordem} · {brl(c.valor)} · anexado {dia(c.criado_em)} · <button type="button" className="rel-link" style={{ background: "none", border: 0, padding: 0, color: "var(--rel, #1eae43)", cursor: "pointer", fontWeight: 600 }}
+                      onClick={() => void urlComprovante(c.arquivo_path).then((u) => { if (u) window.open(u, "_blank", "noreferrer"); })}>Ver comprovante</button></span>
+                    <span style={{ whiteSpace: "nowrap", fontWeight: 600, color: c.status === "conferido" ? "var(--green, #15803D)" : c.status === "recusado" ? "var(--err-ink)" : "var(--ink2)" }}>
+                      {c.status === "conferido" ? `conferido ${dia(c.conferido_em)}` : c.status === "recusado" ? "recusado" : "a conferir"}
                     </span>
                   </div>
                 ))}

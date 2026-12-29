@@ -255,7 +255,7 @@ export default function SubirVenda({ origem, aberto, onFechar, onSalvo, negocio,
   // ficam ligados à ficha dele (o Financeiro acha pela venda/cliente na Conferência de vendas).
   const pixRef = ehCloser ? negocio!.id : vendaIdProp ?? cliente?.id ?? viagemId ?? vendaId ?? pessoa.id ?? null;
   // 16/12: comprovantes de Pix pago direto na chave (anexados nas linhas de Pix), presos a este ref.
-  const comprovantesDaVenda = useComprovantesDoRef(pixRef);
+  const comprovantesDaVenda = useComprovantesDoRef(pixRef, ehCloser ? [] : [vendaIdProp, cliente?.id, viagemId, vendaId, pessoa.id]);
   // 13/12 (Everton: "o mais automático possível"): os Pix que já caíram entram sozinhos nas linhas de
   // pagamento (valor + data + identificação), uma vez ao abrir. Ninguém digita de novo.
   const pixPuxados = useRef<string | null>(null);   // o ref já puxado (se o cliente mudar, puxa o do novo)

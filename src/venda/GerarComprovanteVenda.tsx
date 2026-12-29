@@ -28,14 +28,38 @@ export async function urlComprovante(path: string): Promise<string | null> {
   return data?.signedUrl ?? null;
 }
 
-/** Comprovantes de um Card/venda; recarrega sob demanda (não há status externo pra pollar). */
-export function useComprovantesDoRef(ref: string | null) {
+/**
+ * 29/12 (Mariane/Milena: "depois que lança não aparece o anexo"): o comprovante fica preso ao ref de
+ * quando foi anexado (ficha, viagem ou Card) e a venda reaberta procura pelo id da venda. Aqui busca em
+ * TODOS os refs da venda (+ venda_id) e junta, sem repetir.
+ */
+export async function comprovantesDosRefs(refs: (string | null | undefined)[], vendaId?: string | null): Promise<ComprovanteVenda[]> {
+  const unicos = [...new Set(refs.filter(Boolean) as string[])];
+  const partes = await Promise.all([
+    ...unicos.map(async (r) => {
+      const { data } = await supabase.rpc("venda_comprovantes_do_ref", { p_ref: r });
+      return Array.isArray(data) ? (data as ComprovanteVenda[]) : [];
+    }),
+    vendaId
+      ? Promise.resolve(supabase.from("qs_venda_comprovantes").select("*").eq("venda_id", vendaId))
+        .then(({ data }) => (data ?? []) as ComprovanteVenda[]).catch(() => [] as ComprovanteVenda[])
+      : Promise.resolve([] as ComprovanteVenda[]),
+  ]);
+  const juntos = new Map<string, ComprovanteVenda>();
+  for (const c of partes.flat()) juntos.set(c.id, c);
+  return [...juntos.values()].sort((a, b) => b.criado_em.localeCompare(a.criado_em));
+}
+
+/** Comprovantes de um Card/venda; recarrega sob demanda (não há status externo pra pollar).
+ *  `outros`: os demais refs da mesma venda (ficha, viagem, venda), pra achar o que foi anexado antes de lançar. */
+export function useComprovantesDoRef(ref: string | null, outros: (string | null | undefined)[] = []) {
   const [lista, setLista] = useState<ComprovanteVenda[]>([]);
+  const chave = [ref, ...outros].filter(Boolean).join("|");
   const recarregar = useCallback(async () => {
-    if (!ref) { setLista([]); return; }
-    const { data } = await supabase.rpc("venda_comprovantes_do_ref", { p_ref: ref });
-    if (Array.isArray(data)) setLista(data as ComprovanteVenda[]);
-  }, [ref]);
+    const refs = chave ? chave.split("|") : [];
+    if (!refs.length) { setLista([]); return; }
+    setLista(await comprovantesDosRefs(refs));
+  }, [chave]);
   useEffect(() => { setLista([]); void recarregar(); }, [recarregar]);
   // Conferido conta como pago (igual Pix/links). A_conferir e recusado não somam.
   const pago = Math.round(lista.filter((c) => c.status === "conferido").reduce((s, c) => s + Number(c.valor), 0) * 100) / 100;
