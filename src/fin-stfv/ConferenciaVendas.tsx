@@ -31,13 +31,13 @@ import { margemTxt } from "@/venda/CustoDoItem";
 
 interface VendaQs {
   id: string; origem: string; estado: string; valor_total: number | null; criado_em: string;
-  reservada_em: string | null; consolidada_em: string | null; negocio_id: string | null; cliente_id: string | null;
+  reservada_em: string | null; consolidada_em: string | null; negocio_id: string | null; cliente_id: string | null; viagem_id: string | null;
 }
 interface LinhaPg { venda_id: string; ordem: number; forma: string; valor: number; data: string | null; parcelas: number | null; obs: string | null }
 interface LinkFin { id: string; gateway: string; valor: number; parcelas: number | null; url: string | null; status: string; pago_em: string | null; pago_valor: number | null; qs_ref: string | null; criado_em: string; cliente_cpf: string | null; vencimento: string | null; pagador_tipo?: string | null; cliente_nome?: string | null }
 interface PixFin { id: string; valor: number; status: string; recebido_em: string | null; copia_e_cola: string; qs_ref: string | null; criado_em: string }
 /** 18/12: comprovante de Pix pago direto na chave, anexado pelo vendedor no Subir venda (QS, 0524). */
-interface CompQs { id: string; qs_ref: string; ordem: number; valor: number; status: "a_conferir" | "conferido" | "recusado"; arquivo_path: string; criado_em: string; recusa_motivo: string | null }
+interface CompQs { id: string; qs_ref: string; venda_id: string | null; ordem: number; valor: number; status: "a_conferir" | "conferido" | "recusado"; arquivo_path: string; criado_em: string; recusa_motivo: string | null }
 interface Conf { venda_id: string; status: "conferido" | "divergencia"; motivo: string | null; por_email: string | null; em: string }
 
 interface Linha {
@@ -77,14 +77,15 @@ async function emLotes<T>(ids: string[], ler: (lote: string[]) => PromiseLike<{ 
 
 async function carregarTudo(desde: string): Promise<Linha[]> {
   const { data: vs, error } = await supabase.from("qs_vendas")
-    .select("id,origem,estado,valor_total,criado_em,reservada_em,consolidada_em,negocio_id,cliente_id")
+    .select("id,origem,estado,valor_total,criado_em,reservada_em,consolidada_em,negocio_id,cliente_id,viagem_id")
     .in("estado", ESTADOS).gte("criado_em", `${desde}T00:00:00-03:00`).order("criado_em", { ascending: false }).limit(500);
   if (error) throw new Error(error.message);
   const vendas = (vs ?? []) as VendaQs[];
   if (!vendas.length) return [];
   const ids = vendas.map((v) => v.id);
   const clientes = [...new Set(vendas.map((v) => v.cliente_id).filter(Boolean) as string[])];
-  const refs = [...new Set([...ids, ...clientes, ...vendas.map((v) => v.negocio_id).filter(Boolean) as string[]])];
+  // 29/12: + viagem (venda lançada pelo Rel a partir da viagem): o Pix/link/comprovante pode estar preso a ela.
+  const refs = [...new Set([...ids, ...clientes, ...vendas.flatMap((v) => [v.negocio_id, v.viagem_id]).filter(Boolean) as string[]])];
 
   const negocios = vendas.map((v) => v.negocio_id).filter(Boolean) as string[];
   const [pgs, cls, links, pix, confs, poss, comps, pessoas, contratos, tits] = await Promise.all([
@@ -94,7 +95,11 @@ async function carregarTudo(desde: string): Promise<Linha[]> {
     emLotes<PixFin>(refs, (l) => fin.rpc("stfv_conferencia_pix", { p_refs: l })),
     emLotes<Conf>(ids, (l) => fin.from("stfv_conferencia_vendas").select("venda_id,status,motivo,por_email,em").in("venda_id", l)),
     emLotes<{ venda_id: string; coluna_id: string }>(ids, (l) => fin.from("stfv_conferencia_posicao").select("venda_id,coluna_id").in("venda_id", l)).catch(() => []),
-    emLotes<CompQs>(refs, (l) => supabase.from("qs_venda_comprovantes").select("id,qs_ref,ordem,valor,status,arquivo_path,criado_em,recusa_motivo").in("qs_ref", l)).catch(() => [] as CompQs[]),
+    // 29/12: comprovante pelo ref de quando foi anexado OU pela venda já ligada.
+    Promise.all([
+      emLotes<CompQs>(refs, (l) => supabase.from("qs_venda_comprovantes").select("id,qs_ref,venda_id,ordem,valor,status,arquivo_path,criado_em,recusa_motivo").in("qs_ref", l)),
+      emLotes<CompQs>(ids, (l) => supabase.from("qs_venda_comprovantes").select("id,qs_ref,venda_id,ordem,valor,status,arquivo_path,criado_em,recusa_motivo").in("venda_id", l)),
+    ]).then(([a, b]) => [...new Map([...a, ...b].map((c) => [c.id, c])).values()]).catch(() => [] as CompQs[]),
     emLotes<PessoaVenda>(ids, (l) => supabase.from("qs_venda_pessoas").select("id,venda_id,cliente_id,comprador,removida_em").in("venda_id", l)).catch(() => null),
     Promise.all([
       emLotes<ContratoQs>(ids, (l) => supabase.from("qs_contratos").select("venda_id,negocio_id,venda_pessoa_id,status,criado_em").in("venda_id", l)),
@@ -113,11 +118,11 @@ async function carregarTudo(desde: string): Promise<Linha[]> {
   const nome = new Map(cls.map((c) => [c.id, c.nome]));
   const conf = new Map(confs.map((c) => [c.venda_id, c]));
   return vendas.map((v) => {
-    const minhas = new Set([v.id, v.negocio_id, v.cliente_id].filter(Boolean) as string[]);
+    const minhas = new Set([v.id, v.negocio_id, v.cliente_id, v.viagem_id].filter(Boolean) as string[]);
     const lk = links.filter((x) => x.qs_ref && minhas.has(x.qs_ref)).map((x) => ({ ...x, valor: Number(x.valor), pago_valor: x.pago_valor != null ? Number(x.pago_valor) : null }));
     const px = pix.filter((x) => x.qs_ref && minhas.has(x.qs_ref)).map((x) => ({ ...x, valor: Number(x.valor) }));
     const ln = pgs.filter((p) => p.venda_id === v.id).map((p) => ({ ...p, valor: Number(p.valor) || 0 })).sort((a, b) => a.ordem - b.ordem);
-    const cp = comps.filter((x) => minhas.has(x.qs_ref)).map((x) => ({ ...x, valor: Number(x.valor) })).sort((a, b) => a.ordem - b.ordem);
+    const cp = comps.filter((x) => minhas.has(x.qs_ref) || x.venda_id === v.id).map((x) => ({ ...x, valor: Number(x.valor) })).sort((a, b) => a.ordem - b.ordem);
     const compAConferir = r2(cp.filter((x) => x.status === "a_conferir").reduce((s, x) => s + x.valor, 0));
     // 24/12: link recorrente ainda aberto já soma o que foi pago (pago_valor acumula mês a mês).
     const recebido = r2(lk.reduce((s, x) => s + (x.status === "pago" ? (x.pago_valor ?? x.valor) : x.status === "aberto" ? Math.max(0, x.pago_valor ?? 0) : 0), 0)
