@@ -1,7 +1,7 @@
 // src/gestao/mapaVivoDados.ts — leituras do Mapa vivo (./mapaVivoRegras). Cada leitura falha sozinha:
 // o que não carregar aparece como "—" e o resto do painel segue.
 import { supabase } from "@/lib/supabase";
-import { canalDoLead, type IdFonte, type Leituras, type LeadOrigem, type Batida } from "./mapaVivoRegras";
+import { canalDoLead, type IdFonte, type Leituras, type LeadOrigem, type Batida, type IntegracaoLida } from "./mapaVivoRegras";
 
 export interface Jornada {
   leads: number | null; canalTop: string | null;
@@ -45,7 +45,7 @@ export async function carregarMapa(): Promise<DadosMapa> {
   const hoje = hojeIso();
 
   const [settings, leads, msgsHora, entradasHora, ig, zap, entradaUlt, ...n] = await Promise.all([
-    supabase.from("qs_settings").select("key,value,updated_at").or("key.like.robo_batida:*,key.like.rotina_pulso:*,key.eq.wa_meta_pulso").then((r) => r, () => null),
+    supabase.from("qs_settings").select("key,value,updated_at").or("key.like.robo_batida:*,key.like.rotina_pulso:*,key.eq.wa_meta_pulso,key.eq.integracoes_saude").then((r) => r, () => null),
     supabase.from("qs_leads").select("segment,utm_source,utm_medium,indicado_por_lead_id").gte("created_at", new Date(Date.now() - 86_400_000).toISOString()).limit(5000).then((r) => r, () => null),
     supabase.from("qs_wa_messages").select("created_at").gte("created_at", hora).limit(5000).then((r) => r, () => null),
     supabase.from("qs_lead_entradas").select("chegou_em").gte("chegou_em", hora).limit(2000).then((r) => r, () => null),
@@ -70,9 +70,15 @@ export async function carregarMapa(): Promise<DadosMapa> {
   const batidas: Record<string, Batida> = {};
   const pulsos: Record<string, Batida> = {};
   let wa: string | null = null;
+  let integracoes: Record<string, IntegracaoLida> = {};
+  let integracoesEm: string | null = null;
   for (const row of (settings && !settings.error ? settings.data ?? [] : []) as { key: string; value: Record<string, string | null> | null; updated_at: string | null }[]) {
     const v = row.value ?? {};
-    if (row.key === "wa_meta_pulso") wa = v.ultimo_valido_em ?? v.ultimo_em ?? null;
+    if (row.key === "integracoes_saude") {
+      const val = row.value as unknown as { em?: string; itens?: Record<string, IntegracaoLida> } | null;
+      integracoes = val?.itens ?? {};
+      integracoesEm = val?.em ?? row.updated_at;
+    } else if (row.key === "wa_meta_pulso") wa = v.ultimo_valido_em ?? v.ultimo_em ?? null;
     else if (row.key.startsWith("robo_batida:")) batidas[row.key.slice(12)] = { em: v.em ?? row.updated_at, status: v.status };
     else if (row.key.startsWith("rotina_pulso:")) pulsos[row.key.slice(13)] = { em: v.em ?? row.updated_at, status: v.status, motivo: v.motivo };
   }
@@ -102,7 +108,7 @@ export async function carregarMapa(): Promise<DadosMapa> {
   const acoesHora = partes.every((p) => p == null) ? null : partes.reduce<number>((s, p) => s + (p ?? 0), 0);
 
   return {
-    leituras: { batidas, pulsos, eventos: { wa, ig, zapsign: zap, entrada: entradaUlt } },
+    leituras: { batidas, pulsos, eventos: { wa, ig, zapsign: zap, entrada: entradaUlt }, integracoes, integracoesEm },
     fontes, porMinuto, acoesHora,
     jornada: {
       leads: entradasDia ?? (leads && !leads.error ? lista.length : null), canalTop,

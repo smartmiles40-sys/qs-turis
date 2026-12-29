@@ -8,7 +8,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import "./mapaVivo.css";
 import {
-  GRUPOS, LIGACOES, ROBOS, SAIDAS, haQuanto, situacao,
+  GRUPOS, LIGACOES, ROBOS, SAIDAS, haQuanto, situacao, integracoesFora,
   type Estado, type IdDestino, type IdFonte, type IdGrupo, type Situacao,
 } from "./mapaVivoRegras";
 import { carregarMapa, type DadosMapa } from "./mapaVivoDados";
@@ -66,6 +66,7 @@ export default function MapaVivo() {
   // A linha só apaga quando o grupo inteiro está parado (sem batida ainda = vivo: o sistema está rodando).
   const grupoVivo = useCallback((g: IdGrupo) => !ROBOS.filter((r) => r.grupo === g && r.sinal.tipo === "batida").every((r) => sits.get(r.id)?.estado === "parado") || !ROBOS.some((r) => r.grupo === g && r.sinal.tipo === "batida"), [sits]);
   const j = dados?.jornada;
+  const fora = dados ? integracoesFora(dados.leituras) : [];
 
   return (
     <div className="mv">
@@ -85,6 +86,19 @@ export default function MapaVivo() {
           </div>
         </div>
         {erro && <p className="mv-nota" role="alert">Não carregou: {erro}</p>}
+        {fora.length > 0 && (
+          <div className="mv-alarme" role="alert">
+            <b>{fora.length === 1 ? "Integração parada" : `${fora.length} integrações paradas`}: pode custar venda</b>
+            {fora.map((x) => (
+              <div key={x.id} className="mv-alarme-i">
+                <span className="n">{x.nome}</span>
+                <span>{x.impacto}</span>
+                <span className="q">{x.desde ? `fora ${haQuanto(x.desde, agora)}` : "fora"}{x.erro ? ` · ${x.erro}` : ""}</span>
+              </div>
+            ))}
+            <small>O time de gestão e o Financeiro já foram avisados no sino. Some daqui sozinho quando voltar.</small>
+          </div>
+        )}
 
         <Batimento porMinuto={dados?.porMinuto} lidoEm={dados?.lidoEm} agora={agora} />
 
