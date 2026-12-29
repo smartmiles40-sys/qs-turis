@@ -20,7 +20,9 @@ const HORA = 60 * MIN;
 export type Sinal =
   | { tipo: "batida"; id: string; cadaMs: number; toleranciaMs?: number; pulso?: string }
   | { tipo: "evento"; id: IdEvento; janelaMs: number }
-  | { tipo: "fora"; onde: string };
+  | { tipo: "fora"; onde: string }
+  // 29/12: integração externa (Conta Simples, Asaas, Mercado Pago, Pix, WhatsApp), lida do vigia (api/_integracoesSaude.js).
+  | { tipo: "integracao"; id: string };
 
 export interface Robo { id: string; nome: string; grupo: IdGrupo; o_que: string; frequencia: string; sinal: Sinal }
 
@@ -42,6 +44,7 @@ export const ROBOS: Robo[] = [
   // Entrada de leads
   { id: "entrada-bitrix", nome: "Porteiro do Bitrix", grupo: "entrada", o_que: "Lead novo entra com rodízio de SDR e cadência", frequencia: "ao chegar", sinal: { tipo: "evento", id: "entrada", janelaMs: 6 * HORA } },
   { id: "entrada-wa", nome: "Nasce no WhatsApp", grupo: "entrada", o_que: "Número novo que escreve vira lead com origem", frequencia: "ao chegar", sinal: { tipo: "evento", id: "wa", janelaMs: 30 * MIN } },
+  { id: "wa-meta", nome: "Conexão com o WhatsApp", grupo: "entrada", o_que: "A Meta entrega as mensagens de lead e cliente", frequencia: "vigia a cada 5 min", sinal: { tipo: "integracao", id: "whatsapp" } },
   { id: "entrada-ig", nome: "DMs do Instagram", grupo: "entrada", o_que: "DM e comentário caem na caixa e viram contato", frequencia: "ao chegar", sinal: { tipo: "evento", id: "ig", janelaMs: 24 * HORA } },
   { id: "lead-instagram", nome: "Instagram do lead", grupo: "entrada", o_que: "Busca o @ do Instagram de cada lead", frequencia: "a cada 10 min", sinal: b("lead-instagram", 10 * MIN) },
   { id: "leads-sem-card", nome: "Card que faltou", grupo: "entrada", o_que: "Lead que ficou sem card no Bitrix ganha o card", frequencia: "a cada 10 min", sinal: b("leads-sem-card", 10 * MIN) },
@@ -66,8 +69,11 @@ export const ROBOS: Robo[] = [
   { id: "pix-agendado", nome: "Pix no vencimento", grupo: "fin", o_que: "Gera o Pix no dia e manda no WhatsApp", frequencia: "a cada 10 min", sinal: b("pix-agendado", 10 * MIN, { pulso: "pix-agendado" }) },
   { id: "fin-comissoes", nome: "Comissões", grupo: "fin", o_que: "Vendas e reuniões viram comissão", frequencia: "a cada 30 min", sinal: b("fin-comissoes", 30 * MIN, { pulso: "fin-comissoes" }) },
   { id: "venda-receber", nome: "Venda → Contas a receber", grupo: "fin", o_que: "Venda lançada vira título no Financeiro", frequencia: "ao lançar", sinal: { tipo: "fora", onde: "no Financeiro" } },
-  { id: "conciliacao", nome: "Conciliação bancária", grupo: "fin", o_que: "Extrato concilia Pix e dá baixa sozinho", frequencia: "a cada 15 min", sinal: { tipo: "fora", onde: "no Financeiro" } },
-  { id: "mp-link", nome: "Leitor Mercado Pago", grupo: "fin", o_que: "Link pago marca o Card e lança o pagamento", frequencia: "ao abrir o Card", sinal: { tipo: "fora", onde: "sob demanda" } },
+  { id: "conciliacao", nome: "Conta Simples", grupo: "fin", o_que: "Extrato entra e o Pix pago é reconhecido sozinho", frequencia: "vigia a cada 5 min", sinal: { tipo: "integracao", id: "contasimples" } },
+  { id: "pix-gerador", nome: "Gerador de Pix", grupo: "fin", o_que: "O time gera o Pix da venda pelo Agente Pro", frequencia: "vigia a cada 5 min", sinal: { tipo: "integracao", id: "pix" } },
+  { id: "asaas", nome: "Asaas", grupo: "fin", o_que: "Link e boleto pagos dão baixa no Contas a receber", frequencia: "vigia a cada 5 min", sinal: { tipo: "integracao", id: "asaas" } },
+  { id: "mp-link", nome: "Mercado Pago", grupo: "fin", o_que: "Link pago marca o Card e lança o pagamento", frequencia: "vigia a cada 5 min", sinal: { tipo: "integracao", id: "mercadopago" } },
+  { id: "fin-servidor", nome: "Servidor do Financeiro", grupo: "fin", o_que: "Pix, links e Contas a receber respondem ao Agente Pro", frequencia: "vigia a cada 5 min", sinal: { tipo: "integracao", id: "financeiro" } },
   // Operacional
   { id: "exp-portal-sync", nome: "Portal do Viajante", grupo: "ops", o_que: "Expedição e passageiros no Portal", frequencia: "a cada 2 min", sinal: b("exp-portal-sync", 2 * MIN) },
   { id: "exp-espelho", nome: "Espelho das expedições", grupo: "ops", o_que: "Traz o sistema antigo de expedições", frequencia: "a cada 5 min", sinal: b("exp-espelho", 5 * MIN) },
@@ -100,10 +106,31 @@ export const ROBOS: Robo[] = [
 // ── Status ───────────────────────────────────────────────────────────────────
 export type Estado = "ok" | "atencao" | "parado" | "aguardando" | "quieto" | "fora";
 export interface Batida { em: string | null; status?: string | null; motivo?: string | null }
+/** Uma integração como o vigia gravou (qs_settings 'integracoes_saude'). Só ok/falhou + horários, nada de dado. */
+export interface IntegracaoLida {
+  ok: boolean | null; erro?: string | null; desde?: string | null; falhas?: number;
+  ultimo_ok?: string | null; visto_em?: string | null; nome?: string; impacto?: string;
+}
 export interface Leituras {
   batidas: Record<string, Batida>;
   pulsos: Record<string, Batida>;
   eventos: Partial<Record<IdEvento, string | null>>;
+  integracoes?: Record<string, IntegracaoLida>;
+  /** Quando o vigia rodou pela última vez. */
+  integracoesEm?: string | null;
+}
+
+/** O vigia roda a cada 5 min; sem rodar há mais de 20 min, ninguém está olhando as integrações. */
+export const VIGIA_ATRASADO_MS = 20 * MIN;
+/** 2 falhas seguidas (~10 min) = parada (mesma regra do aviso no sino). */
+export const FALHAS_PARADA = 2;
+
+export interface IntegracaoFora { id: string; nome: string; impacto: string; desde: string | null; erro: string | null }
+/** As integrações paradas agora (para a faixa vermelha do topo). */
+export function integracoesFora(l: Leituras): IntegracaoFora[] {
+  return Object.entries(l.integracoes ?? {})
+    .filter(([, x]) => x && x.ok === false && (x.falhas ?? 0) >= FALHAS_PARADA)
+    .map(([id, x]) => ({ id, nome: x.nome ?? id, impacto: x.impacto ?? "", desde: x.desde ?? null, erro: x.erro ?? null }));
 }
 export interface Situacao { estado: Estado; rotulo: string; ultima: string | null }
 
@@ -114,6 +141,18 @@ export const ROTULO_ESTADO: Record<Estado, string> = {
 export function situacao(r: Robo, l: Leituras, agora: number): Situacao {
   const s = r.sinal;
   if (s.tipo === "fora") return { estado: "fora", rotulo: s.onde, ultima: null };
+  if (s.tipo === "integracao") {
+    const x = l.integracoes?.[s.id];
+    const tv = l.integracoesEm ? Date.parse(l.integracoesEm) : NaN;
+    if (!x) return { estado: "aguardando", rotulo: ROTULO_ESTADO.aguardando, ultima: null };
+    if (x.ok === false) {
+      const parada = (x.falhas ?? 0) >= FALHAS_PARADA;
+      return { estado: parada ? "parado" : "atencao", rotulo: parada ? "Falhou" : "Falhou 1 vez", ultima: x.ultimo_ok ?? null };
+    }
+    if (!Number.isFinite(tv) || agora - tv > VIGIA_ATRASADO_MS) return { estado: "atencao", rotulo: "Vigia sem rodar", ultima: x.visto_em ?? null };
+    if (x.ok === true) return { estado: "ok", rotulo: ROTULO_ESTADO.ok, ultima: x.visto_em ?? null };
+    return { estado: "quieto", rotulo: "Sem leitura agora", ultima: x.ultimo_ok ?? null };
+  }
   if (s.tipo === "evento") {
     const em = l.eventos[s.id] ?? null;
     const t = em ? Date.parse(em) : NaN;

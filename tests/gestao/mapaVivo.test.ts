@@ -46,3 +46,16 @@ test("canal do lead", () => {
 test("ids de robô únicos", () => {
   assert.equal(new Set(ROBOS.map((r) => r.id)).size, ROBOS.length);
 });
+
+test("integração: ok = funcionando; 2 falhas = parado (e entra na faixa vermelha); vigia atrasado = atenção", async () => {
+  const { integracoesFora } = await import("../../src/gestao/mapaVivoRegras");
+  const r = robo("conciliacao");
+  const em = iso(2 * MIN);
+  assert.equal(situacao(r, { ...vazio, integracoes: { contasimples: { ok: true, visto_em: em } }, integracoesEm: em }, agora).estado, "ok");
+  const caiu = { ...vazio, integracoes: { contasimples: { ok: false, falhas: 2, nome: "Conta Simples", impacto: "x", desde: iso(60 * MIN) } }, integracoesEm: em };
+  assert.equal(situacao(r, caiu, agora).estado, "parado");
+  assert.deepEqual(integracoesFora(caiu).map((x) => x.id), ["contasimples"]);
+  assert.equal(situacao(r, { ...vazio, integracoes: { contasimples: { ok: false, falhas: 1 } }, integracoesEm: em }, agora).estado, "atencao");
+  assert.equal(situacao(r, { ...vazio, integracoes: { contasimples: { ok: true } }, integracoesEm: iso(30 * MIN) }, agora).estado, "atencao");
+  assert.equal(situacao(r, vazio, agora).estado, "aguardando");
+});

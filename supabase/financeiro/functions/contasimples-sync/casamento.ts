@@ -5,8 +5,8 @@
 //   3) continua empatado -> "conferir" (alguém escolhe com um clique)
 // Se um dia o txid vier no extrato, casa por ele ("identificacao").
 // deno-lint-ignore-file no-explicit-any
-const limpa = (s: string | undefined) => (s ?? "").replace(/[\s​ "']/g, "");
-const norm = (s: string) => s.normalize("NFD").replace(/[̀-ͯ]/g, "").toUpperCase().replace(/[^A-Z ]/g, " ");
+const limpa = (s: string | undefined) => (s ?? "").replace(/[\s\u200B "']/g, "");
+const norm = (s: string) => s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toUpperCase().replace(/[^A-Z ]/g, " ");
 const PARTICULAS = new Set(["DA", "DE", "DO", "DAS", "DOS", "E", "LTDA", "ME", "EIRELI"]);
 const tokens = (s: string) => new Set(norm(s).split(/\s+/).filter((t) => t.length >= 3 && !PARTICULAS.has(t)));
 function parecido(pagador: string | null, nomes: string[]): number {
@@ -53,11 +53,14 @@ export async function extratoContaSimples(desde: Date): Promise<Record<string, u
 
 /** Roda o casamento com o cliente `sb` (membro ou service role). Devolve o resumo. */
 export async function casar(sb: any): Promise<{ verificados: number; recebidos: unknown[]; conferir: number }> {
-  await sb.from("stfv_pix_cobrancas").update({ status: "expirado" }).eq("status", "pendente").lt("criado_em", new Date(Date.now() - JANELA).toISOString());
+  // 29/12: NÃO expira antes de ler o extrato. Com a Conta Simples fora do ar (23–29/12, chave recusada), o Pix
+  // pago virava "expirado" sem nunca ter sido conferido e não era mais reconhecido. Agora só expira depois da leitura.
+  const limite = new Date(Date.now() - JANELA).toISOString();
   const { data: abertos, error } = await sb.from("stfv_pix_cobrancas").select("*").in("status", ["pendente", "conferir"]).order("criado_em");
   if (error) throw new Error(error.message);
   await sb.from("stfv_config").update({ valor: new Date().toISOString(), atualizado_em: new Date().toISOString() }).eq("chave", "pix_ultima_verificacao");
   if (!abertos?.length) return { verificados: 0, recebidos: [], conferir: 0 };
+  // (a leitura do extrato abaixo lança erro se a Conta Simples estiver fora: aí nada expira)
   const { data: jaUsadas } = await sb.from("stfv_pix_cobrancas").select("transacao_banco_id").eq("status", "recebido").gte("recebido_em", new Date(Date.now() - 7 * 86400_000).toISOString());
   const usados = new Set((jaUsadas ?? []).map((x: any) => String(x.transacao_banco_id)));
   const desde = new Date(Math.min(...abertos.map((p: any) => new Date(p.criado_em).getTime())) - 86400_000);
@@ -101,12 +104,14 @@ export async function casar(sb: any): Promise<{ verificados: number; recebidos: 
     if (p.status === "conferir") { conferir++; await sb.from("stfv_pix_cobrancas").update({ status: "conferir", candidato: p.candidato }).eq("id", p.id); }
     else if (p.status === "pendente") await sb.from("stfv_pix_cobrancas").update({ status: "pendente", candidato: null }).eq("id", p.id).eq("status", "conferir");
   }
+  // Extrato lido com sucesso: agora sim, o que passou de 48 h sem pagamento expira.
+  await sb.from("stfv_pix_cobrancas").update({ status: "expirado" }).eq("status", "pendente").lt("criado_em", limite);
   return { verificados: abertos.length, recebidos, conferir };
 }
 
 // Pix "copia e cola" (BR Code do Banco Central)
 const campo = (id: string, v: string) => `${id}${String(v.length).padStart(2, "0")}${v}`;
-const semAcento = (s: string) => s.normalize("NFD").replace(/[̀-ͯ]/g, "");
+const semAcento = (s: string) => s.normalize("NFD").replace(/[\u0300-\u036f]/g, "");
 function crc16(s: string): string {
   let crc = 0xffff;
   for (let i = 0; i < s.length; i++) { crc ^= s.charCodeAt(i) << 8; for (let b = 0; b < 8; b++) crc = crc & 0x8000 ? ((crc << 1) ^ 0x1021) & 0xffff : (crc << 1) & 0xffff; }

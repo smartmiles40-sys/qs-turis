@@ -9,6 +9,7 @@
 //      SDR às 9h. Tudo idempotente: a chave do aviso impede repetir.
 //   1b. qs_avisos_vagas() → expedição acima do limite de vagas (0490), pro Ops.
 //   1c. vigiarSaude()     → saúde dos números na Meta (0519, a cada ~20 min).
+//   1d. vigiarIntegracoes() → integração parada vira vermelho no Mapa vivo + sino (29/12).
 //   2. qs_avisos_limpar() → apaga avisos lidos há mais de 30 dias.
 //
 // Os avisos "de ação" (pedido novo, passou pra você, concluída, comentário…)
@@ -19,6 +20,7 @@ import { rest, segredoConfere } from './_supabaseAdmin.js';
 import { comSentry } from './_sentry.js';
 import { vigiarSaude } from './_metaSaude.js';
 import { comPulso } from './_rotinaPulso.js';
+import { vigiarIntegracoes } from './_integracoesSaude.js';
 
 async function handler(req, res) {
   res.setHeader('Cache-Control', 'no-store');
@@ -52,6 +54,12 @@ async function handler(req, res) {
     saida.metaSaude = await vigiarSaude();
   } catch (e) {
     console.warn('[avisos] saúde da Meta falhou:', String(e?.message || '').slice(0, 200));
+  }
+  // 29/12: integração parada (Conta Simples, Asaas, Mercado Pago, Pix, WhatsApp) → Mapa vivo vermelho + sino.
+  try {
+    saida.integracoes = await vigiarIntegracoes();
+  } catch (e) {
+    console.warn('[avisos] integrações falhou:', String(e?.message || '').slice(0, 200));
   }
   try {
     saida.apagados = await rest('rpc/qs_avisos_limpar', { method: 'POST', body: {} });
