@@ -27,6 +27,7 @@ import MovimentacoesBanco from "./MovimentacoesBanco";
 import ConferenciaVendas, { contarVendasAConferir } from "./ConferenciaVendas";
 import ReceberConsulta from "./ReceberConsulta";
 import ComprasCartaoPage from "./ComprasCartaoPage";
+import PedidosCartaoPage, { contarPedidosCartao } from "./PedidosCartaoPage";
 import FiscalPage from "./FiscalPage";
 import DreModelosPage from "./DreModelosPage";
 import { FluxoCaixaPage, InadimplentesPage } from "./RelatoriosPages";
@@ -66,6 +67,7 @@ const TELAS: Record<string, { titulo: string; sub: string }> = {
   inadimplentes: { titulo: "Inadimplentes", sub: "Contas a receber vencidas e não recebidas, por cliente." },
   solicitacoes: { titulo: "Solicitações de pagamento", sub: "Pedidos do Operacional e dos outros setores: assuma, pague com comprovante ou provisione." },
   conferencia: { titulo: "Conferência de vendas", sub: "Toda venda nova do Comercial, Relacionamento e Operacional: valor, links/Pix e se o dinheiro caiu." },
+  "pedidos-cartao": { titulo: "Pedidos de cartão", sub: "Cartão virtual que as áreas pedem no Card da venda para pagar fornecedor: cole o cartão e libere." },
   cartao: { titulo: "Compras no cartão", sub: "Tudo o que os setores gastaram no cartão da empresa: cartão, centro de custo e venda. Confira ou marque divergência." },
   conciliacao: { titulo: "Conciliação bancária", sub: "Importe o extrato .OFX e concilie com os lançamentos." },
   movimentacoes: { titulo: "Extrato de movimentações", sub: "Por banco, dia a dia: o que está lançado no sistema × o que mexeu no extrato. Concilie, edite ou exclua pela linha." },
@@ -125,11 +127,13 @@ export default function FinStfvApp() {
   // 15/12: bolinha com o que está pendente pro Financeiro (pedidos de pagamento novos/em andamento).
   const [pendPag, setPendPag] = useState(0);
   const [pendConf, setPendConf] = useState(0);
+  const [pendCartao, setPendCartao] = useState(0);
   useEffect(() => {
     if (!sessao || membro !== true) return;
     let vivo = true;
     const contar = () => {
       if (!soReceber) contarPagamentosPendentes().then((n) => { if (vivo) setPendPag(n); }).catch(() => undefined);
+      if (!soReceber) contarPedidosCartao().then((n) => { if (vivo) setPendCartao(n); }).catch(() => undefined);
       contarVendasAConferir().then((n) => { if (vivo) setPendConf(n); }).catch(() => undefined);
     };
     void contar(); const t = setInterval(contar, 60_000);
@@ -163,7 +167,7 @@ export default function FinStfvApp() {
     // Kanban dos negócios (vendas de cada área): o mesmo quadro das outras áreas, aberto dentro desta casca.
     { label: "Negócios", items: [{ id: ITEM_KANBAN, label: "Kanban", icon: ICONE_KANBAN }] },
     { label: "Financeiro", items: [item("pagar", "Contas a pagar", Icon.pagamento), item("receber", "Contas a receber", Icon.dinheiro),
-      item("extrato", "Extrato de movimentações", Icon.doc), item("competencia", "Visão de competência", Icon.grafico), item("inadimplentes", "Inadimplentes", Icon.alerta), item("conciliacao", "Conciliação bancária", Icon.check), item("solicitacoes", "Solicitações de pagamento", Icon.pagamento, pendPag), item("conferencia", "Conferência de vendas", Icon.check, pendConf), item("cartao", "Compras no cartão", Icon.carteira)] },
+      item("extrato", "Extrato de movimentações", Icon.doc), item("competencia", "Visão de competência", Icon.grafico), item("inadimplentes", "Inadimplentes", Icon.alerta), item("conciliacao", "Conciliação bancária", Icon.check), item("solicitacoes", "Solicitações de pagamento", Icon.pagamento, pendPag), item("conferencia", "Conferência de vendas", Icon.check, pendConf), item("pedidos-cartao", "Pedidos de cartão", Icon.carteira, pendCartao), item("cartao", "Compras no cartão", Icon.carteira)] },
     { label: "Relatórios", items: [item("relatorios", "Relatórios", Icon.doc), item("fluxo", "Fluxo de caixa", Icon.kpi), item("dre", "DRE Gerencial", Icon.grafico), item("resultado", "DRE: competência e caixa", Icon.grafico)] },
     ...(papel === "dono" ? [{ label: "Fiscal", items: [item("fiscal", "Fiscal (reforma 2027)", Icon.doc)] }] : []),
     { label: "Cadastros", items: [item("contas", "Contas financeiras", Icon.carteira), item("categorias", "Categorias financeiras", Icon.funil),
@@ -230,6 +234,7 @@ export default function FinStfvApp() {
               {tela === "conciliacao" && <ConciliacaoPage />}
               {tela === "movimentacoes" && <MovimentacoesBanco />}
               {tela === "conferencia" && <ConferenciaVendas podeEditarColunas={!soReceber} onMudou={() => contarVendasAConferir().then(setPendConf).catch(() => undefined)} />}
+              {tela === "pedidos-cartao" && <PedidosCartaoPage onMudou={() => contarPedidosCartao().then(setPendCartao).catch(() => undefined)} />}
               {tela === "cartao" && <ComprasCartaoPage />}
               {tela === "solicitacoes" && (
                 <LigacaoCtx.Provider value={ligacaoContasPagar}>

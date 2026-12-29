@@ -29,6 +29,7 @@ import { usePixDoRef } from "./GerarPixVenda";
 import PixNoVencimento from "./PixNoVencimento";
 import GerarLinkVenda, { useLinksDoRef } from "./GerarLinkVenda";
 import ContratoBloco from "@/closer/ContratoBloco";
+import CartaoVirtualVenda from "@/cartao/CartaoVirtualVenda";
 import FichaFechamentoResumo from "@/closer/FichaFechamentoResumo";
 import { cancelarVendaUnico, mensagemCancelamento } from "@/cancelamento/api";
 import SubirVenda, { type SubirVendaProps } from "./SubirVenda";
@@ -225,6 +226,10 @@ export default function PainelDaVenda({ vendaId: vendaInicial, origem, onFechar,
 
             {/* 15/12 (0528): as parcelas em Pix que o QS cobra sozinho no dia do vencimento. */}
             <PixNoVencimento vendaId={v.id} setor={origem} versao={`${v.estado}:${v.consolidada_em ?? ""}`} />
+
+            {/* 29/12: pagar fornecedor com cartão virtual pedido ao Financeiro (pacote/outros; expedição não). */}
+            <CartaoVirtualVenda vendaId={v.id} nomeVenda={`Cód. ${codigoDaVenda(v.id)} · ${v.titular}`} setor={origem}
+              podePedir={!encerrada && (!v.itens.length || v.itens.some((i) => i.tipo !== "expedicao"))} />
 
             {/* ── Passo 2: o mesmo bloco do contrato do cartão ── */}
             {(!encerrada || v.statusContrato) && (
