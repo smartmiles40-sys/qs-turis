@@ -35,7 +35,7 @@ export const COMERCIAL: SetorFluxo = {
         {
           id: "sdr-entrada-agendar", titulo: "Cliente marca pela página", quem: "Cliente", tela: "página /agendar",
           oque: "O cliente escolhe sozinho um horário com o closer ou uma ligação de 5 min com o SDR. O lead nasce sem abrir negócio novo no Bitrix.",
-          regras: ["Closer: 11h–18h, seg–sex, 3h de antecedência, até 14 dias.", "Ligação com SDR: 10h–18h30, de 30 em 30 min, com o SDR dono.", "Quem já tem reunião futura não marca outra."],
+          regras: ["Closer: 11h–18h, seg–sex, 3h de antecedência, até 14 dias.", "Ligação com SDR: 10h–18h30, de 30 em 30 min, com o SDR dono.", "Feriado não aparece para marcar, nem com o closer nem com o SDR (31/12 entrou na lista em 30/12/2026).", "Quem já tem reunião futura não marca outra."],
           proximos: [{ id: "sdr-auto-closer", quando: "com o closer" }, { id: "sdr-ligacao-marcada", quando: "ligação com SDR" }],
           status: "no-ar", arquivos: ["api/agendar.js", "api/_ligacaoSdr.js"],
         },

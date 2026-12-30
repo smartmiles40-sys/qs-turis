@@ -24,7 +24,7 @@
 
 import { rest, insert } from './_supabaseAdmin.js';
 import { ultimoDiaPermitido, depoisDoLimite, RECADO_LIMITE, recadoDoLimite } from './_limiteAgendamento.js';
-import { emSP, instanteEmSP, comoOTimeFala, porExtenso } from './_agenda.js';
+import { emSP, instanteEmSP, comoOTimeFala, porExtenso, ehFeriado } from './_agenda.js';
 import { enviarTemplate } from './_meta.js';
 import { numeroDoEnvio, resolverModeloMeta, registrarSaida } from './_waSaida.js';
 import { pediuParaParar } from './_waOptout.js';
@@ -180,6 +180,11 @@ function horariosDaJanela(cfg, agora, desdeAmanha = false) {
     const ano = base.getUTCFullYear(), mes = base.getUTCMonth() + 1, d = base.getUTCDate();
     const dow = base.getUTCDay();
     if (!cfg.dias.includes(dow)) continue;
+    // Feriado: ninguém atende. Este motor é separado do da reunião e até
+    // 30/12/2026 não olhava a lista de feriados do `_agenda.js` — só pulava
+    // sábado e domingo. Resultado: vendeu duas ligações para 31/12 e deixava
+    // 01/01 (Ano Novo) à venda. A lista é a MESMA do closer, de propósito.
+    if (ehFeriado(instanteEmSP(ano, mes, d, 12, 0))) continue;
     const inicios = [];
     for (let m = cfg.primeiraMin; m <= cfg.ultimaMin; m += cfg.passoMin) {
       const inicio = instanteEmSP(ano, mes, d, Math.floor(m / 60), m % 60);

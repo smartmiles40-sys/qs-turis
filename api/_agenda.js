@@ -186,7 +186,11 @@ export async function closersPorPrioridade() {
 // como estavam (sem `fila`).
 
 // Feriados nacionais (MM-DD fixos + móveis de 2027). Ninguém marca reunião neles.
-const FERIADOS = new Set(['01-01', '04-21', '05-01', '09-07', '10-12', '11-02', '11-15', '11-20', '12-25',
+//
+// 30/12/2026: entrou o 12-31. A casa não trabalha na véspera do Ano Novo, mas
+// ela não estava aqui — e o formulário vendeu duas ligações para 31/12 antes de
+// alguém perceber. É fixo (todo ano), como o 12-25.
+const FERIADOS = new Set(['01-01', '04-21', '05-01', '09-07', '10-12', '11-02', '11-15', '11-20', '12-25', '12-31',
   '2027-02-08', '2027-02-09', '2027-03-26', '2027-05-27']);
 export function ehFeriado(d) {
   const p = emSP(d);
