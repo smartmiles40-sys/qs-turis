@@ -13,7 +13,7 @@ test("1 falha não avisa; 2 seguidas avisam; repete só depois de 2 h; volta avi
   const r2 = avaliar(r1.estado, { contasimples: { ok: false } }, t0 + 5 * MIN);
   assert.equal(r2.avisos.length, 1);
   assert.equal(r2.avisos[0].tipo, "falhou");
-  assert.match(r2.avisos[0].texto, /Pix pago não é reconhecido/);
+  assert.match(r2.avisos[0].texto, /extrato da Conta Simples não entra/);
   assert.equal(r2.estado.itens.contasimples.desde, new Date(t0).toISOString());
   const r3 = avaliar(r2.estado, { contasimples: { ok: false } }, t0 + 10 * MIN);
   assert.equal(r3.avisos.length, 0);
@@ -60,4 +60,15 @@ test("quem recebe: admin + gestão do setor", () => {
     { id: "c", role: "gestor", setores: ["comercial"] }, { id: "d", role: "sdr", coordena: ["financeiro"] },
   ];
   assert.deepEqual(quemRecebe("financeiro", p).map((x) => x.id), ["a", "b", "d"]);
+});
+
+test("Santander (extrato e Pix) entram no quadro; rotina parada vira falha com o motivo", () => {
+  const l = leiturasDoFinanceiro(200, { itens: { santander: { ok: false, erro: "Santander: rotina parada desde 14h12" }, santander_pix: { ok: true } } });
+  assert.equal(l.santander.ok, false);
+  assert.equal(l.santander_pix.ok, true);
+  const r1 = avaliar(null, { santander: l.santander }, t0);
+  const r2 = avaliar(r1.estado, { santander: l.santander }, t0 + 5 * MIN);
+  assert.equal(r2.avisos.length, 1);
+  assert.match(r2.avisos[0].titulo, /Santander/);
+  assert.match(r2.avisos[0].texto, /Santander: rotina parada/);
 });
