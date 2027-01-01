@@ -38,6 +38,7 @@ import { LigacaoCtx } from "@/solicitacoes/ligacaoContasPagar";
 import { ligacaoContasPagar } from "./ligacaoSolicitacao";
 import AtendimentosPage, { FaixaDoAtendimento } from "@/fin/atendimentos/AtendimentosPage";
 import { supabase } from "@/lib/supabase";
+import { bolinhaDaCentral, useContagemSolicitacoes } from "@/solicitacoes/useContagem";
 import { ICONE_KANBAN, ITEM_KANBAN, abrirKanban } from "@/kanban/entrada";
 import { CategoriasPage, CentrosCustoPage, ContasFinanceirasPage, HistoricoPage, PessoasPage } from "./CadastrosPages";
 
@@ -47,7 +48,11 @@ import { CategoriasPage, CentrosCustoPage, ContasFinanceirasPage, HistoricoPage,
 const AtendimentoPage = lazy(() => import("@/rel/atendimento/AtendimentoPage"));
 const AcessosDono = lazy(() => import("@/components/sdr/settings/AcessosDono"));
 const ModelosPage = lazy(() => import("@/fin/modelos/ModelosPage"));
-const TELAS_ATENDIMENTO = ["atendimentos", "conversas", "modelos"];
+// 01/01/2027 (Everton): a Central de Solicitações das outras áreas ficava só no Financeiro antigo (#fin),
+// que o time não abre mais: pedido esquecido. Agora fica aqui também (mesma tela e dados do QS).
+const SolicitacoesPage = lazy(() => import("@/solicitacoes/SolicitacoesPage"));
+// telas na moldura da casca antiga (sem o cabeçalho do financeiro): elas trazem o próprio
+const TELAS_ATENDIMENTO = ["atendimentos", "conversas", "modelos", "solicitacoes"];
 // Papel "receber" (17/12): só Atendimento, Kanban, Contas a receber (consulta) e Conferência.
 // Isto só monta o menu; quem nega os outros dados é o RLS do banco do financeiro.
 const TELAS_RECEBER = [...TELAS_ATENDIMENTO, "receber", "conferencia"];
@@ -65,7 +70,8 @@ const TELAS: Record<string, { titulo: string; sub: string }> = {
   relatorios: { titulo: "Relatórios", sub: "DRE, fluxo de caixa, visão de caixa e análises financeiras." },
   ...Object.fromEntries(RELATORIOS.flatMap((g) => g.itens).filter((i) => i.id.startsWith("dre-") || i.id.startsWith("rel-")).map((i) => [i.id, { titulo: i.nome, sub: "" }])),
   inadimplentes: { titulo: "Inadimplentes", sub: "Contas a receber vencidas e não recebidas, por cliente." },
-  solicitacoes: { titulo: "Solicitações de pagamento", sub: "Pedidos do Operacional e dos outros setores: assuma, pague com comprovante ou provisione." },
+  solicitacoes: { titulo: "Solicitações", sub: "Pedidos das outras áreas para o Financeiro." },
+  pagamentos: { titulo: "Solicitações de pagamento", sub: "Pedidos do Operacional e dos outros setores: assuma, pague com comprovante ou provisione." },
   conferencia: { titulo: "Conferência de vendas", sub: "Toda venda nova do Comercial, Relacionamento e Operacional: valor, links/Pix e se o dinheiro caiu." },
   "pedidos-cartao": { titulo: "Pedidos de cartão", sub: "Cartão virtual que as áreas pedem no Card da venda para pagar fornecedor: cole o cartão e libere." },
   cartao: { titulo: "Compras no cartão", sub: "Tudo o que os setores gastaram no cartão da empresa: cartão, centro de custo e venda. Confira ou marque divergência." },
@@ -128,6 +134,8 @@ export default function FinStfvApp() {
   const [pendPag, setPendPag] = useState(0);
   const [pendConf, setPendConf] = useState(0);
   const [pendCartao, setPendCartao] = useState(0);
+  const [central, recontarCentral] = useContagemSolicitacoes("financeiro");
+  const bolaCentral = bolinhaDaCentral(central);
   useEffect(() => {
     if (!sessao || membro !== true) return;
     let vivo = true;
@@ -154,10 +162,12 @@ export default function FinStfvApp() {
     const t = setInterval(() => { if (!document.hidden) void contarAtend(); }, 30_000);
     return () => clearInterval(t);
   }, [tela, sessao, membro, contarAtend]);
+  const itemCentral = { label: "Gestão", items: [{ id: "solicitacoes", label: "Solicitações", icon: Icon.inbox, ...(bolaCentral.badge ? { count: bolaCentral.badge, late: bolaCentral.alerta } : {}) }] };
   const gruposReceber = [
     { label: "Atendimento", items: [item("atendimentos", "Atendimentos", Icon.inbox, atend.novos), item("conversas", "Conversas (WhatsApp)", Icon.chat, atend.esperando),
       item("modelos", "Modelos de mensagem", Icon.modelo)] },
     { label: "Negócios", items: [{ id: ITEM_KANBAN, label: "Kanban", icon: ICONE_KANBAN }] },
+    itemCentral,
     { label: "Recebimentos", items: [item("receber", "Contas a receber", Icon.dinheiro), item("conferencia", "Conferência de vendas", Icon.check, pendConf)] },
   ];
   const groups = soReceber ? gruposReceber : [
@@ -166,8 +176,9 @@ export default function FinStfvApp() {
       item("modelos", "Modelos de mensagem", Icon.modelo)] },
     // Kanban dos negócios (vendas de cada área): o mesmo quadro das outras áreas, aberto dentro desta casca.
     { label: "Negócios", items: [{ id: ITEM_KANBAN, label: "Kanban", icon: ICONE_KANBAN }] },
+    itemCentral,
     { label: "Financeiro", items: [item("pagar", "Contas a pagar", Icon.pagamento), item("receber", "Contas a receber", Icon.dinheiro),
-      item("extrato", "Extrato de movimentações", Icon.doc), item("competencia", "Visão de competência", Icon.grafico), item("inadimplentes", "Inadimplentes", Icon.alerta), item("conciliacao", "Conciliação bancária", Icon.check), item("solicitacoes", "Solicitações de pagamento", Icon.pagamento, pendPag), item("conferencia", "Conferência de vendas", Icon.check, pendConf), item("pedidos-cartao", "Pedidos de cartão", Icon.carteira, pendCartao), item("cartao", "Compras no cartão", Icon.carteira)] },
+      item("extrato", "Extrato de movimentações", Icon.doc), item("competencia", "Visão de competência", Icon.grafico), item("inadimplentes", "Inadimplentes", Icon.alerta), item("conciliacao", "Conciliação bancária", Icon.check), item("pagamentos", "Solicitações de pagamento", Icon.pagamento, pendPag), item("conferencia", "Conferência de vendas", Icon.check, pendConf), item("pedidos-cartao", "Pedidos de cartão", Icon.carteira, pendCartao), item("cartao", "Compras no cartão", Icon.carteira)] },
     { label: "Relatórios", items: [item("relatorios", "Relatórios", Icon.doc), item("fluxo", "Fluxo de caixa", Icon.kpi), item("dre", "DRE Gerencial", Icon.grafico), item("resultado", "DRE: competência e caixa", Icon.grafico)] },
     ...(papel === "dono" ? [{ label: "Fiscal", items: [item("fiscal", "Fiscal (reforma 2027)", Icon.doc)] }] : []),
     { label: "Cadastros", items: [item("contas", "Contas financeiras", Icon.carteira), item("categorias", "Categorias financeiras", Icon.funil),
@@ -200,6 +211,10 @@ export default function FinStfvApp() {
                 )} />
             )}
             {tela === "modelos" && <ModelosPage />}
+            {tela === "solicitacoes" && (
+              <SolicitacoesPage setor="financeiro" abrirId={idAberto} onMudou={recontarCentral}
+                onAbrirId={(id) => ir("solicitacoes", id)} />
+            )}
           </Suspense>
         </div>
       ) : (
@@ -236,7 +251,7 @@ export default function FinStfvApp() {
               {tela === "conferencia" && <ConferenciaVendas podeEditarColunas={!soReceber} onMudou={() => contarVendasAConferir().then(setPendConf).catch(() => undefined)} />}
               {tela === "pedidos-cartao" && <PedidosCartaoPage onMudou={() => contarPedidosCartao().then(setPendCartao).catch(() => undefined)} />}
               {tela === "cartao" && <ComprasCartaoPage />}
-              {tela === "solicitacoes" && (
+              {tela === "pagamentos" && (
                 <LigacaoCtx.Provider value={ligacaoContasPagar}>
                   <QuadroPagamentos onMudou={() => contarPagamentosPendentes().then(setPendPag).catch(() => undefined)} />
                 </LigacaoCtx.Provider>
