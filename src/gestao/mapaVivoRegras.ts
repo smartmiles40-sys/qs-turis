@@ -21,7 +21,7 @@ export type Sinal =
   | { tipo: "batida"; id: string; cadaMs: number; toleranciaMs?: number; pulso?: string }
   | { tipo: "evento"; id: IdEvento; janelaMs: number }
   | { tipo: "fora"; onde: string }
-  // 29/12: integração externa (Conta Simples, Asaas, Mercado Pago, Pix, WhatsApp), lida do vigia (api/_integracoesSaude.js).
+  // 29/12: integração externa (Conta Simples, Santander, Asaas, Mercado Pago, Pix, WhatsApp), lida do vigia (api/_integracoesSaude.js).
   | { tipo: "integracao"; id: string };
 
 export interface Robo { id: string; nome: string; grupo: IdGrupo; o_que: string; frequencia: string; sinal: Sinal }
@@ -69,7 +69,9 @@ export const ROBOS: Robo[] = [
   { id: "pix-agendado", nome: "Pix no vencimento", grupo: "fin", o_que: "Gera o Pix no dia e manda no WhatsApp", frequencia: "a cada 10 min", sinal: b("pix-agendado", 10 * MIN, { pulso: "pix-agendado" }) },
   { id: "fin-comissoes", nome: "Comissões", grupo: "fin", o_que: "Vendas e reuniões viram comissão", frequencia: "a cada 30 min", sinal: b("fin-comissoes", 30 * MIN, { pulso: "fin-comissoes" }) },
   { id: "venda-receber", nome: "Venda → Contas a receber", grupo: "fin", o_que: "Venda lançada vira título no Financeiro", frequencia: "ao lançar", sinal: { tipo: "fora", onde: "no Financeiro" } },
-  { id: "conciliacao", nome: "Conta Simples", grupo: "fin", o_que: "Extrato entra e o Pix pago é reconhecido sozinho", frequencia: "vigia a cada 5 min", sinal: { tipo: "integracao", id: "contasimples" } },
+  { id: "conciliacao", nome: "Conta Simples", grupo: "fin", o_que: "Extrato entra sozinho (rotina a cada 15 min)", frequencia: "vigia a cada 5 min", sinal: { tipo: "integracao", id: "contasimples" } },
+  { id: "santander", nome: "Santander", grupo: "fin", o_que: "Extrato entra sozinho e concilia pela venda (rotina a cada 30 min)", frequencia: "vigia a cada 5 min", sinal: { tipo: "integracao", id: "santander" } },
+  { id: "santander-pix", nome: "Santander Pix", grupo: "fin", o_que: "Gera o QR Code da venda e confirma o pagamento na hora", frequencia: "vigia a cada 5 min", sinal: { tipo: "integracao", id: "santander_pix" } },
   { id: "pix-gerador", nome: "Gerador de Pix", grupo: "fin", o_que: "O time gera o Pix da venda pelo Agente Pro", frequencia: "vigia a cada 5 min", sinal: { tipo: "integracao", id: "pix" } },
   { id: "asaas", nome: "Asaas", grupo: "fin", o_que: "Link e boleto pagos dão baixa no Contas a receber", frequencia: "vigia a cada 5 min", sinal: { tipo: "integracao", id: "asaas" } },
   { id: "mp-link", nome: "Mercado Pago", grupo: "fin", o_que: "Link pago marca o Card e lança o pagamento", frequencia: "vigia a cada 5 min", sinal: { tipo: "integracao", id: "mercadopago" } },

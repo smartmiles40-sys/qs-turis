@@ -6,7 +6,8 @@
 //
 // Roda dentro do /api/avisos (a cada 5 min, 24 h — integração cai de madrugada também).
 //   1. Pergunta ao Financeiro (função saude-integracoes, cabeçalho x-qs-servidor) se
-//      Conta Simples, Asaas, Mercado Pago e o gerador de Pix respondem. Volta SÓ
+//      Conta Simples, Asaas, Mercado Pago, Santander (extrato e Pix) e o gerador de Pix respondem
+//      e se as rotinas que leem os bancos estão rodando (01/01/2027). Volta SÓ
 //      ok/falhou + horário (nada de saldo, valor ou nome).
 //   2. Confere o WhatsApp da Meta (qs_settings 'wa_meta_pulso').
 //   3. Guarda o quadro em qs_settings 'integracoes_saude' (o Mapa vivo lê e pinta de vermelho).
@@ -26,7 +27,9 @@ const URL_SAUDE = 'https://nymdzxjcucdjsxrmazzx.supabase.co/functions/v1/saude-i
 
 /** O que cada integração faz pela venda (é o texto do aviso e do Mapa vivo). */
 export const INTEGRACOES = {
-  contasimples: { nome: 'Conta Simples', setor: 'financeiro', impacto: 'Pix pago não é reconhecido: a venda não confirma sozinha e o extrato não entra.' },
+  contasimples: { nome: 'Conta Simples', setor: 'financeiro', impacto: 'O extrato da Conta Simples não entra no Financeiro (e os Pix antigos, gerados por ela, não são reconhecidos).' },
+  santander: { nome: 'Santander (extrato)', setor: 'financeiro', impacto: 'O extrato do Santander não entra no Financeiro: nada é conciliado e o saldo fica desatualizado.' },
+  santander_pix: { nome: 'Santander Pix', setor: 'financeiro', impacto: 'O Pix da venda passa a sair pela Conta Simples (reserva) e o pagamento não é confirmado na hora pelo Santander.' },
   pix: { nome: 'Gerador de Pix', setor: 'financeiro', impacto: 'O time não consegue gerar Pix na venda.' },
   asaas: { nome: 'Asaas', setor: 'financeiro', impacto: 'Pagamento de link e boleto do Asaas não dá baixa no Contas a receber.' },
   mercadopago: { nome: 'Mercado Pago', setor: 'financeiro', impacto: 'Link pago não marca o Card nem lança o pagamento.' },
@@ -115,7 +118,7 @@ export function leiturasDoFinanceiro(status, corpo) {
   if (status === 401 || status === 403) return { financeiro: { ok: false, erro: 'Financeiro recusou o Agente Pro (chave do servidor)' } };
   if (status >= 500 || !ehObj(corpo) || !ehObj(corpo.itens)) return { financeiro: { ok: false, erro: `Financeiro respondeu ${status}` } };
   const saida = { financeiro: { ok: true } };
-  for (const id of ['contasimples', 'pix', 'asaas', 'mercadopago']) {
+  for (const id of ['contasimples', 'pix', 'asaas', 'mercadopago', 'santander', 'santander_pix']) {
     const x = corpo.itens[id];
     if (!ehObj(x)) continue;
     saida[id] = { ok: x.ok === true ? true : x.ok === false ? false : null, erro: x.erro ?? null, ultimo_ok: x.ultimo_ok ?? null };
